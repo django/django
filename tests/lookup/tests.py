@@ -1246,6 +1246,15 @@ class LookupTests(TestCase):
         sql = ctx.captured_queries[0]["sql"]
         self.assertIn("IN (%s)" % self.a1.pk, sql)
 
+    def test_in_ignore_none_lookup_cls(self):
+        with self.assertNumQueries(1) as ctx:
+            self.assertSequenceEqual(
+                Article.objects.filter(In(F("id"), [None, self.a1.id])),
+                [self.a1],
+            )
+        sql = ctx.captured_queries[0]["sql"]
+        self.assertIn("IN (%s)" % self.a1.pk, sql)
+
     def test_in_append_or_isnull(self):
         a8 = Article.objects.create(
             headline="Article 8", pub_date=datetime(2026, 9, 24), slug="a8"
