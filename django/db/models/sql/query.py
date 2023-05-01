@@ -1430,7 +1430,7 @@ class Query(BaseExpression):
         # For Oracle '' is equivalent to null. The check must be done at this
         # stage because join promotion can't be done in the compiler. Using
         # DEFAULT_DB_ALIAS isn't nice but it's the best that can be done here.
-        # A similar thing is done in is_nullable(), too.
+        # A similar thing is done in Field.nullable, too.
         if (
             lookup_name in ("exact", "iexact")
             and lookup.rhs == ""
@@ -1603,57 +1603,21 @@ class Query(BaseExpression):
         else:
             col = self._get_col(targets[0], join_info.final_field, alias)
 
-        condition = self.build_lookup(lookups, col, value)
-        lookup_type = condition.lookup_name
-        clause = WhereNode([condition], connector=AND)
+        lookup = self.build_lookup(lookups, col, value)
+        conditions = [lookup]
 
-        require_outer = False
-        if lookup_type == "isnull":
-            # Both `NOT (field IS NOT NULL)` and `field IS NULL` require an
-            # OUTER JOIN to effectively include related `NULL` values.
-            # Otherwise an INNER JOIN can be used as it excludes them.
-            require_outer = (
-                condition.rhs is False if current_negated else condition.rhs is True
-            )
-        elif lookup_type == "in":
-            require_outer = (
-                not condition.rhs_contains_none
-                if current_negated
-                else condition.rhs_contains_none
-            )
-            lookup_class = targets[0].get_lookup("isnull")
-            col = self._get_col(targets[0], join_info.targets[0], alias)
-            if condition.rhs_contains_none:
-                clause.add(lookup_class(col, True), OR)
-            elif current_negated and (
-                self.is_nullable(targets[0])
-                or self.alias_map[join_list[-1]].join_type == LOUTER
-            ):
-                clause.add(lookup_class(col, False), AND)
-
-        elif current_negated and condition.rhs is not None:
+        require_outer = lookup.constrains_nulls and not current_negated
+        if current_negated and not lookup.constrains_nulls:
             require_outer = True
-            # The condition added below will be SQL like this:
-            # `NOT (col IS NOT NULL)`, where the first NOT is added in
-            # upper layers of code. The reason for addition is that if col
-            # `IS NULL`, then `col != someval` will result in SQL "unknown"
-            # which isn't the same as in Python. The Python None handling
-            # is wanted, and it can be achieved by
-            # `(col != someval OR col IS NULL)` which is equivalent to
-            # `NOT (col = someval AND col IS NOT NULL)`. The second form is
-            # required here as the condition is negated per `current_negated`.
-            if (
-                self.is_nullable(targets[0])
-                or self.alias_map[join_list[-1]].join_type == LOUTER
-            ):
-                lookup_class = targets[0].get_lookup("isnull")
-                col = self._get_col(targets[0], join_info.targets[0], alias)
-                clause.add(lookup_class(col, False), AND)
-            # If someval is a nullable column, someval IS NOT NULL is
-            # added.
-            if isinstance(value, Col) and self.is_nullable(value.target):
-                lookup_class = value.target.get_lookup("isnull")
-                clause.add(lookup_class(value, False), AND)
+            if self.alias_map[join_list[-1]].join_type == LOUTER:
+                nullable_aliases = {alias}
+            else:
+                nullable_aliases = {}
+            exclude_nulls = lookup.exclude_nulls(nullable_aliases)
+            if exclude_nulls:
+                conditions.extend(exclude_nulls)
+
+        clause = WhereNode(conditions, connector=AND)
         return clause, used_joins if not require_outer else ()
 
     def add_filter(self, filter_lhs, filter_rhs):
@@ -1985,7 +1949,7 @@ class Query(BaseExpression):
                 table_alias = None
             opts = join.to_opts
             if join.direct:
-                nullable = self.is_nullable(join.join_field)
+                nullable = join.join_field.nullable
             else:
                 nullable = True
             connection = self.join_class(
@@ -2882,23 +2846,11 @@ class Query(BaseExpression):
         self.set_select([f.get_col(select_alias) for f in select_fields])
         return trimmed_prefix, contains_louter
 
-    def is_nullable(self, field):
-        """
-        Check if the given field should be treated as nullable.
-
-        Some backends treat '' as null and Django treats such fields as
-        nullable for those backends. In such situations field.null can be
-        False even if we should treat the field as nullable.
-        """
-        # We need to use DEFAULT_DB_ALIAS here, as QuerySet does not have
-        # (nor should it have) knowledge of which connection is going to be
-        # used. The proper fix would be to defer all decisions where
-        # is_nullable() is needed to the compiler stage, but that is not easy
-        # to do currently.
-        return field.null or (
-            field.empty_strings_allowed
-            and connections[DEFAULT_DB_ALIAS].features.interprets_empty_strings_as_nulls
-        )
+    def is_nullable(self, nullable_aliases):
+        # A subquery can always return no rows and thus be nullable but the ORM
+        # currently has some expectations with regards to IN vs ANY lookups that
+        # must be revisited to allow this logic to work properly.
+        return False
 
 
 def get_order_dir(field, default="ASC"):

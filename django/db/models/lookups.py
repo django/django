@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 import itertools
 import math
 from collections.abc import Iterator
@@ -30,6 +31,7 @@ class Lookup(Expression):
     lookup_name = None
     prepare_rhs = True
     can_use_none_as_rhs = False
+    constrains_nulls = False
 
     def __init__(self, lhs, rhs):
         self.lhs, self.rhs = lhs, rhs
@@ -207,6 +209,14 @@ class Lookup(Expression):
     def allowed_default(self):
         return self.lhs.allowed_default and self.rhs.allowed_default
 
+    def exclude_nulls(self, nullable_aliases):
+        if self.can_use_none_as_rhs and self.rhs is None:
+            return []
+        conditions = self.lhs.exclude_nulls(nullable_aliases)
+        if exclude_rhs_nulls := getattr(self.rhs, "exclude_nulls", None):
+            conditions.extend(exclude_rhs_nulls(nullable_aliases))
+        return conditions
+
 
 class Transform(RegisterLookupMixin, Func):
     """
@@ -220,6 +230,9 @@ class Transform(RegisterLookupMixin, Func):
     @property
     def lhs(self):
         return self.get_source_expressions()[0]
+
+    def exclude_nulls(self, nullable_aliases):
+        return self.lhs.exclude_nulls(nullable_aliases)
 
     def get_bilateral_transforms(self):
         if hasattr(self.lhs, "get_bilateral_transforms"):
@@ -504,6 +517,14 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
     lookup_name = "in"
     rhs_contains_none = False
 
+    @property
+    def constrains_nulls(self):
+        return self.rhs_contains_none
+
+    def exclude_nulls(self, nullable_aliases):
+        if not self.rhs_contains_none:
+            return super().exclude_nulls(nullable_aliases)
+
     def get_prep_lookup(self):
         from django.db.models.sql.query import Query  # avoid circular import
 
@@ -552,10 +573,27 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
             return (placeholder, sqls_params)
         return super().process_rhs(compiler, connection)
 
+    def resolve_expression(self, *args, **kwargs):
+        if self.rhs_contains_none:
+            copy = self.copy()
+            copy.rhs_contains_none = False
+            return (copy | IsNull(self.lhs, True)).resolve_expression(*args, **kwargs)
+        return super().resolve_expression(*args, **kwargs)
+
     def get_rhs_op(self, connection, rhs):
         return "IN %s" % rhs
 
     def as_sql(self, compiler, connection):
+        if self.rhs_contains_none:
+            # XXX: This code won't be necessary once Lookup.resolve_expression
+            # is systematically called (see In.resolve_expression).
+            from django.db.models.sql.where import WhereNode, OR
+
+            copy = self.copy()
+            copy.rhs_contains_none = False
+            clause = WhereNode([copy, IsNull(self.lhs, True)], connector=OR)
+            return compiler.compile(clause)
+
         max_in_list_size = connection.ops.max_in_list_size()
         if (
             self.rhs_is_direct_value()
@@ -674,6 +712,13 @@ class Range(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
 class IsNull(BuiltinLookup):
     lookup_name = "isnull"
     prepare_rhs = False
+
+    @property
+    def constrains_nulls(self):
+        return self.rhs is True
+
+    def exclude_nulls(self, nullable_aliases):
+        return []
 
     def as_sql(self, compiler, connection):
         if not isinstance(self.rhs, bool):
