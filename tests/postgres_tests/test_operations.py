@@ -3,10 +3,10 @@ import unittest
 from migrations.base import OperationTestBase, OptimizerTestBase
 
 from django.db import IntegrityError, NotSupportedError, connection, transaction
-from django.db.migrations.operations import RemoveIndex, RenameIndex
+from django.db.migrations.operations import RemoveConstraint, RemoveIndex, RenameIndex
 from django.db.migrations.state import ProjectState
 from django.db.migrations.writer import OperationWriter
-from django.db.models import CheckConstraint, Index, Q, UniqueConstraint
+from django.db.models import CheckConstraint, Deferrable, Index, Q, UniqueConstraint
 from django.db.utils import ProgrammingError
 from django.test import modify_settings, override_settings
 from django.test.utils import CaptureQueriesContext
@@ -18,11 +18,13 @@ try:
     from django.contrib.postgres.operations import (
         AddConstraintNotValid,
         AddIndexConcurrently,
+        AddUniqueConstraintConcurrently,
         BloomExtension,
         CreateCollation,
         CreateExtension,
         RemoveCollation,
         RemoveIndexConcurrently,
+        RemoveUniqueConstraintConcurrently,
         ValidateConstraint,
     )
 except ImportError:
@@ -231,6 +233,337 @@ class RemoveIndexConcurrentlyTests(OperationTestBase):
         self.assertEqual(name, "RemoveIndexConcurrently")
         self.assertEqual(args, [])
         self.assertEqual(kwargs, {"model_name": "Pony", "name": "pony_pink_idx"})
+
+
+@unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific tests.")
+@modify_settings(INSTALLED_APPS={"append": "migrations"})
+class AddUniqueConstraintConcurrentlyTests(OptimizerTestBase, OperationTestBase):
+    app_label = "test_add_unique_constraint_concurrently"
+
+    def test_requires_atomic_false(self):
+        project_state = self.set_up_test_model(self.app_label)
+        new_state = project_state.clone()
+        constraint = UniqueConstraint("pink", name="pony_pink_uniq")
+        operation = AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+        msg = (
+            "The AddUniqueConstraintConcurrently operation cannot be executed inside "
+            "a transaction (set atomic = False on the migration)."
+        )
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            with connection.schema_editor(atomic=True) as editor:
+                operation.database_forwards(
+                    self.app_label, editor, project_state, new_state
+                )
+
+    def test_only_unique_constraints_supported(self):
+        constraint = CheckConstraint(condition=Q(pink__gte=4), name="pink_gte_check")
+        msg = "AddUniqueConstraintConcurrently.constraint must be a UniqueConstraint."
+        with self.assertRaisesMessage(TypeError, msg):
+            AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+
+    def test_add(self):
+        project_state = self.set_up_test_model(self.app_label, index=False)
+        table_name = "%s_pony" % self.app_label
+        constraint = UniqueConstraint("pink", "weight", name="pony_pink_uniq")
+        new_state = project_state.clone()
+        operation = AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+        self.assertEqual(
+            operation.describe(),
+            "Concurrently create unique constraint pony_pink_uniq on model Pony",
+        )
+        self.assertEqual(
+            operation.formatted_description(),
+            "+ Concurrently create unique constraint pony_pink_uniq on model Pony",
+        )
+        operation.state_forwards(self.app_label, new_state)
+        self.assertEqual(
+            len(new_state.models[self.app_label, "pony"].options["constraints"]), 1
+        )
+        self.assertIndexNotExists(table_name, ["pink", "weight"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "pony_pink_uniq" ON "{table_name}" '
+            '("pink", "weight")',
+        )
+        self.assertUniqueConstraintExists(table_name, ["pink", "weight"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            'DROP INDEX CONCURRENTLY IF EXISTS "pony_pink_uniq"',
+        )
+        self.assertIndexNotExists(table_name, ["pink", "weight"])
+        # Deconstruction.
+        name, args, kwargs = operation.deconstruct()
+        self.assertEqual(name, "AddUniqueConstraintConcurrently")
+        self.assertEqual(args, [])
+        self.assertEqual(kwargs, {"model_name": "Pony", "constraint": constraint})
+
+    def test_add_with_options(self):
+        project_state = self.set_up_test_model(self.app_label, index=False)
+        table_name = "%s_pony" % self.app_label
+        constraint = UniqueConstraint(
+            fields=["pink", "weight"], name="pony_pink_uniq", condition=Q(pink__gte=4)
+        )
+        new_state = project_state.clone()
+        operation = AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+        self.assertIndexNotExists(table_name, ["pink", "weight"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "pony_pink_uniq" ON "{table_name}" '
+            f'("pink", "weight") WHERE "pink" >= 4',
+        )
+        self.assertUniqueConstraintExists(table_name, ["pink", "weight"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            'DROP INDEX CONCURRENTLY IF EXISTS "pony_pink_uniq"',
+        )
+        self.assertIndexNotExists(table_name, ["pink", "weight"])
+
+    def test_constraint_using_alter_table_does_creates_index_concurrently(self):
+        project_state = self.set_up_test_model(self.app_label, index=False)
+        table_name = "%s_pony" % self.app_label
+        name = "pony_pink_uniq"
+        constraint = UniqueConstraint(fields=["pink"], name=name)
+        new_state = project_state.clone()
+        operation = AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+        self.assertIndexNotExists(table_name, ["pink"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-2]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "{name}" ON "{table_name}" ("pink")',
+        )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'ALTER TABLE "{table_name}" ADD CONSTRAINT "{name}" '
+            f'UNIQUE USING INDEX "{name}"',
+        )
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'ALTER TABLE "{table_name}" DROP CONSTRAINT "{name}"',
+        )
+        self.assertIndexNotExists(table_name, ["pink"])
+
+    def test_add_deferrable(self):
+        project_state = self.set_up_test_model(self.app_label, index=False)
+        table_name = "%s_pony" % self.app_label
+        name = "pony_pink_deferred_uniq"
+        constraint = UniqueConstraint(
+            fields=["pink"], name=name, deferrable=Deferrable.DEFERRED
+        )
+        new_state = project_state.clone()
+        operation = AddUniqueConstraintConcurrently("Pony", constraint=constraint)
+        operation.state_forwards(self.app_label, new_state)
+        Pony = new_state.apps.get_model(self.app_label, "Pony")
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-2]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "{name}" ON "{table_name}" ("pink")',
+        )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'ALTER TABLE "{table_name}" ADD CONSTRAINT "{name}" '
+            f'UNIQUE USING INDEX "{name}" DEFERRABLE INITIALLY DEFERRED',
+        )
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        Pony.objects.create(pink=1, weight=4.0)
+        # The constraint is deferred.
+        with transaction.atomic():
+            obj = Pony.objects.create(pink=1, weight=4.0)
+            obj.pink = 2
+            obj.save()
+        # The constraint is enforced when set to IMMEDIATE.
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic(), connection.cursor() as cursor:
+                cursor.execute(
+                    "SET CONSTRAINTS %s IMMEDIATE" % connection.ops.quote_name(name)
+                )
+                obj = Pony.objects.create(pink=1, weight=4.0)
+                obj.pink = 3
+                obj.save()
+        # Reversal.
+        with connection.schema_editor(atomic=False) as editor:
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertIndexNotExists(table_name, ["pink"])
+        Pony.objects.create(pink=1, weight=4.0)
+
+    def test_reduce_add_remove_concurrently(self):
+        self.assertOptimizesTo(
+            [
+                AddUniqueConstraintConcurrently(
+                    "Pony",
+                    constraint=UniqueConstraint(fields=["pink"], name="pony_pink_uniq"),
+                ),
+                RemoveUniqueConstraintConcurrently("Pony", "pony_pink_uniq"),
+            ],
+            [],
+        )
+
+    def test_reduce_add_remove(self):
+        self.assertOptimizesTo(
+            [
+                AddUniqueConstraintConcurrently(
+                    "Pony",
+                    constraint=UniqueConstraint(fields=["pink"], name="pony_pink_uniq"),
+                ),
+                RemoveConstraint("Pony", "pony_pink_uniq"),
+            ],
+            [],
+        )
+
+
+@unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific tests.")
+@modify_settings(INSTALLED_APPS={"append": "migrations"})
+class RemoveUniqueConstraintConcurrentlyTests(OperationTestBase):
+    app_label = "test_remove_unique_constraint_concurrently"
+
+    def test_requires_atomic_false(self):
+        project_state = self.set_up_test_model(self.app_label)
+        new_state = project_state.clone()
+        operation = RemoveUniqueConstraintConcurrently("Pony", "pony_pink_uniq")
+        msg = (
+            "The RemoveUniqueConstraintConcurrently operation cannot be executed "
+            "inside a transaction (set atomic = False on the migration)."
+        )
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            with connection.schema_editor(atomic=True) as editor:
+                operation.database_forwards(
+                    self.app_label, editor, project_state, new_state
+                )
+
+    def test_remove(self):
+        project_state = self.set_up_test_model(
+            self.app_label,
+            constraints=[
+                UniqueConstraint("pink", name="pony_pink_uniq"),
+            ],
+        )
+        table_name = "%s_pony" % self.app_label
+        new_state = project_state.clone()
+        operation = RemoveUniqueConstraintConcurrently("Pony", "pony_pink_uniq")
+        self.assertTableExists(table_name)
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertIndexNotExists(table_name, ["pink"])
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            'DROP INDEX CONCURRENTLY IF EXISTS "pony_pink_uniq"',
+        )
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "pony_pink_uniq" ON "{table_name}" '
+            f'("pink")',
+        )
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        # Deconstruction.
+        name, args, kwargs = operation.deconstruct()
+        self.assertEqual(name, "RemoveUniqueConstraintConcurrently")
+        self.assertEqual(args, [])
+        self.assertEqual(kwargs, {"model_name": "Pony", "name": "pony_pink_uniq"})
+
+    def test_op_on_constraint_using_alter_table(self):
+        project_state = self.set_up_test_model(
+            self.app_label,
+            constraints=[
+                UniqueConstraint(fields=["pink"], name="pony_pink_uniq"),
+            ],
+        )
+        table_name = f"{self.app_label}_pony"
+        new_state = project_state.clone()
+        operation = RemoveUniqueConstraintConcurrently("Pony", "pony_pink_uniq")
+        self.assertTableExists(table_name)
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_forwards(
+                self.app_label, editor, project_state, new_state
+            )
+        self.assertIndexNotExists(table_name, ["pink"])
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'ALTER TABLE "{table_name}" DROP CONSTRAINT "pony_pink_uniq"',
+        )
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            connection.schema_editor(atomic=False) as editor,
+        ):
+            operation.database_backwards(
+                self.app_label, editor, new_state, project_state
+            )
+        self.assertUniqueConstraintExists(table_name, ["pink"])
+        self.assertEqual(
+            ctx.captured_queries[-2]["sql"],
+            f'CREATE UNIQUE INDEX CONCURRENTLY "pony_pink_uniq" ON "{table_name}" '
+            f'("pink")',
+        )
+        self.assertEqual(
+            ctx.captured_queries[-1]["sql"],
+            f'ALTER TABLE "{table_name}" ADD CONSTRAINT "pony_pink_uniq" '
+            f'UNIQUE USING INDEX "pony_pink_uniq"',
+        )
 
 
 class NoMigrationRouter:

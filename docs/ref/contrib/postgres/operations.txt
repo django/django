@@ -228,6 +228,50 @@ database.
     of when using this option, see `the PostgreSQL documentation
     <https://www.postgresql.org/docs/current/sql-dropindex.html>`_.
 
+.. class:: AddUniqueConstraintConcurrently(model_name, constraint)
+
+    .. versionadded:: 6.2
+
+    Like :class:`~django.db.migrations.operations.AddConstraint`, but builds
+    the index of a :class:`~django.db.models.UniqueConstraint` with the
+    ``CONCURRENTLY`` option. Other types of constraints are not supported.
+
+    A constraint that uses ``condition``, ``expressions``, ``include``, or
+    ``opclasses`` is created as a unique index, using
+    ``CREATE UNIQUE INDEX CONCURRENTLY``. Any other unique constraint is
+    created in two steps: the index is built with
+    ``CREATE UNIQUE INDEX CONCURRENTLY`` and then attached to the table with
+    ``ALTER TABLE ... ADD CONSTRAINT ... UNIQUE USING INDEX``. The second step
+    briefly takes an ``ACCESS EXCLUSIVE`` lock on the table, but doesn't scan
+    it.
+
+    This has a few caveats to be aware of, see `the PostgreSQL documentation of
+    building indexes concurrently <https://www.postgresql.org/docs/current/
+    sql-createindex.html#SQL-CREATEINDEX-CONCURRENTLY>`__.
+
+    .. warning::
+
+        If the operation fails, for example because existing rows violate the
+        constraint, PostgreSQL leaves the index behind, marked ``INVALID``. If
+        a two-step creation fails at the ``ALTER TABLE`` step, the index is
+        left behind without a constraint. In either case, re-running the
+        migration fails because an index with that name already exists. Drop
+        the index with ``DROP INDEX CONCURRENTLY`` before re-running it.
+
+.. class:: RemoveUniqueConstraintConcurrently(model_name, name)
+
+    .. versionadded:: 6.2
+
+    Like :class:`~django.db.migrations.operations.RemoveConstraint`, but
+    removes the index of a :class:`~django.db.models.UniqueConstraint` with the
+    ``CONCURRENTLY`` option. Other types of constraints are not supported.
+
+    PostgreSQL can't drop the index of a constraint created with
+    ``ALTER TABLE ... ADD CONSTRAINT`` concurrently. A unique constraint that
+    doesn't use ``condition``, ``expressions``, ``include``, or ``opclasses``
+    is therefore removed with ``ALTER TABLE ... DROP CONSTRAINT``, which
+    briefly takes an ``ACCESS EXCLUSIVE`` lock on the table.
+
 .. note::
 
     The ``CONCURRENTLY`` option is not supported inside a transaction (see
