@@ -284,6 +284,10 @@ Management Commands
 Migrations
 ~~~~~~~~~~
 
+* Migrations now support serializing non-string lazy objects created with
+  ``django.utils.functional.lazy()``, such as lazy tuples in field
+  ``choices``.
+
 * ...
 
 Models
