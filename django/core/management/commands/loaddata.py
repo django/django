@@ -325,6 +325,7 @@ class Command(BaseCommand):
         fixture_name, fixture_dirs = self.get_fixture_name_and_dirs(fixture_name)
         targets = self.get_targets(fixture_name, ser_fmt, cmp_fmt)
         fixture_files = []
+        skipped_file_errors = []
         for fixture_dir in fixture_dirs:
             if self.verbosity >= 2:
                 self.stdout.write("Checking %s for fixtures..." % humanize(fixture_dir))
@@ -346,6 +347,23 @@ class Command(BaseCommand):
                     % (fixture_name, humanize(fixture_dir))
                 )
             fixture_files.extend(fixture_files_in_dir)
+            if ser_fmt is None:
+                # Collect files matching the basename with an unrecognized
+                # extension, to report them instead of silently skipping.
+                for candidate in glob.iglob(
+                    glob.escape(os.path.join(fixture_dir, fixture_name)) + ".*"
+                ):
+                    if os.path.isfile(candidate):
+                        try:
+                            self.parse_name(os.path.basename(candidate))
+                        except CommandError as e:
+                            skipped_file_errors.append(e)
+
+        for error in skipped_file_errors:
+            if not fixture_files:
+                raise error
+            elif self.verbosity >= 2:
+                self.stdout.write(str(error))
 
         if not fixture_files:
             raise CommandError("No fixture named '%s' found." % fixture_name)
