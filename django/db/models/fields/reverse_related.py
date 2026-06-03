@@ -15,6 +15,7 @@ from django.core import exceptions
 from django.utils.hashable import make_hashable
 
 from ..utils import get_blank_choice_label
+from . import NOT_PROVIDED
 from .mixins import FieldCacheMixin
 
 
@@ -329,6 +330,7 @@ class OneToOneRel(ManyToOneRel):
         limit_choices_to=None,
         parent_link=False,
         on_delete=None,
+        related_default=NOT_PROVIDED,
     ):
         super().__init__(
             field,
@@ -342,6 +344,19 @@ class OneToOneRel(ManyToOneRel):
         )
 
         self.multiple = False
+        self.related_default = related_default
+
+    @property
+    def identity(self):
+        return (*super().identity, make_hashable(self.related_default))
+
+    def has_default(self):
+        return self.related_default is not NOT_PROVIDED
+
+    def get_default(self):
+        if callable(self.related_default):
+            return self.related_default()
+        return self.related_default
 
 
 class ManyToManyRel(ForeignObjectRel):
