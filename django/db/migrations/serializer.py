@@ -346,6 +346,11 @@ class TypeSerializer(BaseSerializer):
             if case is self.value:
                 return string, set(imports)
         if hasattr(self.value, "__module__"):
+            if "<locals>" in self.value.__qualname__:
+                raise ValueError(
+                    "Cannot serialize class %r: local classes cannot be imported."
+                    % self.value.__name__
+                )
             module = self.value.__module__
             if module == builtins.__name__:
                 return self.value.__name__, set()
