@@ -856,6 +856,27 @@ class DateDetailViewTests(TestDataMixin, TestCase):
             "/dates/books/9999/",
             "/dates/books/9999/12/",
             "/dates/books/9999/week/52/",
+            "/dates/books/9999/dec/31/allow_empty/",
+            "/dates/booksignings/9999/dec/31/",
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                res = self.client.get(url)
+                self.assertEqual(res.status_code, 404)
+                self.assertEqual(res.context["exception"], "Date out of range")
+
+    def test_previous_date_out_of_range(self):
+        # January 7 is in the requested week, so the view reaches navigation
+        # with allow_empty=False. January 1 is the previous result, and its
+        # Sunday-starting week begins before datetime.date.min.
+        Book.objects.create(name="a", slug="a", pages=1, pubdate=datetime.date(1, 1, 1))
+        Book.objects.create(name="b", slug="b", pages=1, pubdate=datetime.date(1, 1, 7))
+        urls = [
+            "/dates/books/0001/allow_empty/",
+            "/dates/books/0001/jan/allow_empty/",
+            "/dates/books/0001/week/1/allow_empty/",
+            "/dates/books/0001/jan/01/allow_empty/",
+            "/dates/books/0001/week/1/",
         ]
         for url in urls:
             with self.subTest(url=url):

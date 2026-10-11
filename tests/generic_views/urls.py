@@ -229,8 +229,8 @@ urlpatterns = [
         "dates/books/<int:year>/make_object_list/",
         views.BookYearArchive.as_view(make_object_list=True),
     ),
-    path(
-        "dates/books/<int:year>/allow_empty/",
+    re_path(
+        r"^dates/books/(?P<year>[0-9]+)/allow_empty/$",
         views.BookYearArchive.as_view(allow_empty=True),
     ),
     path(
@@ -264,8 +264,8 @@ urlpatterns = [
     ),
     path("dates/books/<int:year>/<month>/", views.BookMonthArchive.as_view()),
     path("dates/books/without_month/<int:year>/", views.BookMonthArchive.as_view()),
-    path(
-        "dates/books/<int:year>/<month>/allow_empty/",
+    re_path(
+        r"^dates/books/(?P<year>[0-9]+)/(?P<month>[^/]+)/allow_empty/$",
         views.BookMonthArchive.as_view(allow_empty=True),
     ),
     path(
@@ -282,9 +282,12 @@ urlpatterns = [
         views.BookSigningMonthArchive.as_view(),
     ),
     # WeekArchiveView
-    path("dates/books/<int:year>/week/<int:week>/", views.BookWeekArchive.as_view()),
-    path(
-        "dates/books/<int:year>/week/<int:week>/allow_empty/",
+    re_path(
+        r"^dates/books/(?P<year>[0-9]+)/week/(?P<week>[0-9]+)/$",
+        views.BookWeekArchive.as_view(),
+    ),
+    re_path(
+        r"^dates/books/(?P<year>[0-9]+)/week/(?P<week>[0-9]+)/allow_empty/$",
         views.BookWeekArchive.as_view(allow_empty=True),
     ),
     path(
@@ -322,8 +325,8 @@ urlpatterns = [
         views.BookDayArchive.as_view(month_format="%m"),
     ),
     path("dates/books/<int:year>/<month>/<int:day>/", views.BookDayArchive.as_view()),
-    path(
-        "dates/books/<int:year>/<month>/<int:day>/allow_empty/",
+    re_path(
+        r"^dates/books/(?P<year>[0-9]+)/(?P<month>[^/]+)/(?P<day>[0-9]+)/allow_empty/$",
         views.BookDayArchive.as_view(allow_empty=True),
     ),
     path(
