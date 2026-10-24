@@ -72,11 +72,10 @@ The query content is available as :attr:`HttpRequest.body
 ``Content-Type``. Django does not automatically parse it into
 :attr:`HttpRequest.POST <django.http.HttpRequest.POST>`.
 
-:class:`~django.middleware.cache.UpdateCacheMiddleware`,
-:class:`~django.middleware.cache.FetchFromCacheMiddleware` and
-:func:`~django.views.decorators.cache.cache_page` do not cache ``QUERY``
-responses. Conditional request processing with ``ETag`` or ``Last-Modified``
-validators is supported.
+Responses to ``QUERY`` requests can be cached using the :ref:`cache middleware
+<the-per-site-cache>` or :func:`~django.views.decorators.cache.cache_page`. As
+required by :rfc:`10008#section-2.7`, cache keys for ``QUERY`` requests
+incorporate the request content, ``Content-Type``, and ``Content-Encoding``.
 
 Multiline template tags
 -----------------------
