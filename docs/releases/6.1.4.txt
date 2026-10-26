@@ -51,6 +51,24 @@ an HTML attribute.
 This issue has severity "moderate" according to the :ref:`Django security
 policy <severity-levels>`.
 
+CVE-2026-125673: Potential cache poisoning via dot segments in request paths
+============================================================================
+
+:class:`~django.middleware.cache.UpdateCacheMiddleware` and
+:func:`~django.views.decorators.cache.cache_page` were affected by a bug in
+:meth:`~django.http.HttpRequest.build_absolute_uri`, which incorrectly
+normalized request paths containing ``.`` or ``..`` segments. Under certain
+deployment and URL configurations, this could allow an unauthenticated attacker
+to cause cached responses to be served for unintended URLs.
+
+:meth:`~django.http.HttpRequest.build_absolute_uri` now preserves dot segments
+in the request path when called without a location. Existing cached responses
+are not invalidated, so users should clear any potentially affected caches
+after upgrading.
+
+This issue has severity "low" according to the :ref:`Django security policy
+<severity-levels>`.
+
 Bugfixes
 ========
 
