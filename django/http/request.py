@@ -263,12 +263,9 @@ class HttpRequest:
         URL constructed from the request variables.
         """
         if location is None:
-            # Make it an absolute url (but schemeless and domainless) for the
-            # edge case that the path starts with '//'.
-            location = "//%s" % self.get_full_path()
-        else:
-            # Coerce lazy locations.
-            location = str(location)
+            return iri_to_uri(self._current_scheme_host + self.get_full_path())
+        # Coerce lazy locations.
+        location = str(location)
         bits = urlsplit(location)
         if not (bits.scheme and bits.netloc):
             # Handle the simple, most common case. If the location is absolute

@@ -1597,6 +1597,38 @@ class BuildAbsoluteURITests(SimpleTestCase):
                     request.build_absolute_uri(location=location), expected_url
                 )
 
+    @override_settings(ALLOWED_HOSTS=["example.com"])
+    def test_build_absolute_uri_preserves_request_path(self):
+        paths = [
+            "/preview/./payroll/",
+            "/preview/../payroll/",
+            "//preview/../payroll/",
+            "/preview/../payroll/?download=1",
+        ]
+        for url_path in paths:
+            with self.subTest(path=url_path):
+                request = HttpRequest()
+                request.META["SERVER_NAME"] = "example.com"
+                request.META["SERVER_PORT"] = "80"
+                request.path, _, request.META["QUERY_STRING"] = url_path.partition("?")
+
+                self.assertEqual(
+                    request.build_absolute_uri(),
+                    f"http://example.com{url_path}",
+                )
+
+    @override_settings(ALLOWED_HOSTS=["example.com"])
+    def test_build_absolute_uri_relative_location_is_normalized(self):
+        request = HttpRequest()
+        request.META["SERVER_NAME"] = "example.com"
+        request.META["SERVER_PORT"] = "80"
+        request.path = "/preview/report/"
+
+        self.assertEqual(
+            request.build_absolute_uri("../download/"),
+            "http://example.com/preview/download/",
+        )
+
 
 class RequestHeadersTests(SimpleTestCase):
     ENVIRON = {
