@@ -39,6 +39,18 @@ PostGIS.
 This issue has severity "high" according to the :ref:`Django security policy
 <severity-levels>`.
 
+CVE-2026-115868: Potential cross-site scripting vulnerability in ``truncatechars_html``
+=======================================================================================
+
+The :tfilter:`truncatechars_html` template filter and the
+``django.utils.text.Truncator.chars()`` method (with ``html=True``) were
+subject to a potential cross-site scripting (XSS) attack when certain inputs
+whose text length matched the truncation length were processed and rendered in
+an HTML attribute.
+
+This issue has severity "moderate" according to the :ref:`Django security
+policy <severity-levels>`.
+
 Bugfixes
 ========
 

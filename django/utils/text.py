@@ -169,7 +169,7 @@ class TruncateCharsHTMLParser(TruncateHTMLParser):
         if (self.processed_chars == self.length) and (
             sum(len(p) for p in self.output) + len(data) == len(self.rawdata)
         ):
-            self.output.append(data)
+            self.output.append(escape(data))
             raise self.TruncationCompleted
         output = escape("".join(data[: self.remaining]))
         return data, output
