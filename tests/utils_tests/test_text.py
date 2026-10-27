@@ -194,6 +194,9 @@ class TestUtilsText(SimpleTestCase):
             "<a><b><c></b>XX</c></b></a>",
         )
 
+    def test_truncate_chars_escapes_final_append(self):
+        self.assertEqual(text.Truncator('"ab"').chars(4, html=True), "&quot;ab&quot;")
+
     def test_truncate_words(self):
         truncator = text.Truncator("The quick brown fox jumped over the lazy dog.")
         self.assertEqual(
