@@ -9,6 +9,36 @@ with severity "moderate", four security issues with severity "low", and several
 bugs in 6.1.3. It also incorporates the latest string translations from
 Transifex.
 
+CVE-2026-124827: Server-side file-write via ``RasterField`` assignment
+======================================================================
+
+Assigning a raster :ref:`data definition <gdal-raster-ds-input>` to
+:class:`~django.contrib.gis.db.models.RasterField` with a user-controlled
+``name`` parameter and a non-default ``driver`` could cause GDAL to write a
+file to an attacker-controlled location. Depending on the raster driver, this
+could enable remote code execution. Because ``RasterField`` falls back to the
+:class:`~django.forms.CharField` form field, the flaw was reachable by default
+on models with ``RasterField`` registered in the admin or using
+:class:`~django.forms.ModelForm`\s or writable model serializers.
+
+``RasterField`` now defaults :attr:`~django.db.models.Field.editable` to
+``False``, excluding it from a :class:`~django.forms.ModelForm` unless
+explicitly included. ``RasterField`` also now raises ``GDALException`` when
+assigning a ``dict`` or JSON string specifying a non-default driver. To use
+other drivers, wrap the definition in
+:class:`~django.contrib.gis.gdal.GDALRaster` to signify the value is trusted.
+This exception only limits server-side file writes. Server-side request forgery
+is still possible if untrusted input is assigned to ``RasterField``. See
+:ref:`raster security considerations <raster-security>` and implement
+validation before accepting untrusted input.
+
+Geometry fields were not affected.
+:class:`~django.contrib.gis.db.models.RasterField` is only implemented on
+PostGIS.
+
+This issue has severity "high" according to the :ref:`Django security policy
+<severity-levels>`.
+
 Bugfixes
 ========
 

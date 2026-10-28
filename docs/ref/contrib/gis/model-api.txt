@@ -96,6 +96,16 @@ Stores a :class:`~django.contrib.gis.gdal.GDALRaster`.
 
 ``RasterField`` is currently only implemented for the PostGIS backend.
 
+By default, ``RasterField`` sets :attr:`~django.db.models.Field.editable` to
+``False``, in which case it can't be included in a
+:class:`~django.forms.ModelForm`. Before including it in a form, see
+:ref:`raster security considerations <raster-security>` and implement custom
+validation.
+
+.. versionchanged:: 5.2.20
+
+    Defaulting ``editable`` to ``False`` was added.
+
 Spatial Field Options
 =====================
 
