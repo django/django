@@ -2,6 +2,7 @@ from collections import defaultdict, namedtuple
 
 from django.contrib.gis import forms, gdal
 from django.contrib.gis.db.models.proxy import SpatialProxy
+from django.contrib.gis.gdal.driver import Driver
 from django.contrib.gis.gdal.error import GDALException
 from django.contrib.gis.gdal.raster.const import VSI_FILESYSTEM_PREFIX
 from django.contrib.gis.gdal.raster.source import DisallowedRasterLookup
@@ -429,6 +430,10 @@ class RasterField(BaseSpatialField):
     geom_type = "RASTER"
     geography = False
 
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("editable", False)
+        super().__init__(*args, **kwargs)
+
     def _check_connection(self, connection):
         # Make sure raster fields are used only on backends with raster support.
         if (
@@ -438,6 +443,14 @@ class RasterField(BaseSpatialField):
             raise ImproperlyConfigured(
                 "Raster fields require backends with raster support."
             )
+
+    def deconstruct(self):
+        name, path, args, kwargs = super().deconstruct()
+        if self.editable:
+            kwargs["editable"] = True
+        else:
+            del kwargs["editable"]
+        return name, path, args, kwargs
 
     def db_type(self, connection):
         self._check_connection(connection)
@@ -452,7 +465,27 @@ class RasterField(BaseSpatialField):
         # instantiation of all GDALRasters can potentially be expensive. This
         # delays the instantiation of the objects to the moment of evaluation
         # of the raster attribute.
-        setattr(cls, self.attname, SpatialProxy(gdal.GDALRaster, self))
+        setattr(
+            cls,
+            self.attname,
+            # Field assignment should never write files outside of memory.
+            SpatialProxy(gdal.GDALRaster, self, self.init_raster),
+        )
+
+    def init_raster(self, ds_input):
+        """Hook to reject dict values with out-of-memory drivers."""
+        value = gdal.GDALRaster._preprocess_input(ds_input)
+        if (
+            isinstance(value, dict)
+            and (driver := value.get("driver", "MEM")) is not None
+            and Driver(driver).name != "MEM"
+        ):
+            raise GDALException(
+                "Only in-memory (MEM) data definitions can be assigned to "
+                f"RasterField (got: {driver!r}). Wrap the definition in "
+                "GDALRaster() to use another driver."
+            )
+        return gdal.GDALRaster(value)
 
     def get_transform(self, name):
         from django.contrib.gis.db.models.lookups import RasterBandTransform

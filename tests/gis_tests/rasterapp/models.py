@@ -5,7 +5,9 @@ class RasterModel(models.Model):
     rast = models.RasterField(
         "A Verbose Raster Name", null=True, srid=4326, spatial_index=True, blank=True
     )
-    rastprojected = models.RasterField("A Projected Raster Table", srid=3086, null=True)
+    rastprojected = models.RasterField(
+        "A Projected Raster Table", srid=3086, null=True, editable=True
+    )
     geom = models.PointField(null=True)
 
     class Meta:

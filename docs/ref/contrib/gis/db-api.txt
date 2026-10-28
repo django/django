@@ -88,7 +88,7 @@ Creating and Saving Models with Raster Fields
 
 When creating raster models, the raster field will implicitly convert the input
 into a :class:`~django.contrib.gis.gdal.GDALRaster` using lazy-evaluation.
-The raster field will therefore accept any input that is accepted by the
+The raster field will therefore accept almost any input that is accepted by the
 :class:`~django.contrib.gis.gdal.GDALRaster` constructor.
 
 Here is an example of how to create a raster object from a raster file
@@ -134,6 +134,39 @@ Note that this equivalent to:
     ...         "bands": [{"data": range(100)}],
     ...     },
     ... )
+
+The only inputs :class:`~django.contrib.gis.db.models.RasterField` rejects that
+:class:`~django.contrib.gis.gdal.GDALRaster` would otherwise accept are
+``dict`` objects or JSON strings that do not use the default ``"MEM"`` driver:
+
+.. code-block:: pycon
+
+    >>> dem = Elevation.objects.create(
+    ...     name="Canyon",
+    ...     rast={
+    ...         "driver": "tif",
+    ...         "name": "canyon.tif",
+    ...         "width": 10,
+    ...         "height": 10,
+    ...         "srid": 4326,
+    ...         "scale": [0.1, -0.1],
+    ...         "bands": [{"data": range(100)}],
+    ...     },
+    ... )
+    Traceback (most recent call last):
+    ...
+    GDALException: Only in-memory (MEM) data definitions can be assigned to
+    RasterField (got: 'tif'). Wrap the definition in GDALRaster() to use
+    another driver.
+
+This precaution makes it harder to mishandle user-supplied ``dict`` objects and
+JSON strings, but it does not prevent every possible security concern. See
+:ref:`raster security considerations <raster-security>` before accepting
+untrusted input.
+
+.. versionchanged:: 5.2.20
+
+    ``dict`` objects and JSON strings were restricted to the ``"MEM"`` driver.
 
 .. _spatial-lookups-intro:
 
