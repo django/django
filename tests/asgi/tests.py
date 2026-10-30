@@ -846,6 +846,16 @@ class ASGITest(SimpleTestCase):
                 self.assertEqual(request.body, body)
                 self.assertEqual(request.META["CONTENT_LENGTH"], case["CONTENT_LENGTH"])
 
+    async def test_invalid_content_type_returns_bad_request(self):
+        scope = self.async_request_factory._base_scope(method="POST", path="/")
+        scope["headers"] = [(b"content-type", b"text/plain; charset*=BOGUS''%20")]
+        application = ASGIHandler()
+        communicator = ApplicationCommunicator(application, scope)
+        await communicator.send_input({"type": "http.request"})
+        with self.assertLogs("django.request"):
+            response_start = await communicator.receive_output()
+        self.assertEqual(response_start["status"], 400)
+
 
 class MaxMemorySizeASGITests(SimpleTestCase):
     def make_request(
