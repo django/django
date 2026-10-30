@@ -1,3 +1,5 @@
+from http import HTTPStatus
+
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.wsgi import WSGIHandler, WSGIRequest, get_script_name
 from django.core.signals import request_finished, request_started
@@ -93,6 +95,13 @@ class HandlerTests(SimpleTestCase):
         response = handler(environ, lambda *a, **k: None)
         # Expect "bad request" response
         self.assertEqual(response.status_code, 400)
+
+    def test_invalid_content_type_returns_bad_request(self):
+        environ = self.request_factory.post("/").environ
+        environ["CONTENT_TYPE"] = "text/plain; charset*=BOGUS''%20"
+        handler = WSGIHandler()
+        response = handler(environ, lambda *a, **k: None)
+        self.assertEqual(response.status_code, HTTPStatus.BAD_REQUEST)
 
 
 @override_settings(ROOT_URLCONF="handlers.urls", MIDDLEWARE=[])
