@@ -16,7 +16,8 @@ from django.contrib.admin.widgets import (
     AutocompleteSelect,
     AutocompleteSelectMultiple,
 )
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
+from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.db.models.utils import get_blank_choice_label
 from django.forms.widgets import Select
@@ -1069,6 +1070,31 @@ class ModelAdminTests(TestCase):
         self.assertEqual(model_count, {"bands": 1})
         self.assertEqual(perms_needed, {"band"})
         self.assertEqual(protected, [])
+
+    def test_get_deleted_objects_checks_delete_permission_for_model_outside_admin(self):
+        mock_request = MockRequest()
+        user = User.objects.create_user(username="staff", is_staff=True)
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Band),
+                codename="delete_band",
+            )
+        )
+        mock_request.user = user
+        Song.objects.create(name="Lullaby", band=self.band)
+        self.site.register(Band, ModelAdmin)
+        ma = self.site.get_model_admin(Band)
+        _, _, perms_needed, _ = ma.get_deleted_objects([self.band], mock_request)
+        self.assertIn(Song._meta.verbose_name, perms_needed)
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Song),
+                codename="delete_song",
+            )
+        )
+        mock_request.user.refresh_from_db()
+        _, _, perms_needed, _ = ma.get_deleted_objects([self.band], mock_request)
+        self.assertNotIn(Band._meta.verbose_name, perms_needed)
 
     def test_modeladmin_repr(self):
         ma = ModelAdmin(Band, self.site)

@@ -176,6 +176,10 @@ def get_deleted_objects(objs, request, admin_site):
                 obj_display,
             )
         else:
+            from django.contrib.admin import ModelAdmin
+
+            if not ModelAdmin(model, admin_site).has_delete_permission(request, obj):
+                perms_needed.add(opts.verbose_name)
             # Don't display link to edit, because it either has no
             # admin or is edited inline.
             return no_edit_link
