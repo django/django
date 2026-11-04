@@ -2141,6 +2141,11 @@ default templates used by the :class:`ModelAdmin` views:
     related objects that can't be deleted. The list is displayed in the
     template.
 
+    .. versionchanged:: 6.2
+
+        ``perms_needed`` was updated to include the verbose names of models
+        that are not registered in the admin.
+
 Other methods
 ~~~~~~~~~~~~~
 

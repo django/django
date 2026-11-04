@@ -425,6 +425,11 @@ backends.
 
 * The undocumented ``django.contrib.admin.tests`` module was removed.
 
+* :meth:`.ModelAdmin.get_deleted_objects` now checks delete permissions for
+  related objects that would be deleted, even if their models are not
+  registered in the admin. Staff users may need additional model delete
+  permissions to perform deletions that previously succeeded.
+
 :mod:`django.contrib.gis`
 -------------------------
 
