@@ -68,6 +68,22 @@ after upgrading.
 This issue has severity "low" according to the :ref:`Django security policy
 <severity-levels>`.
 
+CVE-2026-119642: Information leakage in admin changelist via "pk" alias for ``OneToOneField``
+=============================================================================================
+
+The admin changelist allowed staff users with view permissions on a registered
+model with a custom :class:`~django.db.models.OneToOneField` primary key to
+enumerate data from those models by including the ``pk`` alias in the
+querystring and performing repeated lookup searches. This requires sufficient
+knowledge of the fields on the related model. It is a special case of
+:cve:`2010-4534`.
+
+Models using multi-table inheritance were affected by default, as the implicit
+primary key field created by Django is a ``OneToOneField``.
+
+This issue has severity "low" according to the :ref:`Django security policy
+<severity-levels>`.
+
 Bugfixes
 ========
 
