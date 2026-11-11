@@ -471,6 +471,8 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
         prev_field = None
         parts = lookup.split(LOOKUP_SEP)
         for part in parts:
+            if part == "pk":
+                part = model._meta.pk.name
             try:
                 field = model._meta.get_field(part)
             except FieldDoesNotExist:

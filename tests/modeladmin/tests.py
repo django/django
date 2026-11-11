@@ -238,6 +238,37 @@ class ModelAdminTests(TestCase):
             True,
         )
 
+    @isolate_apps("modeladmin")
+    def test_disallowed_filtering_o2o_pk(self):
+        class UserProfile(models.Model):
+            user = models.OneToOneField(
+                User, models.PROTECT, primary_key=True, related_name="+"
+            )
+            notes = models.TextField()
+
+        ma = ModelAdmin(UserProfile, self.site)
+        # The "pk" alias should not behave differently.
+        for lookup in "user__password__isnull", "pk__password__isnull":
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, False, request), False)
+
+    @isolate_apps("modeladmin")
+    def test_disallowed_filtering_mti_pk(self):
+        class Media(models.Model):
+            name = models.CharField(max_length=60)
+
+        class Vodcast(Media):
+            media = models.OneToOneField(
+                Media, models.CASCADE, primary_key=True, parent_link=True
+            )
+            released = models.BooleanField(default=False)
+
+        ma = ModelAdmin(Vodcast, self.site)
+        # The "pk" alias should not behave differently.
+        for lookup in "media__name", "pk__name":
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "Django Chat", request), False)
+
     def test_lookup_allowed_considers_dynamic_list_filter(self):
         class ConcertAdmin(ModelAdmin):
             list_filter = ["main_band__sign_date"]
