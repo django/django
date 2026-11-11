@@ -239,6 +239,24 @@ class ModelAdminTests(TestCase):
         )
 
     @isolate_apps("modeladmin")
+    def test_lookup_allowed_rejects_reverse_relation(self):
+        class Region(models.Model):
+            name = models.CharField(max_length=256)
+
+        class Country(models.Model):
+            region = models.ManyToManyField(Region)
+
+        class Place(models.Model):
+            country = models.ForeignKey(Country, models.CASCADE)
+
+        for ma, lookup in (
+            (ModelAdmin(Region, self.site), "country__gt"),
+            (ModelAdmin(Country, self.site), "place__gt"),
+        ):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "1", request), False)
+
+    @isolate_apps("modeladmin")
     def test_disallowed_filtering_o2o_pk(self):
         class UserProfile(models.Model):
             user = models.OneToOneField(
