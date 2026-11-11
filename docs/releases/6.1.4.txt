@@ -85,6 +85,18 @@ primary key field created by Django is a ``OneToOneField``.
 This issue has severity "low" according to the :ref:`Django security policy
 <severity-levels>`.
 
+CVE-2026-127929: Information leakage in admin changelist via reverse relations
+==============================================================================
+
+The admin changelist allowed staff users with view permissions on a registered
+model to enumerate values on those models via manipulating the querystring to
+perform repeated lookup searches. This requires knowledge of the related model
+names or :attr:`~django.db.models.ForeignKey.related_query_name` overrides. It
+is a special case of :cve:`2010-4534` that regressed in Django 5.0.3.
+
+This issue has severity "low" according to the :ref:`Django security policy
+<severity-levels>`.
+
 Bugfixes
 ========
 
