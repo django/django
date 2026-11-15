@@ -785,6 +785,63 @@ class SchemaTests(TransactionTestCase):
     def test_m2m_db_constraint_inherited(self):
         self._test_m2m_db_constraint(InheritedManyToManyField)
 
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_nullable_field_instant_mysql(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        new_field = IntegerField(null=True)
+        new_field.set_attributes_from_name("new_field")
+        with connection.schema_editor() as editor:
+            # MySQL raises an error if ALGORITHM=INSTANT can't be used.
+            with mock.patch.object(
+                editor,
+                "sql_create_column",
+                editor.sql_create_column + ", ALGORITHM=INSTANT",
+            ):
+                editor.add_field(Author, new_field)
+
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_nullable_foreign_key_invalid_default(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        Author.objects.create(name="Andrew")
+        for kwargs in ({"default": 999}, {"db_default": 999}):
+            with self.subTest(**kwargs):
+                new_field = ForeignKey(Author, CASCADE, null=True, **kwargs)
+                new_field.set_attributes_from_name("parent")
+                new_field.model = Author
+                with self.assertRaises(IntegrityError):
+                    with connection.schema_editor() as editor:
+                        editor.add_field(Author, new_field)
+
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_nullable_foreign_key_validates_following_writes(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        Author.objects.create(name="Andrew")
+        new_field = ForeignKey(Author, CASCADE, null=True)
+        new_field.set_attributes_from_name("parent")
+        with self.assertRaises(IntegrityError):
+            with connection.schema_editor() as editor:
+                editor.add_field(Author, new_field)
+                editor.execute("UPDATE schema_author SET parent_id = 999")
+
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_and_alter_nullable_foreign_key_same_editor(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+            editor.create_model(Tag)
+        new_field = ForeignKey(Author, CASCADE, null=True)
+        new_field.set_attributes_from_name("related")
+        new_field.model = Author
+        altered_field = ForeignKey(Tag, CASCADE, null=True)
+        altered_field.set_attributes_from_name("related")
+        altered_field.model = Author
+        with connection.schema_editor() as editor:
+            editor.add_field(Author, new_field)
+            editor.alter_field(Author, new_field, altered_field)
+        self.assertForeignKeyExists(Author, "related_id", "schema_tag")
+
     def test_add_field(self):
         """
         Tests adding fields to models
