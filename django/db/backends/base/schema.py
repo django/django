@@ -776,6 +776,7 @@ class BaseDatabaseSchemaEditor:
         db_params = field.db_parameters(connection=self.connection)
         if db_params["check"]:
             definition += " " + self.sql_check_constraint % db_params
+        separate_fk_suffix = None
         if (
             field.remote_field
             and self.connection.features.supports_foreign_keys
@@ -783,13 +784,15 @@ class BaseDatabaseSchemaEditor:
         ):
             constraint_suffix = "_fk_%(to_table)s_%(to_column)s"
             # Add FK constraint inline, if supported.
-            if self.sql_create_column_inline_fk:
+            if sql_create_column_inline_fk := self._get_sql_create_column_inline_fk(
+                field
+            ):
                 to_table = field.remote_field.model._meta.db_table
                 to_column = field.remote_field.model._meta.get_field(
                     field.remote_field.field_name
                 ).column
                 namespace, _ = split_identifier(model._meta.db_table)
-                definition += " " + self.sql_create_column_inline_fk % {
+                definition += " " + sql_create_column_inline_fk % {
                     "name": self._fk_constraint_name(model, field, constraint_suffix),
                     "namespace": (
                         "%s." % self.quote_name(namespace) if namespace else ""
@@ -800,11 +803,9 @@ class BaseDatabaseSchemaEditor:
                     "deferrable": self.connection.ops.deferrable_sql(),
                     "on_delete_db": self._create_on_delete_sql(model, field),
                 }
-            # Otherwise, add FK constraints later.
+            # Otherwise, add the FK constraint once the column exists.
             else:
-                self.deferred_sql.append(
-                    self._create_fk_sql(model, field, constraint_suffix)
-                )
+                separate_fk_suffix = constraint_suffix
         # Build the SQL and run it
         sql = self.sql_create_column % {
             "table": self.quote_name(model._meta.db_table),
@@ -840,11 +841,19 @@ class BaseDatabaseSchemaEditor:
                     model, field, field_type, field.db_comment
                 )
             )
+        if separate_fk_suffix:
+            self._add_field_fk(model, field, separate_fk_suffix)
         # Add an index, if required
         self.deferred_sql.extend(self._field_indexes_sql(model, field))
         # Reset connection if required
         if self.connection.features.connection_persists_old_columns:
             self.connection.close()
+
+    def _get_sql_create_column_inline_fk(self, field):
+        return self.sql_create_column_inline_fk
+
+    def _add_field_fk(self, model, field, suffix):
+        self.deferred_sql.append(self._create_fk_sql(model, field, suffix))
 
     def remove_field(self, model, field):
         """

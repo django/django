@@ -801,6 +801,50 @@ class SchemaTests(TransactionTestCase):
                 editor.add_field(Author, new_field)
 
     @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_nullable_foreign_key_inplace_mysql(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        new_field = ForeignKey(Author, CASCADE, null=True)
+        new_field.set_attributes_from_name("parent")
+        with connection.schema_editor() as editor:
+            # MySQL raises an error if the requested algorithm can't be used.
+            # The column is added instantly and the constraint without a
+            # table rebuild.
+            with (
+                mock.patch.object(
+                    editor,
+                    "sql_create_column",
+                    editor.sql_create_column + ", ALGORITHM=INSTANT",
+                ),
+                mock.patch.object(
+                    editor,
+                    "sql_create_fk",
+                    editor.sql_create_fk + ", ALGORITHM=INPLACE",
+                ),
+            ):
+                editor.add_field(Author, new_field)
+        self.assertForeignKeyExists(Author, "parent_id", "schema_author")
+
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
+    def test_add_nullable_foreign_key_error_mysql(self):
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        new_field = ForeignKey(Author, CASCADE, null=True)
+        new_field.set_attributes_from_name("parent")
+        # ALGORITHM=INSTANT is never supported when adding a foreign key.
+        with self.assertRaises(DatabaseError):
+            with connection.schema_editor() as editor:
+                with mock.patch.object(
+                    editor,
+                    "sql_create_fk",
+                    editor.sql_create_fk + ", ALGORITHM=INSTANT",
+                ):
+                    editor.add_field(Author, new_field)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT @@foreign_key_checks")
+            self.assertEqual(cursor.fetchone()[0], 1)
+
+    @unittest.skipUnless(connection.vendor == "mysql", "MySQL specific")
     def test_add_nullable_foreign_key_invalid_default(self):
         with connection.schema_editor() as editor:
             editor.create_model(Author)
