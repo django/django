@@ -1,7 +1,11 @@
 from itertools import chain
+from unittest import mock
 
-from django.db.models import F, Sum
+from django.db import connection
+from django.db.models import CharField, F, Sum
+from django.db.models.functions import Lower
 from django.test import TestCase, skipUnlessDBFeature
+from django.test.utils import register_lookup
 
 from .models import Company, Employee, JSONFieldModel
 
@@ -67,6 +71,39 @@ class ValuesExpressionsTests(TestCase):
 
                 with self.assertRaisesMessage(ValueError, msg):
                     JSONFieldModel.objects.values_list(f"data__{crafted_alias}")
+
+    @skipUnlessDBFeature("supports_json_field")
+    def test_values_expression_alias_bilateral_transform_null(self):
+        """
+        A bilateral transform can compile `None` to parameter-less IS NULL,
+        which will violate any assumption that the number of parameters stays
+        constant after compilation. Unbalanced placeholders and parameters
+        could lead to SQL injection vulnerabilities.
+        """
+
+        class BilateralLower(Lower):
+            bilateral = True
+
+        JSONFieldModel.objects.create(data={}, name="this")
+        JSONFieldModel.objects.create(data={}, name="that")
+        with (
+            register_lookup(CharField, BilateralLower),
+            mock.patch.object(connection.ops, "max_in_list_size", return_value=2),
+        ):
+            user_query_field = "data__missing"
+            qs = JSONFieldModel.objects.filter(
+                name__lower__in=[None, "this", "that"]
+            ).values(user_query_field, "name")
+            # This query should work, but currently it trips on a ValueError
+            # via zip(..., strict=True) to prevent a parameter surplus.
+            with self.assertRaises(ValueError):
+                self.assertCountEqual(
+                    qs,
+                    [
+                        {user_query_field: None, "name": "this"},
+                        {user_query_field: None, "name": "that"},
+                    ],
+                )
 
     def test_values_expression_group_by(self):
         # values() applies annotate() first, so values selected are grouped by

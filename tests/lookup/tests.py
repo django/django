@@ -743,6 +743,11 @@ class LookupTests(TestCase):
     def test_in_empty_list(self):
         self.assertSequenceEqual(Article.objects.filter(id__in=[]), [])
 
+    def test_range_lookup_requires_exactly_two_values(self):
+        qs = Article.objects.filter(headline__range=["a", "b", "c"])
+        with self.assertRaises(ValueError):
+            list(qs)
+
     def test_in_different_database(self):
         with self.assertRaisesMessage(
             ValueError,
