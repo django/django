@@ -30,7 +30,8 @@ from django.db.models.lookups import (
     LessThanOrEqual,
 )
 from django.test import TestCase, skipUnlessDBFeature
-from django.test.utils import isolate_apps, register_lookup
+from django.test.utils import ignore_warnings, isolate_apps, register_lookup
+from django.utils.deprecation import RemovedInDjango2028Warning
 
 from .models import (
     Article,
@@ -789,6 +790,19 @@ class LookupTests(TestCase):
 
     def test_in_empty_list(self):
         self.assertSequenceEqual(Article.objects.filter(id__in=[]), [])
+
+    def test_range_lookup_requires_exactly_two_values(self):
+        qs = Article.objects.filter(headline__range=["a", "b", "c"])
+        with self.assertRaises(ValueError):
+            list(qs)
+
+    @ignore_warnings(category=RemovedInDjango2028Warning)
+    def test_range_lookup_requires_two_values_with_percent_alias(self):
+        qs = Article.objects.annotate(
+            **{"x%sy": Value("value", output_field=models.CharField())}
+        ).filter(**{"x%sy__range": ["a", "b", "c"]})
+        with self.assertRaises(ValueError):
+            list(qs)
 
     def test_in_different_database(self):
         with self.assertRaisesMessage(

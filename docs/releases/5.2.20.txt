@@ -38,6 +38,23 @@ PostGIS.
 This issue has severity "high" according to the :ref:`Django security policy
 <severity-levels>`.
 
+CVE-2026-132092: Potential SQL injection in ``range`` and ``in`` lookups
+========================================================================
+
+The :lookup:`range` and :lookup:`in` lookups were subject to SQL injection in
+queries involving aliases or key transforms containing percent signs. The
+``__range`` flaw required incorrectly using more than two right-hand side
+values. The ``__in`` flaw required a :attr:`bilateral transform
+<django.db.models.Transform.bilateral>`.
+
+The :lookup:`range` lookup now requires exactly two right-hand side values.
+
+Note that using percent signs in column aliases and key transforms was
+deprecated in Django 6.0 and is scheduled for removal in Django 2028.
+
+This issue has severity "high" according to the :ref:`Django security policy
+<severity-levels>`.
+
 CVE-2026-115868: Potential cross-site scripting vulnerability in ``truncatechars_html``
 =======================================================================================
 
