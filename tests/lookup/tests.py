@@ -1197,6 +1197,19 @@ class LookupTests(TestCase):
             [self.a1, self.a2],
         )
 
+    def test_range_lookup_requires_exactly_two_values(self):
+        qs = Article.objects.filter(headline__range=["a", "b", "c"])
+        with self.assertRaises(ValueError):
+            list(qs)
+
+    @ignore_warnings(category=RemovedInDjango2028Warning)
+    def test_range_lookup_requires_two_values_with_percent_alias(self):
+        qs = Article.objects.annotate(
+            **{"x%sy": Value("value", output_field=models.CharField())}
+        ).filter(**{"x%sy__range": ["a", "b", "c"]})
+        with self.assertRaises(ValueError):
+            list(qs)
+
     def test_in_different_database(self):
         with self.assertRaisesMessage(
             ValueError,
