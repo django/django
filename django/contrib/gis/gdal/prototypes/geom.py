@@ -9,6 +9,7 @@ from django.contrib.gis.gdal.prototypes.generation import (
     double_output,
     geom_output,
     int_output,
+    size_t_output,
     srs_output,
     string_output,
     void_output,
@@ -115,7 +116,7 @@ to_gml = string_output(
     lgdal.OGR_G_ExportToGML, [c_void_p], str_result=True, decoding="ascii"
 )
 if GDAL_VERSION >= (3, 3):
-    get_wkbsize = int_output(lgdal.OGR_G_WkbSizeEx, [c_void_p])
+    get_wkbsize = size_t_output(lgdal.OGR_G_WkbSizeEx, [c_void_p])
 else:
     get_wkbsize = int_output(lgdal.OGR_G_WkbSize, [c_void_p])
 
