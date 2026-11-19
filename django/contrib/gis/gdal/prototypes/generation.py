@@ -3,7 +3,16 @@ This module contains functions that generate ctypes prototypes for the
 GDAL routines.
 """
 
-from ctypes import POINTER, c_bool, c_char_p, c_double, c_int, c_int64, c_void_p
+from ctypes import (
+    POINTER,
+    c_bool,
+    c_char_p,
+    c_double,
+    c_int,
+    c_int64,
+    c_size_t,
+    c_void_p,
+)
 from functools import partial
 
 from django.contrib.gis.gdal.prototypes.errcheck import (
@@ -80,6 +89,13 @@ def int64_output(func, argtypes):
     "Generate a ctypes function that returns a 64-bit integer value."
     func.argtypes = argtypes
     func.restype = c_int64
+    return func
+
+
+def size_t_output(func, argtypes):
+    """Generate a ctypes function that returns a size_t integer value."""
+    func.argtypes = argtypes
+    func.restype = c_size_t
     return func
 
 

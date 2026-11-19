@@ -1,6 +1,8 @@
+import ctypes
 import unittest
 
 from django.contrib.gis.gdal import GDAL_VERSION, gdal_full_version, gdal_version
+from django.contrib.gis.gdal.prototypes.geom import get_wkbsize
 
 
 class GDALTest(unittest.TestCase):
@@ -14,3 +16,8 @@ class GDALTest(unittest.TestCase):
         full_version = gdal_full_version()
         self.assertIn(gdal_version(), full_version)
         self.assertTrue(full_version.startswith(b"GDAL"))
+
+
+class BindingsTests(unittest.TestCase):
+    def test_get_wkbsize(self):
+        self.assertIs(get_wkbsize.restype, ctypes.c_size_t)

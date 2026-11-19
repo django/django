@@ -9,6 +9,7 @@ from django.contrib.gis.gdal.prototypes.generation import (
     double_output,
     geom_output,
     int_output,
+    size_t_output,
     srs_output,
     string_output,
     void_output,
@@ -107,7 +108,7 @@ to_iso_wkt = string_output(
 to_gml = string_output(
     lgdal.OGR_G_ExportToGML, [c_void_p], str_result=True, decoding="ascii"
 )
-get_wkbsize = int_output(lgdal.OGR_G_WkbSizeEx, [c_void_p])
+get_wkbsize = size_t_output(lgdal.OGR_G_WkbSizeEx, [c_void_p])
 
 # Geometry spatial-reference related routines.
 assign_srs = void_output(
