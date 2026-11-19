@@ -97,6 +97,20 @@ is a special case of :cve:`2010-4534` that regressed in Django 5.0.3.
 This issue has severity "low" according to the :ref:`Django security policy
 <severity-levels>`.
 
+CVE-2026-132809: Heap buffer overflow in ``OGRGeometry.wkb``
+============================================================
+
+The :attr:`OGRGeometry.wkb <django.contrib.gis.gdal.OGRGeometry.wkb>` property
+allocated an undersized buffer for geometries larger than 4GB on 64-bit
+platforms. This could result in segmentation faults or undefined behavior. The
+:attr:`~django.contrib.gis.gdal.OGRGeometry.hex` and
+:attr:`~django.contrib.gis.gdal.OGRGeometry.geos` properties of
+:class:`~django.contrib.gis.gdal.OGRGeometry` and its pickling were also
+affected.
+
+This issue has severity "low" according to the :ref:`Django security policy
+<severity-levels>`.
+
 Bugfixes
 ========
 
