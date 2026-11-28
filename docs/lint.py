@@ -163,16 +163,23 @@ def check_absolute_targets_doc_role(file, lines, options=None):
 
 _HYPHEN_BULLET_RE = re.compile(r"^( *)- ")
 _STAR_BULLET_RE = re.compile(r"^( *)\* ")
+# list-table rows ("* - cell") need "-" for their cells, so those are exempt.
+_LIST_TABLE_ROW_RE = re.compile(r"^( *)\* - ")
 
 
 @sphinxlint_checker(".rst", rst_only=True)
 def check_bullet_style(file, lines, options=None):
     """Ensure bullet lists use '*' instead of '-'."""
     list_indents = set()
+    table_cell_indents = set()
     for lno, line in enumerate(lines, start=1):
         stripped = line.lstrip(" ")
         indent = len(line) - len(stripped)
+        if _LIST_TABLE_ROW_RE.match(line):
+            table_cell_indents.add(indent + 2)
         if _HYPHEN_BULLET_RE.match(line):
+            if indent in table_cell_indents:
+                continue
             prev_is_blank = lno == 1 or not lines[lno - 2].strip()
             if (
                 prev_is_blank
