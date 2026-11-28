@@ -850,7 +850,7 @@ class BaseModelFormSet(BaseFormSet, AltersData):
 
         errors = []
         # Do each of the unique checks (unique and unique_together)
-        for uclass, unique_check in all_unique_checks:
+        for model_class, unique_check in all_unique_checks:
             seen_data = set()
             for form in valid_forms:
                 # Get the data for the set of fields that must be unique among
@@ -891,7 +891,7 @@ class BaseModelFormSet(BaseFormSet, AltersData):
         # iterate over each of the date checks now
         for date_check in all_date_checks:
             seen_data = set()
-            uclass, lookup, field, unique_for = date_check
+            model_class, lookup, field, unique_for = date_check
             for form in valid_forms:
                 # see if we have data for both fields
                 if (
