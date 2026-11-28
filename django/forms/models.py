@@ -831,7 +831,7 @@ class BaseModelFormSet(BaseFormSet, AltersData):
 
     def validate_unique(self):
         # Collect unique_checks and date_checks to run from all the forms.
-        all_unique_checks = set()
+        all_unique_checks = {}
         all_date_checks = set()
         forms_to_delete = self.deleted_forms
         valid_forms = [
@@ -845,12 +845,24 @@ class BaseModelFormSet(BaseFormSet, AltersData):
                 exclude=exclude,
                 include_meta_constraints=True,
             )
-            all_unique_checks.update(unique_checks)
+            for model_class, unique_check, constraint in unique_checks:
+                if (
+                    constraint is not None
+                    and constraint.violation_error_message
+                    == constraint.default_violation_error_message
+                ):
+                    constraint = None
+                # Checks on the same fields, in any order, are one check.
+                # Prefer one from a constraint with a custom error message.
+                key = (model_class, frozenset(unique_check))
+                existing = all_unique_checks.get(key)
+                if existing is None or (existing[1] is None and constraint is not None):
+                    all_unique_checks[key] = (unique_check, constraint)
             all_date_checks.update(date_checks)
 
         errors = []
         # Do each of the unique checks (unique and unique_together)
-        for model_class, unique_check in all_unique_checks:
+        for unique_check, constraint in all_unique_checks.values():
             seen_data = set()
             for form in valid_forms:
                 # Get the data for the set of fields that must be unique among
@@ -876,7 +888,14 @@ class BaseModelFormSet(BaseFormSet, AltersData):
                     if row_data in seen_data:
                         # poke error messages into the right places and mark
                         # the form as invalid
-                        errors.append(self.get_unique_error_message(unique_check))
+                        if constraint is None:
+                            error = self.get_unique_error_message(unique_check)
+                        else:
+                            error = ValidationError(
+                                constraint.get_violation_error_message(),
+                                code=constraint.violation_error_code,
+                            )
+                        errors.append(error)
                         form._errors[NON_FIELD_ERRORS] = self.error_class(
                             [self.get_form_error()],
                             renderer=self.renderer,

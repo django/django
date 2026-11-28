@@ -561,6 +561,12 @@ Miscellaneous
   :meth:`~django.contrib.sessions.backends.base.SessionBase.get_expiry_date`
   instead.
 
+* :ref:`Model formsets <model-formsets>` now use
+  :attr:`.UniqueConstraint.violation_error_message` and
+  :attr:`.UniqueConstraint.violation_error_code`, when provided, for duplicates
+  across forms. Previously, a generic "Please correct the duplicate data..."
+  message was used.
+
 .. _deprecated-features-6.2:
 
 Features deprecated in 6.2
