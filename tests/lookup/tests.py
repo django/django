@@ -1256,13 +1256,17 @@ class LookupTests(TestCase):
         self.assertQuerySetEqual(
             Article.objects.filter(author__name__in=[None, self.au1.name]),
             Article.objects.filter(
-                Q(author__name=self.au1.name) | Q(author__name=None)
+                Q(author__name=None) | Q(author__name=self.au1.name)
             ),
         )
 
     def test_in_negated_none(self):
         articles = Article.objects.exclude(author__name__in=[None])
         self.assertIn("INNER JOIN", str(articles.query))
+
+    def test_in_exclude_lhs_not_nullable(self):
+        articles = Article.objects.exclude(headline__in=["Article 1"])
+        self.assertNotIn("IS NOT NULL", str(articles.query))
 
     def test_in_ignore_none_with_unhashable_items(self):
         class UnhashableInt(int):
