@@ -408,7 +408,7 @@ The ``Func`` API is as follows:
                         connection,
                         function="CONCAT_WS",
                         template="%(function)s('', %(expressions)s)",
-                        **extra_context
+                        **extra_context,
                     )
 
         To avoid an SQL injection vulnerability, ``extra_context`` :ref:`must
