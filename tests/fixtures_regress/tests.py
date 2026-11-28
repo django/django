@@ -791,6 +791,12 @@ class NaturalKeyFixtureTests(TestCase):
                 [("fixtures_regress", [Circle1, Book, Circle2])]
             )
 
+    def test_dependency_sorting_allow_cycles(self):
+        sorted_deps = serializers.sort_dependencies(
+            [("fixtures_regress", [Circle1, Circle2])], allow_cycles=True
+        )
+        self.assertEqual(sorted_deps, [Circle2, Circle1])
+
     def test_dependency_self_referential(self):
         with self.assertRaisesMessage(
             RuntimeError,

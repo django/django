@@ -176,13 +176,13 @@ def sort_dependencies(app_list, allow_cycles=False):
     """
     # Process the list of models, and get the list of dependencies
     model_dependencies = []
-    models = set()
+    remaining_models = set()
     for app_config, model_list in app_list:
         if model_list is None:
             model_list = app_config.get_models()
 
         for model in model_list:
-            models.add(model)
+            remaining_models.add(model)
             # Add any explicitly defined dependencies
             if hasattr(model, "natural_key"):
                 deps = getattr(model.natural_key, "dependencies", [])
@@ -224,12 +224,11 @@ def sort_dependencies(app_list, allow_cycles=False):
         while model_dependencies:
             model, deps = model_dependencies.pop()
 
-            # If all of the models in the dependency list are either already
-            # on the final model list, or not on the original serialization
-            # list, then we've found another model with all it's dependencies
-            # satisfied.
-            if all(d not in models or d in model_list for d in deps):
+            # Dependencies outside the serialization list or already in the
+            # result are absent from the set of remaining models.
+            if all(dep not in remaining_models for dep in deps):
                 model_list.append(model)
+                remaining_models.discard(model)
                 changed = True
             else:
                 skipped.append((model, deps))
@@ -240,6 +239,7 @@ def sort_dependencies(app_list, allow_cycles=False):
                 # analysis to ignore as few dependencies as possible.
                 model, _ = skipped.pop()
                 model_list.append(model)
+                remaining_models.discard(model)
             else:
                 raise RuntimeError(
                     "Can't resolve dependencies for %s in serialized app list."
