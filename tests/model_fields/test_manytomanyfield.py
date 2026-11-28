@@ -1,4 +1,5 @@
 from django.apps import apps
+from django.core.exceptions import FieldError
 from django.db import models
 from django.test import SimpleTestCase, TestCase
 from django.test.utils import isolate_apps
@@ -72,6 +73,55 @@ class ManyToManyFieldTests(SimpleTestCase):
 
             class MyModel(models.Model):
                 m2m = models.ManyToManyField(1)
+
+    @isolate_apps("model_fields")
+    def test_m2m_attr_no_matching_through_field(self):
+        class Child(models.Model):
+            pass
+
+        class Through(models.Model):
+            child = models.ForeignKey(Child, on_delete=models.CASCADE)
+
+        class MyModel(models.Model):
+            m2m = models.ManyToManyField(
+                Child,
+                through="Through",
+                through_fields=("missing", "child"),
+            )
+
+        msg = (
+            "The through model 'model_fields.Through' of ManyToManyField "
+            "'model_fields.MyModel.m2m' has no field named 'missing' "
+            "pointing to 'model_fields.MyModel'."
+        )
+        field = MyModel._meta.get_field("m2m")
+        with self.assertRaisesMessage(FieldError, msg):
+            field.m2m_field_name()
+        with self.assertRaisesMessage(FieldError, msg):
+            field.m2m_target_field_name()
+
+    @isolate_apps("model_fields")
+    def test_m2m_attr_no_foreign_key_to_source(self):
+        class Child(models.Model):
+            pass
+
+        class Other(models.Model):
+            pass
+
+        class Through(models.Model):
+            child = models.ForeignKey(Child, on_delete=models.CASCADE)
+            other = models.ForeignKey(Other, on_delete=models.CASCADE)
+
+        class MyModel(models.Model):
+            m2m = models.ManyToManyField(Child, through="Through")
+
+        msg = (
+            "The through model 'model_fields.Through' of ManyToManyField "
+            "'model_fields.MyModel.m2m' has no foreign key to "
+            "'model_fields.MyModel'."
+        )
+        with self.assertRaisesMessage(FieldError, msg):
+            MyModel._meta.get_field("m2m").m2m_field_name()
 
     @isolate_apps("model_fields")
     def test_through_db_table_mutually_exclusive(self):
