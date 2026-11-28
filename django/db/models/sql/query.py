@@ -1642,11 +1642,8 @@ class Query(BaseExpression):
             lookup_class = targets[0].get_lookup("isnull")
             col = self._get_col(targets[0], join_info.targets[0], alias)
             if condition.rhs_contains_none:
-                if condition.rhs == []:
-                    clause = WhereNode([lookup_class(col, True)], connector=AND)
-                else:
-                    clause.add(lookup_class(col, True), OR)
-            elif current_negated and require_outer:
+                clause.add(lookup_class(col, True), OR)
+            elif current_negated and self.is_nullable(targets[0]):
                 clause.add(lookup_class(col, False), AND)
 
         elif current_negated and condition.rhs is not None:
