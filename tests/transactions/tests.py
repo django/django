@@ -490,7 +490,7 @@ class AtomicMiscTests(TransactionTestCase):
             with self.assertRaisesMessage(transaction.TransactionManagementError, msg):
                 Reporter.objects.create()
 
-        # Transaction errors are reset at the end of an transaction, so this
+        # Transaction errors are reset at the end of a transaction, so this
         # should just work.
         Reporter.objects.create()
 

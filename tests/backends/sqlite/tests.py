@@ -325,7 +325,7 @@ class EscapingChecks(TestCase):
         with connection.cursor() as cursor:
             cursor.execute("select strftime('%s', date('now'))")
             response = cursor.fetchall()[0][0]
-        # response should be an non-zero integer
+        # response should be a non-zero integer
         self.assertTrue(int(response))
 
 

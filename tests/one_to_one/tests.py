@@ -503,7 +503,7 @@ class OneToOneTests(TestCase):
         # allow it.
         self.assertEqual(private_director.school, private_school)
 
-        # Make sure the base manager is used so that an student can still
+        # Make sure the base manager is used so that a student can still
         # access its related school even if the default manager doesn't
         # normally allow it.
         self.assertEqual(private_school.director, private_director)

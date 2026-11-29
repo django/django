@@ -477,7 +477,7 @@ class CreateCollationTests(OptimizerTestBase, PostgreSQLTestCase):
         )
         project_state = ProjectState()
         new_state = project_state.clone()
-        # Create an collation.
+        # Create a collation.
         with CaptureQueriesContext(connection) as captured_queries:
             with connection.schema_editor(atomic=False) as editor:
                 operation.database_forwards(
