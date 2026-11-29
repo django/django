@@ -12,7 +12,7 @@ from playwright_tests import AdminPlaywrightTestCase, screenshot_cases
 from django import forms
 from django.conf import settings
 from django.contrib import admin
-from django.contrib.admin import widgets
+from django.contrib.admin import ModelAdmin, widgets
 from django.contrib.auth.models import User
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -24,7 +24,8 @@ from django.db.models import (
     ManyToManyField,
     UUIDField,
 )
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.forms.renderers import DjangoTemplates
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.test.utils import requires_tz_support
 from django.urls import reverse
 from django.utils import translation
@@ -866,8 +867,39 @@ class ManyToManyRawIdWidgetTest(TestCase):
         )
 
 
+class CustomRenderer(DjangoTemplates):
+    def render(self, template_name, context, request=None):
+        html = super().render(template_name, context, request=request)
+        if template_name == "django/forms/widgets/select.html":
+            html += "<!-- custom renderer -->"
+        return html
+
+
 @override_settings(ROOT_URLCONF="admin_widgets.urls")
 class RelatedFieldWidgetWrapperTests(SimpleTestCase):
+    def test_render_uses_given_renderer_for_wrapped_widget(self):
+        rel = Individual._meta.get_field("parent").remote_field
+        w = widgets.RelatedFieldWidgetWrapper(
+            forms.Select(choices=[("", "---")]), rel, widget_admin_site
+        )
+        self.assertNotIn("custom renderer", w.render("parent", None))
+        self.assertIn(
+            "<!-- custom renderer -->",
+            w.render("parent", None, renderer=CustomRenderer()),
+        )
+
+    def test_get_context_override_without_renderer_argument(self):
+        class LegacyWrapper(widgets.RelatedFieldWidgetWrapper):
+            def get_context(self, name, value, attrs):
+                return super().get_context(name, value, attrs)
+
+        rel = Individual._meta.get_field("parent").remote_field
+        w = LegacyWrapper(forms.Select(choices=[("", "---")]), rel, widget_admin_site)
+        self.assertIn(
+            "related-widget-wrapper",
+            w.render("parent", None, renderer=CustomRenderer()),
+        )
+
     def test_no_can_add_related(self):
         rel = Individual._meta.get_field("parent").remote_field
         w = widgets.AdminRadioSelect()
@@ -2019,3 +2051,24 @@ class ImageFieldWidgetsPlaywrightTests(AdminWidgetPlaywrightTestCase):
         )
         # "Clear" persists checked.
         self.expect(self.page.locator(f"#{self.clear_checkbox_id}")).to_be_checked()
+
+
+@override_settings(ROOT_URLCONF="admin_widgets.urls")
+class RelatedFieldWidgetWrapperFormRendererTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_superuser(
+            username="super", password="secret", email="super@example.com"
+        )
+
+    def test_modeladmin_form_uses_form_renderer(self):
+        request = RequestFactory().get("/")
+        request.user = self.user
+        model_admin = ModelAdmin(Event, widget_admin_site)
+        form = model_admin.get_form(request, fields=["main_band"])(
+            renderer=CustomRenderer()
+        )
+        self.assertIsInstance(
+            form.fields["main_band"].widget, widgets.RelatedFieldWidgetWrapper
+        )
+        self.assertEqual(form.render().count("<!-- custom renderer -->"), 1)
