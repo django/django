@@ -1,8 +1,13 @@
+import logging
+
 from django.conf import settings
 from django.contrib.sessions.backends.base import CreateError, SessionBase, UpdateError
 from django.core.cache import caches
+from django.core.cache.backends.base import InvalidCacheKey
 
 KEY_PREFIX = "django.contrib.sessions.cache"
+
+logger = logging.getLogger("django.contrib.sessions")
 
 
 class SessionStore(SessionBase):
@@ -26,10 +31,12 @@ class SessionStore(SessionBase):
     def load(self):
         try:
             session_data = self._cache.get(self.cache_key)
-        except Exception:
+        except InvalidCacheKey:
             # Some backends (e.g. memcache) raise an exception on invalid
             # cache keys. If this happens, reset the session. See #17810.
             session_data = None
+        except Exception:
+            session_data = self._load_failed()
         if session_data is not None:
             return session_data
         self._session_key = None
@@ -38,12 +45,23 @@ class SessionStore(SessionBase):
     async def aload(self):
         try:
             session_data = await self._cache.aget(await self.acache_key())
-        except Exception:
+        except InvalidCacheKey:
             session_data = None
+        except Exception:
+            session_data = self._load_failed()
         if session_data is not None:
             return session_data
         self._session_key = None
         return {}
+
+    def _load_failed(self):
+        # The session may still be in the cache (e.g. the cache can't be
+        # reached), so this isn't the same as a session that is missing.
+        self.load_failed = True
+        logger.warning(
+            "Error loading session from cache (%s)", self._cache, exc_info=True
+        )
+        return None
 
     def create(self):
         # Because a cache can fail silently (e.g. memcache), we don't know if
@@ -124,6 +142,7 @@ class SessionStore(SessionBase):
 
     def delete(self, session_key=None):
         if session_key is None:
+            self.load_failed = False
             if self.session_key is None:
                 return
             session_key = self.session_key
@@ -131,6 +150,7 @@ class SessionStore(SessionBase):
 
     async def adelete(self, session_key=None):
         if session_key is None:
+            self.load_failed = False
             if self.session_key is None:
                 return
             session_key = self.session_key
