@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.urls.exceptions import NoReverseMatch
 from django.utils.html import smart_urlquote
 from django.utils.http import urlencode
+from django.utils.inspect import func_supports_parameter
 from django.utils.text import Truncator
 from django.utils.translation import get_language
 from django.utils.translation import gettext as _
@@ -334,7 +335,17 @@ class RelatedFieldWidgetWrapper(forms.Widget):
             args=args,
         )
 
-    def get_context(self, name, value, attrs):
+    def render(self, name, value, attrs=None, renderer=None):
+        # Pass the renderer on to get_context() so the wrapped widget is
+        # rendered with it. Overrides of get_context() that don't accept a
+        # renderer keep working.
+        if func_supports_parameter(self.get_context, "renderer"):
+            context = self.get_context(name, value, attrs, renderer=renderer)
+        else:
+            context = self.get_context(name, value, attrs)
+        return self._render(self.template_name, context, renderer)
+
+    def get_context(self, name, value, attrs, renderer=None):
         from django.contrib.admin.views.main import (
             IS_POPUP_VAR,
             SOURCE_MODEL_VAR,
@@ -356,7 +367,9 @@ class RelatedFieldWidgetWrapper(forms.Widget):
             ]
         )
         context = {
-            "rendered_widget": self.widget.render(name, value, attrs),
+            "rendered_widget": self.widget.render(
+                name, value, attrs, renderer=renderer
+            ),
             "is_hidden": self.is_hidden,
             "name": name,
             "url_params": url_params,
