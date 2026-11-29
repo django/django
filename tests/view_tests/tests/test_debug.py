@@ -1109,6 +1109,29 @@ class ExceptionReporterTests(SimpleTestCase):
                 text,
             )
 
+    def test_loader_source_line_separators(self):
+        """
+        Lines of source returned by a loader are split only at the EOL markers
+        Python counts, not at form feeds or Unicode line separators.
+        """
+        LINES = ["a = 1", "\x0c", "b = 'x\u2028y\x85z'", "raise ValueError", "c = 2"]
+        reporter = ExceptionReporter(None, None, None, None)
+
+        class Loader:
+            def get_source(self, module_name):
+                return self.source
+
+        loader = Loader()
+        for newline in ["\n", "\r\n", "\r"]:
+            with self.subTest(newline=newline):
+                loader.source = newline.join(LINES) + newline
+                self.assertEqual(
+                    reporter._get_lines_from_file(
+                        "generated", 3, 2, loader=loader, module_name="generated"
+                    ),
+                    (1, LINES[1:3], LINES[3], LINES[4:]),
+                )
+
     def test_reporting_frames_for_cyclic_reference(self):
         try:
 

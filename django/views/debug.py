@@ -467,7 +467,12 @@ class ExceptionReporter:
             except ImportError:
                 pass
             if source is not None:
-                source = source.splitlines()
+                # Split only on the line boundaries that Python counts when
+                # numbering source lines. str.splitlines() also splits on form
+                # feeds and Unicode line separators, which would shift lineno.
+                source = re.split(r"\r\n|\r|\n", source)
+                if source[-1] == "":
+                    source.pop()
         if source is None:
             try:
                 with open(filename, "rb") as fp:
