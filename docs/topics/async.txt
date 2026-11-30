@@ -18,7 +18,6 @@ also be integrated.
 
 Async views
 ===========
-
 Any view can be declared async by making the callable part of it return a
 coroutine - commonly, this is done using ``async def``. For a function-based
 view, this means declaring the whole view using ``async def``. For a
