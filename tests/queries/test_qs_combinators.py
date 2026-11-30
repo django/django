@@ -460,6 +460,7 @@ class QuerySetSetOperationTests(TestCase):
         "supports_select_difference",
         "supports_select_intersection",
         "supports_slicing_ordering_in_compound",
+        "ignores_unnecessary_order_by_in_subqueries",
     )
     def test_combined_default_ordering_by_related_fields(self):
         note = Note.objects.create(note="n1", misc="m1")
