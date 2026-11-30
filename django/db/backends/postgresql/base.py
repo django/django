@@ -7,15 +7,19 @@ Requires psycopg2 >= 2.9.9 or psycopg >= 3.1.12
 import asyncio
 import threading
 import warnings
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from functools import cached_property, lru_cache
+from uuid import uuid4
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import DatabaseError as WrappedDatabaseError
 from django.db import connections
 from django.db.backends.base.base import NO_DB_ALIAS, BaseDatabaseWrapper
+from django.db.backends.signals import connection_created
 from django.db.backends.utils import CursorDebugWrapper as BaseCursorDebugWrapper
+from django.db.transaction import _async_transaction
+from django.db.utils import _async_connection_scope
 from django.utils.asyncio import async_unsafe
 from django.utils.safestring import SafeString
 from django.utils.version import get_version_tuple
@@ -313,6 +317,180 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             )
         return conn_params
 
+    def _supports_async_queries(self):
+        options = self.settings_dict["OPTIONS"]
+        pool_options = options.get("pool")
+        return (
+            is_psycopg3
+            and self.settings_dict["AUTOCOMMIT"]
+            and not (
+                isinstance(pool_options, dict)
+                and {
+                    "check",
+                    "reset",
+                    "reconnect_failed",
+                    "connection_class",
+                    "close_returns",
+                }.intersection(pool_options)
+            )
+            and "cursor_factory" not in options
+            and "row_factory" not in options
+            and type(self).get_new_connection is DatabaseWrapper.get_new_connection
+            and type(self).init_connection_state
+            is DatabaseWrapper.init_connection_state
+            and type(self).create_cursor is DatabaseWrapper.create_cursor
+            and type(self).chunked_cursor is DatabaseWrapper.chunked_cursor
+            and not connection_created.has_listeners(type(self))
+            and not self._requires_sync_queries()
+        )
+
+    @asynccontextmanager
+    async def _async_connection(self):
+        params = self.get_connection_params()
+        if params["cursor_factory"] is ServerBindingCursor:
+            params["cursor_factory"] = Database.AsyncCursor
+        else:
+            params["cursor_factory"] = Database.AsyncClientCursor
+        options = self.settings_dict["OPTIONS"]
+        isolation_level = options.get("isolation_level")
+        if "isolation_level" in options:
+            try:
+                isolation_level = IsolationLevel(isolation_level)
+            except ValueError:
+                raise ImproperlyConfigured(
+                    f"Invalid transaction isolation level {isolation_level} "
+                    f"specified. Use one of the psycopg.IsolationLevel values."
+                )
+        params["autocommit"] = True
+
+        async def configure(connection):
+            if isolation_level is not None:
+                await connection.set_isolation_level(isolation_level)
+            async with connection.cursor() as cursor:
+                if self.timezone_name and (
+                    connection.info.parameter_status("TimeZone") != self.timezone_name
+                ):
+                    await cursor.execute(
+                        self.ops.set_time_zone_sql(), [self.timezone_name]
+                    )
+                if role := options.get("assume_role"):
+                    await cursor.execute(
+                        sql.SQL("SET ROLE {}").format(sql.Identifier(role))
+                    )
+
+        with self.wrap_database_errors:
+            pool_options = options.get("pool")
+            if self.alias == NO_DB_ALIAS or not pool_options:
+                connection = await Database.AsyncConnection.connect(**params)
+                try:
+                    self.pg_version = connection.info.server_version
+                    self.check_database_version_supported()
+                    await configure(connection)
+                    yield connection
+                finally:
+                    await connection.close()
+                return
+
+            if self.settings_dict["CONN_MAX_AGE"] != 0:
+                raise ImproperlyConfigured(
+                    "Pooling doesn't support persistent connections."
+                )
+            try:
+                from psycopg_pool import AsyncConnectionPool
+            except ImportError as err:
+                raise ImproperlyConfigured(
+                    "Error loading psycopg_pool module.\nDid you install psycopg[pool]?"
+                ) from err
+
+            async with _async_connection_scope() as (stack, pools):
+                pool_key = (self.alias, id(self.settings_dict), self.timezone_name)
+                if pool_key not in pools:
+                    pool = AsyncConnectionPool(
+                        kwargs=params,
+                        open=False,
+                        configure=configure,
+                        check=(
+                            AsyncConnectionPool.check_connection
+                            if self.settings_dict["CONN_HEALTH_CHECKS"]
+                            else None
+                        ),
+                        **({} if pool_options is True else pool_options),
+                    )
+                    # Opening starts the workers without waiting for connections.
+                    pools[pool_key] = pool
+                    stack.push_async_callback(pool.close)
+                    await pool.open()
+                pool = pools[pool_key]
+                connection = await pool.getconn()
+                try:
+                    self.pg_version = connection.info.server_version
+                    self.check_database_version_supported()
+                    yield connection
+                finally:
+                    try:
+                        if not connection.closed:
+                            status = connection.info.transaction_status
+                            if status != Database.pq.TransactionStatus.IDLE:
+                                await connection.close()
+                            elif not connection.autocommit:
+                                await connection.set_autocommit(True)
+                    except BaseException:
+                        await connection.close()
+                        raise
+                    finally:
+                        await pool.putconn(connection)
+
+    def _async_transaction_failed(self, connection):
+        return connection.info.transaction_status in (
+            Database.pq.TransactionStatus.INERROR,
+            Database.pq.TransactionStatus.UNKNOWN,
+        )
+
+    @asynccontextmanager
+    async def _async_cursor(self, *, chunked=False):
+        state = _async_transaction(self.alias)
+        with self.wrap_database_errors:
+            if state is None:
+                async with self._async_connection() as connection:
+                    async with self._async_session_cursor(
+                        connection, chunked
+                    ) as cursor:
+                        yield self._async_debug_cursor(cursor)
+            else:
+                state.validate()
+                cursor = self._async_session_cursor(state.connection, chunked)
+                state.cursors.add(cursor)
+                try:
+                    try:
+                        yield self._async_debug_cursor(cursor)
+                    finally:
+                        if state.active and state.task is asyncio.current_task():
+                            await cursor.close()
+                            state.cursors.discard(cursor)
+                except asyncio.CancelledError:
+                    state.needs_rollback = True
+                    raise
+
+    def _async_debug_cursor(self, cursor):
+        if self.queries_logged:
+            return AsyncCursorDebugWrapper(cursor, self)
+        return cursor
+
+    def _async_session_cursor(self, connection, chunked):
+        if not chunked:
+            return connection.cursor()
+        cursor_class = (
+            Database.AsyncServerCursor
+            if self.settings_dict["OPTIONS"].get("server_side_binding") is True
+            else AsyncServerSideCursor
+        )
+        return cursor_class(
+            connection,
+            f"_django_async_{uuid4().hex}",
+            scrollable=False,
+            withhold=connection.autocommit,
+        )
+
     @async_unsafe
     def get_new_connection(self, conn_params):
         # self.isolation_level must be set:
@@ -559,6 +737,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         return CursorDebugWrapper(cursor, self)
 
 
+class AsyncCursorDebugWrapper(BaseCursorDebugWrapper):
+    async def execute(self, sql, params=None):
+        with self.debug_sql(sql, params, use_last_executed_query=True):
+            return await self.cursor.execute(sql, params)
+
+
 if is_psycopg3:
 
     class CursorMixin:
@@ -586,6 +770,11 @@ if is_psycopg3:
         pass
 
     class Cursor(CursorMixin, Database.ClientCursor):
+        pass
+
+    class AsyncServerSideCursor(
+        Database.client_cursor.ClientCursorMixin, Database.AsyncServerCursor
+    ):
         pass
 
     class ServerSideCursor(

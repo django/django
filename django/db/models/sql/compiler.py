@@ -2,6 +2,7 @@ import collections
 import json
 import re
 import warnings
+from contextlib import aclosing
 from functools import cached_property, partial
 from itertools import chain
 
@@ -23,7 +24,7 @@ from django.db.models.sql.constants import (
     SINGLE,
 )
 from django.db.models.sql.query import Query, get_order_dir
-from django.db.transaction import TransactionManagementError
+from django.db.transaction import TransactionManagementError, _async_transaction
 from django.utils.deprecation import RemovedInDjango2028Warning
 from django.utils.hashable import make_hashable
 from django.utils.regex_helper import _lazy_re_compile
@@ -863,7 +864,8 @@ class SQLCompiler:
 
                 if self.query.select_for_update and features.has_select_for_update:
                     if (
-                        self.connection.get_autocommit()
+                        _async_transaction(self.using) is None
+                        and self.connection.get_autocommit()
                         # Don't raise an exception when database doesn't
                         # support transactions, as it's a noop.
                         and features.supports_transactions
@@ -1620,6 +1622,70 @@ class SQLCompiler:
         """
         return bool(self.execute_sql(SINGLE))
 
+    def _supports_async_read(self):
+        return (
+            type(self).execute_sql is SQLCompiler.execute_sql
+            and (
+                not self.query.select_for_update
+                or _async_transaction(self.using) is not None
+            )
+            and type(self).results_iter is SQLCompiler.results_iter
+        )
+
+    async def _async_row_count(self):
+        async with self.connection._async_cursor() as cursor:
+            try:
+                sql, params = self.as_sql()
+            except EmptyResultSet:
+                return
+            if sql:
+                await cursor.execute(sql, params)
+                return cursor.rowcount
+
+    def _convert_returned_rows(self, rows, fields):
+        cols = [field.get_col(self.query.get_meta().db_table) for field in fields]
+        converters = self.get_converters(cols)
+        if converters:
+            rows = self.apply_converters(rows, converters)
+        return list(rows)
+
+    async def _async_execute(self, *, single=False, chunked=False, chunk_size=2000):
+        transaction = _async_transaction(self.using)
+        async with self.connection._async_cursor(chunked=chunked) as cursor:
+            try:
+                sql, params = self.as_sql()
+            except EmptyResultSet:
+                return
+            if not sql:
+                return
+            await cursor.execute(sql, params)
+            if single:
+                row = await cursor.fetchone()
+                if row is not None:
+                    yield row[: self.col_count]
+                return
+            while True:
+                if transaction is not None:
+                    if _async_transaction(self.using) is not transaction:
+                        raise TransactionManagementError(
+                            "A transaction stream must be consumed inside its "
+                            "owning task's async atomic block."
+                        )
+                    transaction.validate()
+                rows = await cursor.fetchmany(chunk_size)
+                if not rows:
+                    return
+                if self.has_extra_select:
+                    rows = [row[: self.col_count] for row in rows]
+                yield rows
+
+    async def _async_single(self):
+        async with aclosing(self._async_execute(single=True)) as results:
+            return await anext(results, None)
+
+    async def _async_has_results(self):
+        return not self.query.is_empty() and bool(await self._async_single())
+
     def execute_sql(
         self, result_type=MULTI, chunked_fetch=False, chunk_size=GET_ITERATOR_CHUNK_SIZE
     ):
@@ -1695,7 +1761,21 @@ class SQLCompiler:
         return result
 
     def explain_query(self):
-        result = list(self.execute_sql())
+        return self._format_explain(list(self.execute_sql()))
+
+    async def _async_explain_query(self):
+        async with self.connection._async_cursor() as cursor:
+            try:
+                sql, params = self.as_sql()
+            except EmptyResultSet:
+                return ""
+            if not sql:
+                return ""
+            await cursor.execute(sql, params)
+            result = await cursor.fetchall()
+        return "\n".join(self._format_explain([result]))
+
+    def _format_explain(self, result):
         # Some backends return 1 item tuples with strings, and others return
         # tuples with integers and strings. Flatten them out into strings.
         format_ = self.query.explain_info.format
@@ -1950,6 +2030,31 @@ class SQLInsertCompiler(SQLCompiler):
                 for p, vals in zip(placeholder_rows, param_rows)
             ]
 
+    async def _async_insert(self, returning_fields):
+        self.returning_fields = returning_fields
+        async with self.connection._async_cursor() as cursor:
+            for sql, params in self.as_sql():
+                await cursor.execute(sql, params)
+            if not returning_fields:
+                return []
+            if self.connection.features.can_return_columns_from_insert:
+                rows = await self.connection.ops._async_fetch_returned_rows(
+                    cursor, self.returning_params
+                )
+            elif isinstance(field := returning_fields[0], AutoField):
+                opts = self.query.get_meta()
+                rows = [
+                    (
+                        self.connection.ops.last_insert_id(
+                            cursor, opts.db_table, field.column
+                        ),
+                    )
+                ]
+                returning_fields = [field]
+            else:
+                return []
+        return self._convert_returned_rows(rows, returning_fields)
+
     def execute_sql(self, returning_fields=None):
         assert not (
             returning_fields
@@ -2160,6 +2265,33 @@ class SQLUpdateCompiler(SQLCompiler):
                 is_empty = False
         return row_count
 
+    async def _async_update(self):
+        await self._async_prepare_update()
+        row_count = await self._async_row_count()
+        for query in self.query.get_related_updates():
+            count = await query.get_compiler(self.using)._async_row_count()
+            if row_count is None and count:
+                row_count = count
+        return row_count or 0
+
+    async def _async_update_returning(self, returning_fields):
+        if (
+            not returning_fields
+            or not self.connection.features.can_return_rows_from_update
+        ):
+            return [()] * await self._async_update()
+        self.returning_fields = returning_fields
+        async with self.connection._async_cursor() as cursor:
+            try:
+                sql, params = self.as_sql()
+            except EmptyResultSet:
+                return []
+            await cursor.execute(sql, params)
+            rows = await self.connection.ops._async_fetch_returned_rows(
+                cursor, self.returning_params
+            )
+        return self._convert_returned_rows(rows, returning_fields)
+
     def execute_returning_sql(self, returning_fields):
         """
         Execute the specified update and return rows of the returned columns
@@ -2192,7 +2324,7 @@ class SQLUpdateCompiler(SQLCompiler):
             rows = self.apply_converters(rows, converters)
         return list(rows)
 
-    def pre_sql_setup(self):
+    def _prepare_update(self):
         """
         If the update depends on results from other tables, munge the "where"
         conditions to match the format required for (portable) SQL updates.
@@ -2238,24 +2370,40 @@ class SQLUpdateCompiler(SQLCompiler):
 
         # Now we adjust the current query: reset the where clause and get rid
         # of all the tables we don't need (since they're in the sub-select).
-        self.query.clear_where()
         if self.query.related_updates or must_pre_select:
-            # Either we're using the idents in multiple update queries (so
-            # don't want them to change), or the db backend doesn't support
-            # selecting from the updating table (e.g. MySQL).
-            idents = []
-            related_ids = collections.defaultdict(list)
-            for rows in query.get_compiler(self.using).execute_sql(MULTI):
-                pks = [row if is_composite_pk else row[0] for row in rows]
-                idents.extend(pks)
-                for parent, index in related_ids_index:
-                    related_ids[parent].extend(r[index] for r in rows)
-            self.query.add_filter("pk__in", idents)
-            self.query.related_ids = related_ids
-        else:
-            # The fast path. Filters and updates in one query.
-            self.query.add_filter("pk__in", query)
+            return query, related_ids_index, is_composite_pk, refcounts_before
+        self.query.clear_where()
+        self.query.add_filter("pk__in", query)
         self.query.reset_refcounts(refcounts_before)
+
+    def _set_update_targets(self, rows, related_ids_index, composite, refcounts):
+        related_ids = collections.defaultdict(list)
+        idents = []
+        for row in rows:
+            idents.append(row if composite else row[0])
+            for parent, index in related_ids_index:
+                related_ids[parent].append(row[index])
+        self.query.clear_where()
+        self.query.add_filter("pk__in", idents)
+        self.query.related_ids = related_ids
+        self.query.reset_refcounts(refcounts)
+
+    def pre_sql_setup(self):
+        if getattr(self, "_update_prepared", False):
+            return
+        if setup := self._prepare_update():
+            query, *args = setup
+            batches = query.get_compiler(self.using).execute_sql(MULTI)
+            self._set_update_targets(chain.from_iterable(batches), *args)
+
+    async def _async_prepare_update(self):
+        await self.connection._async_prepare()
+        if setup := self._prepare_update():
+            query, *args = setup
+            compiler = query.get_compiler(self.using)
+            rows = [row async for batch in compiler._async_execute() for row in batch]
+            self._set_update_targets(rows, *args)
+        self._update_prepared = True
 
 
 class SQLAggregateCompiler(SQLCompiler):

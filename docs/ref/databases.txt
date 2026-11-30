@@ -25,6 +25,32 @@ reference manuals.
 General notes
 =============
 
+Asynchronous ORM support
+------------------------
+
+PostgreSQL with psycopg 3 supports native async ORM reads, writes, iteration,
+and explicit async atomic blocks in the configurations described in
+:ref:`postgresql-native-async-reads`. MySQL and MariaDB can opt into
+:ref:`mysql-native-async`, and Oracle Thin can opt into
+:ref:`oracle-native-async`.
+
+The following configurations run async ORM calls in a worker thread and
+support explicit ``async with transaction.atomic()`` blocks:
+
+* PostgreSQL with psycopg2. Its polling API uses autocommit and requires
+  explicit SQL for transactions.
+* MySQL and MariaDB with mysqlclient (``MySQLdb``). The driver uses synchronous
+  DB-API connections and cursors.
+* SQLite with Python's ``sqlite3``. The driver uses synchronous DB-API
+  connections and cursors.
+* Oracle Thick mode and the default Oracle Thin configuration.
+
+GeoDjango's MySQL and MariaDB backend supports the same experimental
+aiomysql configuration. PostGIS, SpatiaLite, and Oracle Spatial run async ORM
+operations and async atomic blocks in a worker thread. PostGIS and Oracle
+Spatial can read spatial reference metadata while compiling queries, and
+SpatiaLite uses SQLite's synchronous driver.
+
 .. _persistent-database-connections:
 
 Persistent connections
@@ -249,6 +275,49 @@ database configuration in :setting:`DATABASES`::
         },
     }
 
+.. _postgresql-native-async-reads:
+
+Native asynchronous ORM
+~~~~~~~~~~~~~~~~~~~~~~~
+
+With psycopg 3 and Django's default cursor and row factories, asynchronous
+queryset evaluation, raw queryset evaluation, scalar reads, and standard ORM
+writes can use an asynchronous connection. Supported writes include create,
+update, bulk writes, cascade deletes, and related manager mutations.
+Single-statement operations outside an async atomic block use autocommit.
+Compound writes can open their own async atomic block. Django closes the
+connection or returns it to the pool when the operation or outermost block
+finishes.
+:meth:`~django.db.models.query.QuerySet.aiterator` keeps its connection open
+until the iterator is exhausted or closed. It uses
+a server-side cursor unless :setting:`DATABASE-DISABLE_SERVER_SIDE_CURSORS` is
+enabled. Inside an async atomic block, native operations use the connection
+owned by the current task for the selected alias. See :ref:`async-queries`.
+
+On Windows, native psycopg connections require a selector event loop.
+A stream holds a pool slot until it closes. Prefetches outside an async
+atomic block may need another slot for the related queries.
+
+These operations use the synchronous ORM in a worker thread with psycopg2, in
+synchronous transactions, or with custom cursor or row factories. Django also
+uses the worker when a :data:`~django.db.backends.signals.connection_created`
+receiver is registered for the backend, so the receiver can issue synchronous
+queries on the new connection. Synchronous queryset method overrides,
+unsupported compiler overrides, and generic relations that use the content
+type manager also use the worker thread.
+
+With :setting:`DEBUG` enabled, native ORM statements are recorded in the async
+connection wrapper's query log and emitted to the ``django.db.backends``
+logger. To use synchronous execute wrappers and test query capture, register
+them on the worker connection from a synchronous caller. For example, a
+synchronous test can wrap an ``async_to_sync()`` call in
+:meth:`~django.test.TransactionTestCase.assertNumQueries`. Django selects the
+thread-backed path when it detects either hook on the worker connection.
+
+A worker that inherits an active async transaction context raises
+:exc:`~django.db.transaction.TransactionManagementError` if it attempts to
+access the transaction's alias.
+
 .. _postgresql-pool:
 
 Connection pool
@@ -256,11 +325,20 @@ Connection pool
 
 Connection pooling allows connections to be reused across threads, reducing
 connection setup overhead. When enabled, Django maintains a separate pool for
-each database alias in each process. Closing a Django database connection
-returns it to the pool for reuse.
+each database alias in each process for synchronous work. Closing a Django
+database connection returns it to the pool for reuse.
+
+Native async operations use a separate pool per database alias and event loop.
+ASGI requests on the same loop share that pool while requests are active.
+Outside ASGI, overlapping operations on the same loop share the pool. Django
+closes it after the last request or operation finishes, so independent calls
+to ``asyncio.run()`` open fresh pools. With :setting:`CONN_HEALTH_CHECKS`
+enabled, the async pool checks the connection at checkout. Pool options that
+supply custom connection classes, check, reset, or reconnect callbacks, or
+specify ``close_returns``, select the synchronous path.
 
 Connection pooling is supported only with `psycopg`_ and requires
-``psycopg[pool]`` (which installs :pypi:`psycopg-pool`).
+``psycopg[pool]`` (which installs :pypi:`psycopg-pool` 3.2 or later).
 
 To enable connection pooling, set ``"pool"`` in the :setting:`OPTIONS` part of
 your database configuration in :setting:`DATABASES` to a dictionary of options
@@ -504,6 +582,46 @@ mysqlclient
 ~~~~~~~~~~~
 
 Django requires `mysqlclient`_ 2.2.1 or later.
+
+.. _mysql-native-async:
+
+Experimental native asynchronous ORM access
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Install :pypi:`aiomysql` 0.3.2 or later alongside mysqlclient and set
+``"experimental_async": True`` in the database alias's :setting:`OPTIONS`.
+The ``django.db.backends.mysql`` engine uses aiomysql for eligible async ORM
+reads, writes, and explicit ``async with transaction.atomic()`` blocks on
+MySQL and MariaDB. Synchronous ORM access, migrations, and schema operations
+continue to use mysqlclient. MySQL accounts using password authentication
+with ``caching_sha2_password`` over TCP may require :pypi:`PyMySQL`'s
+``rsa`` extra.
+
+Native access uses standalone connections, with one connection per explicit
+atomic block. It requires :setting:`DATABASE-AUTOCOMMIT` to be enabled,
+:setting:`CONN_MAX_AGE` to be zero, and an explicit TCP host (for example,
+``127.0.0.1``) or absolute Unix socket path. Empty hosts and ``localhost``
+use the worker path to preserve mysqlclient's default socket selection.
+The native path accepts the ``charset``, ``connect_timeout``, ``init_command``
+(a single statement), ``isolation_level``, and ``sql_mode`` connection options. Aliases with other
+options, including mysqlclient TLS settings, option files, or custom
+converters, use worker threads. The same opt-in applies to
+``django.contrib.gis.db.backends.mysql``. Custom backend subclasses
+and configurations with ``connection_created`` listeners or
+synchronous cursor hooks also use worker threads. Synchronous ORM extensions
+that require fallback cannot run on an active native atomic session.
+
+Outside atomic blocks, ``aiterator()`` uses an unbuffered cursor unless
+:setting:`DATABASE-DISABLE_SERVER_SIDE_CURSORS` is enabled. Closing an
+iterator early releases its standalone connection. Inside atomic blocks, ``aiterator()``
+fetches from a buffered cursor so that prefetch queries and savepoints can
+use the same connection. Django does not pool aiomysql connections.
+Transaction guarantees depend on the table's storage engine.
+
+For inserts, MySQL uses the driver's last inserted ID for a single
+auto-incrementing primary key. MariaDB supports returning inserted columns,
+including on bulk inserts where supported by the ORM. Both servers report
+matched rows for updates, including rows whose values are unchanged.
 
 MySQL Connector/Python
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -1004,6 +1122,33 @@ synchronous writes and change the ``cache_size``::
 
 Oracle notes
 ============
+
+.. _oracle-native-async:
+
+Experimental native asynchronous queries
+-----------------------------------------
+
+Set ``"experimental_async": True`` in the Oracle database alias's
+:setting:`OPTIONS <DATABASE-OPTIONS>` to enable native async ORM access with
+python-oracledb in Thin mode. Eligible operations use a standalone async
+connection for each cursor or outer ``async with transaction.atomic()`` block.
+Use ``AUTOCOMMIT=True``, ``CONN_MAX_AGE=0``, and the default
+``use_returning_into=True``. The driver fetches rows in batches for
+``aiterator()`` and Django reads LOB values before handing rows to the ORM.
+
+Thick mode, pooling (including a driver pool alias), custom connection
+classes, custom Oracle backends such as GeoDjango, and
+:data:`~django.db.backends.signals.connection_created` listeners use
+thread-backed async ORM access, including async atomic blocks. See
+:ref:`async-queries` for transaction behavior and ORM extension fallbacks.
+
+Driver-contract tests cover query execution, streaming, LOB binds and
+fetches, write results, nested transactions, cancellation, and fallback.
+Live Thin tests cover reads, streaming, and inserts that retrieve generated
+keys using ``RETURNING INTO``. They also cover commit and rollback visibility
+and cancellation during a row-lock wait. Prompt cancellation depends on
+the Oracle Net configuration allowing the server to process the driver's
+break request.
 
 Django supports `Oracle Database Server`_ versions 19c and higher. Version
 4.0.2 or higher of the `oracledb`_ Python driver is required.

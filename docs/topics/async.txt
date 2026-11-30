@@ -153,6 +153,18 @@ Detailed notes can be found in :ref:`async-queries`, but in short:
 * ``async for`` is supported on all QuerySets (including the output of
   ``values()`` and ``values_list()``.)
 
+On PostgreSQL with psycopg 3, queryset evaluation, scalar reads, and standard
+ORM writes can use the driver's asynchronous connection and cursor. Django's
+built-in backends for SQLite, MySQL, MariaDB, and Oracle, and PostgreSQL with
+psycopg2, run async ORM calls in a worker thread by default. Experimental
+native access is available for :ref:`MySQL and MariaDB <mysql-native-async>`
+and :ref:`Oracle Thin <oracle-native-async>`. See
+:ref:`postgresql-native-async-reads` for the supported configurations.
+
+GeoDjango uses the same async ORM methods. The GIS MySQL engine also supports
+experimental native access with aiomysql. PostGIS, SpatiaLite, and Oracle
+Spatial use worker threads.
+
 Asynchronous model methods that use the database are also supported::
 
     async def make_book(*args, **kwargs):
@@ -164,16 +176,60 @@ Asynchronous model methods that use the database are also supported::
         book = await Book.objects.acreate(...)
         await book.tags.aset(tags)
 
-Transactions do not yet work in async mode. If you have a piece of code that
-needs transactions behavior, we recommend you write that piece as a single
-synchronous function and call it using :func:`sync_to_async`.
+Use ``async with transaction.atomic()`` with either native or thread-backed
+ORM access::
+
+    from django.db import transaction
+
+    async with transaction.atomic(using="default"):
+        book = await Book.objects.select_for_update().aget(pk=book_id)
+
+Reads, streams, and writes use the transaction's connection for the selected
+database alias. Consume or close streams inside the block. Each asyncio task
+has its own transaction scope, including tasks created inside a block. Await
+coroutines directly when their queries need to share the caller's transaction.
+Different aliases have independent transactions.
+
+Nested blocks support savepoints, including ``savepoint=False``. Durable blocks
+must be outermost for their alias. An exception or cancellation leaving the
+block triggers rollback. A database error that leaves the transaction broken
+prevents further queries until rollback. Cancellation during commit can leave
+the outcome unknown if PostgreSQL already received the commit. The connection
+owned by the async block is closed or returned to the pool when the outermost
+block exits.
+
+Django uses the synchronous ORM for writes that require synchronous extensions,
+such as model save overrides, save and delete signal receivers, custom deletion
+policies, and many-to-many change receivers. Django selects the execution path
+before starting a compound write. Operations that require synchronous access
+raise :exc:`~django.db.transaction.TransactionManagementError` when they need
+the alias of an active native async atomic block. To run these extensions
+with a native-capable configuration, put the entire transaction in a
+synchronous function and call it with :func:`sync_to_async`.
+
+Thread-backed blocks run ORM calls and their synchronous extensions on the
+transaction's worker. A running synchronous transaction on the calling
+worker, such as a :class:`~django.test.TestCase` transaction, keeps its original
+connection. Private in-memory SQLite databases also keep their original
+connection because their data belongs to that connection. Only one task can
+use a borrowed connection while its async block is active. A task with a
+dedicated transaction worker cannot add an alias that requires the original
+calling worker.
+
+Call :func:`~django.db.transaction.on_commit` from the owning task to register
+synchronous callbacks. Django runs them in registration order in a worker
+thread after commit and discards callbacks registered in rolled-back blocks.
+
+:setting:`ATOMIC_REQUESTS <DATABASE-ATOMIC_REQUESTS>` continues to reject async
+views on an enabled alias. To use an explicit async atomic block in such a
+view, exempt the view for that alias with
+:func:`~django.db.transaction.non_atomic_requests`.
 
 :ref:`Persistent database connections <persistent-database-connections>`, set
 via the :setting:`CONN_MAX_AGE` setting, should also be disabled in async mode.
 Instead, use your database backend's built-in connection pooling if available,
-or investigate a third-party connection pooling option if required. As in
-synchronous Django, concurrent requests in a single process share that pool, so
-size it to the target in-flight query concurrency.
+or investigate a third-party connection pooling option if required. See
+:ref:`postgresql-pool` for the lifetime of PostgreSQL async pools.
 
 .. _async_performance:
 

@@ -307,6 +307,12 @@ END;
             ", ".join(["%s"] * len(params)),
         ), tuple(params)
 
+    async def _async_fetch_returned_rows(self, cursor, returning_params):
+        return [
+            await cursor._read_lobs(row)
+            for row in self.fetch_returned_rows(cursor, returning_params)
+        ]
+
     def fetch_returned_rows(self, cursor, returning_params):
         return list(zip(*(param.get_value() for param in returning_params)))
 

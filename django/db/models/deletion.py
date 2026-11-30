@@ -5,6 +5,7 @@ from operator import attrgetter, or_
 
 from django.db import IntegrityError, connections, models, transaction
 from django.db.models import query_utils, signals, sql
+from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 
 
 class ProtectedError(IntegrityError):
@@ -61,6 +62,7 @@ def SET(value):
             collector.add_field_update(field, value, sub_objs)
 
         set_on_delete.lazy_sub_objs = True
+        set_on_delete._native_set = True
 
     set_on_delete.deconstruct = lambda: ("django.db.models.SET", (value,), {})
     return set_on_delete
@@ -302,9 +304,50 @@ class Collector:
         may need to collect more objects to determine whether restricted ones
         can be deleted.
         """
+        steps = self._collect_steps(
+            objs,
+            source,
+            nullable,
+            collect_related,
+            source_attr,
+            reverse_dependency,
+            keep_parents,
+            fail_on_restricted,
+        )
+        for operation, args in steps:
+            if operation == "fetch":
+                continue
+            if operation == "parents":
+                objs, parent_objs, ptr = args
+                parent_objs.extend(getattr(obj, ptr.name) for obj in objs)
+            elif operation == "on_delete":
+                handler, field, related, protected, key = args
+                try:
+                    handler(self, field, related, self.using)
+                except ProtectedError as error:
+                    protected[key] += error.protected_objects
+            elif operation == "restricted":
+                self.clear_restricted_objects_from_queryset(args.model, args)
+            else:
+                related, kwargs = args
+                self.collect(related, **kwargs)
+
+    def _collect_steps(
+        self,
+        objs,
+        source=None,
+        nullable=False,
+        collect_related=True,
+        source_attr=None,
+        reverse_dependency=False,
+        keep_parents=False,
+        fail_on_restricted=True,
+    ):
         if self.can_fast_delete(objs):
             self.fast_deletes.append(objs)
             return
+        if isinstance(objs, models.QuerySet):
+            yield "fetch", objs
         new_objs = self.add(
             objs, source, nullable, reverse_dependency=reverse_dependency
         )
@@ -319,14 +362,17 @@ class Collector:
             concrete_model = model._meta.concrete_model
             for ptr in concrete_model._meta.parents.values():
                 if ptr:
-                    parent_objs = [getattr(obj, ptr.name) for obj in new_objs]
-                    self.collect(
+                    parent_objs = []
+                    yield "parents", (new_objs, parent_objs, ptr)
+                    yield "collect", (
                         parent_objs,
-                        source=model,
-                        source_attr=ptr.remote_field.related_name,
-                        collect_related=False,
-                        reverse_dependency=True,
-                        fail_on_restricted=False,
+                        {
+                            "source": model,
+                            "source_attr": ptr.remote_field.related_name,
+                            "collect_related": False,
+                            "reverse_dependency": True,
+                            "fail_on_restricted": False,
+                        },
                     )
         if not collect_related:
             return
@@ -374,13 +420,24 @@ class Collector:
                             )
                         )
                     )
+                    referenced_fields.update(
+                        ptr.attname
+                        for ptr in related_model._meta.parents.values()
+                        if ptr
+                    )
                     sub_objs = sub_objs.only(*tuple(referenced_fields))
-                if getattr(on_delete, "lazy_sub_objs", False) or sub_objs:
-                    try:
-                        on_delete(self, field, sub_objs, self.using)
-                    except ProtectedError as error:
-                        key = "'%s.%s'" % (field.model.__name__, field.name)
-                        protected_objects[key] += error.protected_objects
+                lazy = getattr(on_delete, "lazy_sub_objs", False)
+                if not lazy:
+                    yield "fetch", sub_objs
+                if lazy or sub_objs:
+                    key = "'%s.%s'" % (field.model.__name__, field.name)
+                    yield "on_delete", (
+                        on_delete,
+                        field,
+                        sub_objs,
+                        protected_objects,
+                        key,
+                    )
         if protected_objects:
             raise ProtectedError(
                 "Cannot delete some instances of model %r because they are "
@@ -400,8 +457,13 @@ class Collector:
             if hasattr(field, "bulk_related_objects"):
                 # It's something like generic foreign key.
                 sub_objs = field.bulk_related_objects(new_objs, self.using)
-                self.collect(
-                    sub_objs, source=model, nullable=True, fail_on_restricted=False
+                yield "collect", (
+                    sub_objs,
+                    {
+                        "source": model,
+                        "nullable": True,
+                        "fail_on_restricted": False,
+                    },
                 )
 
         if fail_on_restricted:
@@ -410,7 +472,7 @@ class Collector:
             for related_model, instances in self.data.items():
                 self.clear_restricted_objects_from_set(related_model, instances)
             for qs in self.fast_deletes:
-                self.clear_restricted_objects_from_queryset(qs.model, qs)
+                yield "restricted", qs
             if self.restricted_objects.values():
                 restricted_objects = defaultdict(list)
                 for related_model, fields in self.restricted_objects.items():
@@ -429,6 +491,133 @@ class Collector:
                         ),
                         set(chain.from_iterable(restricted_objects.values())),
                     )
+
+    def supports_native_delete(self, model):
+        seen = set()
+        pending = [model]
+        while pending:
+            model = pending.pop()
+            if model in seen:
+                continue
+            seen.add(model)
+            opts = model._meta
+            manager = model._base_manager
+            if (
+                self._has_signal_listeners(model)
+                or manager._queryset_class is not models.QuerySet
+                or any(
+                    hasattr(field, "bulk_related_objects")
+                    for field in opts.private_fields
+                )
+                or not manager.all()._native_write_fields()
+            ):
+                return False
+            pending.extend(opts.concrete_model._meta.parents)
+            for related in get_candidate_relations_to_delete(opts):
+                handler = related.field.remote_field.on_delete
+                if handler in SKIP_COLLECTION:
+                    continue
+                if handler is SET_DEFAULT:
+                    if related.field.has_default() and callable(related.field.default):
+                        return False
+                elif handler not in (
+                    CASCADE,
+                    PROTECT,
+                    RESTRICT,
+                    SET_NULL,
+                ) and not getattr(handler, "_native_set", False):
+                    return False
+                pending.append(related.related_model)
+        return True
+
+    async def acollect(self, objs, **kwargs):
+        for operation, args in self._collect_steps(objs, **kwargs):
+            if operation == "fetch":
+                await args._async_fetch_all()
+            elif operation == "parents":
+                objs, parent_objs, ptr = args
+                for obj in objs:
+                    if ptr.is_cached(obj):
+                        parent = ptr.get_cached_value(obj)
+                    else:
+                        parent = await ptr.remote_field.model._base_manager.using(
+                            self.using
+                        ).aget(ptr.get_reverse_related_filter(obj))
+                    parent_objs.append(parent)
+            elif operation == "on_delete":
+                handler, field, related, protected, key = args
+                if handler is CASCADE:
+                    await self.acollect(
+                        related,
+                        source=field.remote_field.model,
+                        source_attr=field.name,
+                        nullable=field.null,
+                        fail_on_restricted=False,
+                    )
+                else:
+                    try:
+                        handler(self, field, related, self.using)
+                    except ProtectedError as error:
+                        protected[key] += error.protected_objects
+            elif operation == "restricted":
+                restricted = self.restricted_objects.get(args.model)
+                if restricted:
+                    pks = {obj.pk for objs in restricted.values() for obj in objs}
+                    if pks:
+                        matches = {obj async for obj in args.filter(pk__in=pks)}
+                        self.clear_restricted_objects_from_set(args.model, matches)
+            else:
+                related, kwargs = args
+                await self.acollect(related, **kwargs)
+
+    async def adelete(self):
+        if len(self.data) == 1:
+            model, instances = next(iter(self.data.items()))
+            if len(instances) == 1:
+                instance = next(iter(instances))
+                if self.can_fast_delete(instance):
+                    query = sql.DeleteQuery(model)
+                    query.add_filter("pk", instance.pk)
+                    count = await query.get_compiler(self.using)._async_row_count() or 0
+                    return count, {model._meta.label: count}
+        for model, instances in self.data.items():
+            self.data[model] = sorted(instances, key=attrgetter("pk"))
+        self.sort()
+        counts = Counter()
+        for queryset in self.fast_deletes:
+            count = await queryset._async_raw_delete(self.using)
+            if count:
+                counts[queryset.model._meta.label] += count
+        for (field, value), groups in self.field_updates.items():
+            querysets = []
+            objs = []
+            for group in groups:
+                if isinstance(group, models.QuerySet) and group._result_cache is None:
+                    querysets.append(group)
+                else:
+                    objs.extend(group)
+            if querysets:
+                await reduce(or_, querysets).aupdate(**{field.name: value})
+            if objs:
+                await type(objs[0])._base_manager.using(self.using).filter(
+                    pk__in={obj.pk for obj in objs}
+                ).aupdate(**{field.name: value})
+        for model, instances in self.data.items():
+            pks = [obj.pk for obj in reversed(instances)]
+            for offset in range(0, len(pks), GET_ITERATOR_CHUNK_SIZE):
+                query = sql.DeleteQuery(model)
+                query.add_filter(
+                    "pk__in", pks[offset : offset + GET_ITERATOR_CHUNK_SIZE]
+                )
+                count = await query.get_compiler(self.using)._async_row_count()
+                if count:
+                    counts[model._meta.label] += count
+        return sum(counts.values()), dict(counts)
+
+    def clear_deleted_pks(self):
+        for model, instances in self.data.items():
+            for instance in instances:
+                setattr(instance, model._meta.pk.attname, None)
 
     def related_objects(self, related_model, related_fields, objs):
         """
@@ -546,7 +735,5 @@ class Collector:
                             origin=self.origin,
                         )
 
-        for model, instances in self.data.items():
-            for instance in instances:
-                setattr(instance, model._meta.pk.attname, None)
+        self.clear_deleted_pks()
         return sum(deleted_counter.values()), dict(deleted_counter)

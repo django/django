@@ -5,7 +5,7 @@ The main QuerySet implementation. This provides the public API for the ORM.
 import copy
 import operator
 import warnings
-from contextlib import aclosing, nullcontext
+from contextlib import aclosing, closing, nullcontext
 from functools import cached_property, partial, reduce
 from itertools import chain, islice
 from weakref import ref as weak_ref
@@ -37,13 +37,22 @@ from django.db.models.expressions import (
     When,
 )
 from django.db.models.fetch_modes import FETCH_ONE
+from django.db.models.aggregates import Count
 from django.db.models.functions import Cast, Trunc
 from django.db.models.query_utils import PROHIBITED_FILTER_KWARGS, FilteredRelation, Q
+from django.db.models.sql.compiler import SQLCompiler
 from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE, ROW_COUNT
+from django.db.models.sql.query import Query
 from django.db.models.utils import (
     AltersData,
     create_namedtuple_class,
     resolve_callables,
+)
+from django.db.transaction import (
+    TransactionManagementError,
+    _async_transaction,
+    _orm_sync_to_async,
+    _thread_worker,
 )
 from django.utils import functional, timezone
 from django.utils.deprecation import (
@@ -91,6 +100,27 @@ def _get_from_db(model_cls, fetch_mode):
     return from_db
 
 
+def _is_builtin_async_write_field(field):
+    module = type(field).__module__
+    return module.startswith("django.db.models.") or (
+        module == "django.contrib.gis.db.models.fields"
+    )
+
+
+async def _async_read_alias(queryset):
+    def sync_connection_state():
+        # The thread-local wrapper may own a transaction (for example,
+        # when invoked from a TestCase).
+        using = queryset.db
+        wrapper = connections[using]
+        if wrapper._async_thread_transaction is not None:
+            transaction._reject_sync_access(using, wrapper)
+        return using, wrapper._requires_sync_queries()
+
+    using, requires_sync = await _orm_sync_to_async(sync_connection_state)()
+    return using, not requires_sync and connections[using]._supports_async_queries()
+
+
 class BaseIterable:
     def __init__(
         self, queryset, chunked_fetch=False, chunk_size=GET_ITERATOR_CHUNK_SIZE
@@ -99,30 +129,55 @@ class BaseIterable:
         self.chunked_fetch = chunked_fetch
         self.chunk_size = chunk_size
 
-    async def _async_generator(self):
-        # Generators don't actually start running until the first time you call
-        # next() on them, so make the generator object in the async thread and
-        # then repeatedly dispatch to it in a sync thread.
-        sync_generator = self.__iter__()
+    async def _async_generator(self, using=None):
+        # Keep iterator creation, consumption, and closure on the same thread.
+        worker = _thread_worker()
+        state = worker.stream_owner(using) if worker is not None else None
 
-        def next_slice(gen):
-            return list(islice(gen, self.chunk_size))
+        def open_iterator():
+            generator = iter(self)
+            if worker is not None and hasattr(generator, "close"):
+                state.streams.add(generator.close)
+            return generator
 
-        while True:
-            chunk = await sync_to_async(next_slice)(sync_generator)
-            for item in chunk:
-                yield item
-            if len(chunk) < self.chunk_size:
-                break
+        def next_slice(generator):
+            return list(islice(generator, self.chunk_size))
+
+        def close_iterator(generator):
+            if close := getattr(generator, "close", None):
+                if worker is not None:
+                    state.streams.discard(close)
+                close()
+
+        def validate_stream():
+            if _thread_worker() is not worker or (
+                state is not None and not state.active
+            ):
+                raise TransactionManagementError(
+                    "A transaction stream must be consumed inside its "
+                    "owning task's async atomic block."
+                )
+
+        sync_generator = await _orm_sync_to_async(open_iterator)()
+        try:
+            while True:
+                validate_stream()
+                chunk = await _orm_sync_to_async(next_slice)(sync_generator)
+                for item in chunk:
+                    validate_stream()
+                    yield item
+                if len(chunk) < self.chunk_size:
+                    break
+        finally:
+            if worker is None:
+                await sync_to_async(close_iterator)(sync_generator)
+            elif state.active and _thread_worker() is worker:
+                await worker.run(close_iterator, sync_generator)
 
     # __aiter__() is a *synchronous* method that has to then return an
     # *asynchronous* iterator/generator. Thus, nest an async generator inside
     # it.
-    # This is a generic iterable converter for now, and is going to suffer a
-    # performance penalty on large sets of items due to the cost of crossing
-    # over the sync barrier for each chunk. Custom __aiter__() methods should
-    # be added to each Iterable subclass, but that needs some work in the
-    # Compiler first.
+    # This is the thread-backed path for synchronous backends and iterables.
     def __aiter__(self):
         return self._async_generator()
 
@@ -134,12 +189,17 @@ class ModelIterable(BaseIterable):
         queryset = self.queryset
         db = queryset.db
         compiler = queryset.query.get_compiler(using=db)
-        fetch_mode = queryset._fetch_mode
         # Execute the query. This will also fill compiler.select, klass_info,
         # and annotations.
         results = compiler.execute_sql(
             chunked_fetch=self.chunked_fetch, chunk_size=self.chunk_size
         )
+        yield from self._instances(compiler, results, [])
+
+    def _instances(self, compiler, results, peers):
+        queryset = self.queryset
+        db = compiler.using
+        fetch_mode = queryset._fetch_mode
         select, klass_info, annotation_col_map = (
             compiler.select,
             compiler.klass_info,
@@ -172,7 +232,6 @@ class ModelIterable(BaseIterable):
             )
             for field, related_objs in queryset._known_related_objects.items()
         ]
-        peers = []
         for row in compiler.results_iter(results):
             obj = from_db(
                 db,
@@ -222,49 +281,47 @@ class RawModelIterable(BaseIterable):
         query_iterator = iter(query)
 
         try:
-            (
-                model_init_names,
-                model_init_pos,
-                annotation_fields,
-            ) = self.queryset.resolve_model_init_order()
-            model_cls = self.queryset.model
-            if any(
-                f.attname not in model_init_names for f in model_cls._meta.pk_fields
-            ):
-                raise exceptions.FieldDoesNotExist(
-                    "Raw query must include the primary key"
-                )
-            fields = [self.queryset.model_fields.get(c) for c in self.queryset.columns]
-            cols = [f.get_col(f.model._meta.db_table) if f else None for f in fields]
-            converters = compiler.get_converters(cols)
-            if converters:
-                query_iterator = compiler.apply_converters(query_iterator, converters)
-            if compiler.has_composite_fields(cols):
-                query_iterator = compiler.composite_fields_to_tuples(
-                    query_iterator, cols
-                )
-            fetch_mode = self.queryset._fetch_mode
-            # RemovedInDjango2028Warning: When the deprecation ends, remove
-            # this assignment and call
-            # model_cls.from_db(..., fetch_mode=fetch_mode) directly in the
-            # loop below.
-            from_db = _get_from_db(model_cls, fetch_mode)
-            peers = []
-            for values in query_iterator:
-                # Associate fields to values
-                model_init_values = [values[pos] for pos in model_init_pos]
-                instance = from_db(db, model_init_names, model_init_values)
-                if fetch_mode.track_peers:
-                    peers.append(weak_ref(instance))
-                    instance._state.peers = peers
-                if annotation_fields:
-                    for column, pos in annotation_fields:
-                        setattr(instance, column, values[pos])
-                yield instance
+            yield from self._instances(compiler, query_iterator)
         finally:
             # Done iterating the Query. If it has its own cursor, close it.
             if hasattr(query, "cursor") and query.cursor:
                 query.cursor.close()
+
+    def _instances(self, compiler, query_iterator):
+        db = compiler.using
+        (
+            model_init_names,
+            model_init_pos,
+            annotation_fields,
+        ) = self.queryset.resolve_model_init_order()
+        model_cls = self.queryset.model
+        if any(f.attname not in model_init_names for f in model_cls._meta.pk_fields):
+            raise exceptions.FieldDoesNotExist("Raw query must include the primary key")
+        fields = [self.queryset.model_fields.get(c) for c in self.queryset.columns]
+        cols = [f.get_col(f.model._meta.db_table) if f else None for f in fields]
+        converters = compiler.get_converters(cols)
+        if converters:
+            query_iterator = compiler.apply_converters(query_iterator, converters)
+        if compiler.has_composite_fields(cols):
+            query_iterator = compiler.composite_fields_to_tuples(query_iterator, cols)
+        fetch_mode = self.queryset._fetch_mode
+        # RemovedInDjango2028Warning: When the deprecation ends, remove
+        # this assignment and call
+        # model_cls.from_db(..., fetch_mode=fetch_mode) directly in the
+        # loop below.
+        from_db = _get_from_db(model_cls, fetch_mode)
+        peers = []
+        for values in query_iterator:
+            # Associate fields to values
+            model_init_values = [values[pos] for pos in model_init_pos]
+            instance = from_db(db, model_init_names, model_init_values)
+            if fetch_mode.track_peers:
+                peers.append(weak_ref(instance))
+                instance._state.peers = peers
+            if annotation_fields:
+                for column, pos in annotation_fields:
+                    setattr(instance, column, values[pos])
+            yield instance
 
 
 class ValuesIterable(BaseIterable):
@@ -277,6 +334,16 @@ class ValuesIterable(BaseIterable):
         query = queryset.query
         compiler = query.get_compiler(queryset.db)
 
+        names = self._names()
+        yield from self._values(
+            names,
+            compiler.results_iter(
+                chunked_fetch=self.chunked_fetch, chunk_size=self.chunk_size
+            ),
+        )
+
+    def _names(self):
+        query = self.queryset.query
         if query.selected:
             names = list(query.selected)
         else:
@@ -286,10 +353,11 @@ class ValuesIterable(BaseIterable):
                 *query.values_select,
                 *query.annotation_select,
             ]
+        return names
+
+    def _values(self, names, rows):
         indexes = range(len(names))
-        for row in compiler.results_iter(
-            chunked_fetch=self.chunked_fetch, chunk_size=self.chunk_size
-        ):
+        for row in rows:
             yield {names[i]: row[i] for i in indexes}
 
 
@@ -317,6 +385,10 @@ class NamedValuesListIterable(ValuesListIterable):
     """
 
     def __iter__(self):
+        names = self._names()
+        yield from self._named_values(names, super().__iter__())
+
+    def _names(self):
         queryset = self.queryset
         if queryset._fields:
             names = queryset._fields
@@ -327,9 +399,12 @@ class NamedValuesListIterable(ValuesListIterable):
                 *query.values_select,
                 *query.annotation_select,
             ]
+        return names
+
+    def _named_values(self, names, rows):
         tuple_class = create_namedtuple_class(*names)
         new = tuple.__new__
-        for row in super().__iter__():
+        for row in rows:
             yield new(tuple_class, row)
 
 
@@ -368,6 +443,15 @@ class PreventQuerySetCloning:
 
     def __exit__(self, exc_type, exc_value, traceback):
         self.queryset._enable_cloning()
+
+
+_NATIVE_ITERABLES = (
+    ModelIterable,
+    ValuesIterable,
+    ValuesListIterable,
+    NamedValuesListIterable,
+    FlatValuesListIterable,
+)
 
 
 class QuerySet(AltersData):
@@ -486,11 +570,90 @@ class QuerySet(AltersData):
         # Remember, __aiter__ itself is synchronous, it's the thing it returns
         # that is async!
         async def generator():
-            await sync_to_async(self._fetch_all)()
+            await self._async_fetch_all()
             for item in self._result_cache:
                 yield item
 
         return generator()
+
+    async def _async_fetch_all(self):
+        if self._result_cache is not None and (
+            self._prefetch_done or not self._prefetch_related_lookups
+        ):
+            return
+        if (
+            type(self)._fetch_all is not QuerySet._fetch_all
+            or self._iterable_class not in _NATIVE_ITERABLES
+        ):
+            await _orm_sync_to_async(self._fetch_all)()
+            return
+        state = await _async_read_alias(self)
+        if (
+            not state[1]
+            or type(self)._prefetch_related_objects
+            is not QuerySet._prefetch_related_objects
+        ):
+            await _orm_sync_to_async(self._fetch_all)()
+            return
+        results = self._result_cache
+        if results is None:
+            results = [item async for item in self._async_iterable(state=state)]
+        if self._prefetch_related_lookups and not self._prefetch_done:
+            await aprefetch_related_objects(results, *self._prefetch_related_lookups)
+            self._prefetch_done = True
+        self._result_cache = results
+
+    async def _async_iterable(self, *, streaming=False, chunk_size=2000, state=None):
+        using, native = state or await _async_read_alias(self)
+        chunked = streaming and not connections[using].settings_dict.get(
+            "DISABLE_SERVER_SIDE_CURSORS"
+        )
+        iterable = self._iterable_class(
+            self, chunked_fetch=chunked, chunk_size=chunk_size
+        )
+        if native and self._iterable_class in _NATIVE_ITERABLES:
+            compiler = self.query.get_compiler(using=using)
+            if compiler._supports_async_read():
+                peers = []
+                names = (
+                    iterable._names()
+                    if isinstance(iterable, (ValuesIterable, NamedValuesListIterable))
+                    else None
+                )
+                async with aclosing(
+                    compiler._async_execute(chunked=chunked, chunk_size=chunk_size)
+                ) as batches:
+                    async for batch in batches:
+                        if self._iterable_class is ModelIterable:
+                            for instance in iterable._instances(
+                                compiler, [batch], peers
+                            ):
+                                yield instance
+                        else:
+                            rows = compiler.results_iter(
+                                [batch],
+                                tuple_expected=isinstance(iterable, ValuesListIterable),
+                            )
+                            if isinstance(iterable, ValuesIterable):
+                                rows = iterable._values(names, rows)
+                            elif isinstance(iterable, NamedValuesListIterable):
+                                rows = iterable._named_values(names, rows)
+                            elif isinstance(iterable, FlatValuesListIterable):
+                                rows = (row[0] for row in rows)
+                            for row in rows:
+                                yield row
+                return
+        iterator = (
+            iterable._async_generator(using)
+            if type(iterable).__aiter__ is BaseIterable.__aiter__
+            else aiter(iterable)
+        )
+        try:
+            async for item in iterator:
+                yield item
+        finally:
+            if close := getattr(iterator, "aclose", None):
+                await close()
 
     def __bool__(self):
         self._fetch_all()
@@ -647,15 +810,9 @@ class QuerySet(AltersData):
                 chunk_size = 2000
         elif chunk_size <= 0:
             raise ValueError("Chunk size must be strictly positive.")
-        use_chunked_fetch = not connections[self.db].settings_dict.get(
-            "DISABLE_SERVER_SIDE_CURSORS"
-        )
-        iterable = self._iterable_class(
-            self,
-            chunked_fetch=use_chunked_fetch,
-            chunk_size=chunk_size or 2000,
-        )
-        async with aclosing(aiter(iterable)) as iterator:
+        async with aclosing(
+            self._async_iterable(streaming=True, chunk_size=chunk_size or 2000)
+        ) as iterator:
             if self._prefetch_related_lookups:
                 results = []
 
@@ -687,6 +844,11 @@ class QuerySet(AltersData):
         If args is present the expression is passed as a kwarg using
         the Aggregate object's default alias.
         """
+        return self.query.chain().get_aggregation(
+            self.db, self._aggregate_args(args, kwargs)
+        )
+
+    def _aggregate_args(self, args, kwargs):
         if self.query.distinct_fields:
             raise NotImplementedError("aggregate() + distinct(fields) not implemented.")
         self._validate_values_are_expressions(
@@ -702,10 +864,19 @@ class QuerySet(AltersData):
                 raise TypeError("Complex aggregates require an alias")
             kwargs[arg.default_alias] = arg
 
-        return self.query.chain().get_aggregation(self.db, kwargs)
+        return kwargs
 
     async def aaggregate(self, *args, **kwargs):
-        return await sync_to_async(self.aggregate)(*args, **kwargs)
+        if (
+            type(self).aggregate is QuerySet.aggregate
+            and type(self.query).get_aggregation is Query.get_aggregation
+        ):
+            using, native = await _async_read_alias(self)
+            if native:
+                return await self.query.chain()._async_get_aggregation(
+                    using, self._aggregate_args(args, kwargs)
+                )
+        return await _orm_sync_to_async(self.aggregate)(*args, **kwargs)
 
     def count(self):
         """
@@ -721,13 +892,30 @@ class QuerySet(AltersData):
         return self.query.get_count(using=self.db)
 
     async def acount(self):
-        return await sync_to_async(self.count)()
+        if (
+            type(self).count is QuerySet.count
+            and type(self.query).get_count is Query.get_count
+            and type(self.query).get_aggregation is Query.get_aggregation
+        ):
+            if self._result_cache is not None:
+                return len(self._result_cache)
+            using, native = await _async_read_alias(self)
+            if native:
+                result = await self.query.clone()._async_get_aggregation(
+                    using, {"__count": Count("*")}
+                )
+                return result["__count"]
+        return await _orm_sync_to_async(self.count)()
 
     def get(self, *args, **kwargs):
         """
         Perform the query and return a single object matching the given
         keyword arguments.
         """
+        clone, limit = self._get_queryset(args, kwargs)
+        return self._get_result(clone, limit, len(clone))
+
+    def _get_queryset(self, args, kwargs):
         if self.query.combinator and (args or kwargs):
             raise NotSupportedError(
                 "Calling QuerySet.get(...) with filters after %s() is not "
@@ -743,7 +931,9 @@ class QuerySet(AltersData):
         ):
             limit = MAX_GET_RESULTS
             clone.query.set_limits(high=limit)
-        num = len(clone)
+        return clone, limit
+
+    def _get_result(self, clone, limit, num):
         if num == 1:
             return clone._result_cache[0]
         if not num:
@@ -759,13 +949,27 @@ class QuerySet(AltersData):
         )
 
     async def aget(self, *args, **kwargs):
-        return await sync_to_async(self.get)(*args, **kwargs)
+        if (
+            type(self).get is not QuerySet.get
+            or type(self).__len__ is not QuerySet.__len__
+        ):
+            return await _orm_sync_to_async(self.get)(*args, **kwargs)
+        clone, limit = await _orm_sync_to_async(self._get_queryset)(args, kwargs)
+        await clone._async_fetch_all()
+        return self._get_result(clone, limit, len(clone._result_cache))
 
     def create(self, **kwargs):
         """
         Create a new object with the given kwargs, saving it to the database
         and returning the created object.
         """
+        obj = self._create_instance(kwargs)
+        self._for_write = True
+        obj.save(force_insert=True, using=self.db)
+        obj._state.fetch_mode = self._fetch_mode
+        return obj
+
+    def _create_instance(self, kwargs):
         reverse_one_to_one_fields = frozenset(kwargs).intersection(
             self.model._meta._reverse_one_to_one_field_names
         )
@@ -775,16 +979,28 @@ class QuerySet(AltersData):
                 % ", ".join(reverse_one_to_one_fields)
             )
 
-        obj = self.model(**kwargs)
-        self._for_write = True
-        obj.save(force_insert=True, using=self.db)
-        obj._state.fetch_mode = self._fetch_mode
-        return obj
+        return self.model(**kwargs)
 
     create.alters_data = True
 
     async def acreate(self, **kwargs):
-        return await sync_to_async(self.create)(**kwargs)
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            not native
+            or type(self).create is not QuerySet.create
+            or not self.model._supports_native_save()
+            or not self.model._supports_native_create()
+            or (self.model._meta._property_names - {"pk"}).intersection(kwargs)
+        ):
+            transaction._reject_native_fallback(using)
+            return await _orm_sync_to_async(self.create)(**kwargs)
+        self._for_write = True
+        obj = self._create_instance(kwargs)
+        await obj.asave(force_insert=True, using=using)
+        obj._state.fetch_mode = self._fetch_mode
+        return obj
 
     acreate.alters_data = True
 
@@ -887,6 +1103,57 @@ class QuerySet(AltersData):
         # PostgreSQL via the RETURNING ID clause. It should be possible for
         # Oracle as well, but the semantics for extracting the primary keys is
         # trickier so it's not done yet.
+        prepared = self._prepare_bulk_create(
+            objs,
+            batch_size,
+            ignore_conflicts,
+            update_conflicts,
+            update_fields,
+            unique_fields,
+        )
+        if prepared is None:
+            return objs
+        objs, with_pk, without_pk, *args = prepared
+        if with_pk and without_pk:
+            context = transaction.atomic(using=self.db, savepoint=False)
+        else:
+            context = nullcontext()
+        with context:
+            self._handle_order_with_respect_to(objs)
+            steps = self._bulk_create_steps(with_pk, without_pk, *args)
+            batch = next(steps, None)
+            while batch is not None:
+                (
+                    batch_objs,
+                    fields,
+                    batch_size,
+                    on_conflict,
+                    update_fields,
+                    unique_fields,
+                ) = batch
+                rows = self._batched_insert(
+                    batch_objs,
+                    fields,
+                    batch_size,
+                    on_conflict=on_conflict,
+                    update_fields=update_fields,
+                    unique_fields=unique_fields,
+                )
+                try:
+                    batch = steps.send(rows)
+                except StopIteration:
+                    break
+        return objs
+
+    def _prepare_bulk_create(
+        self,
+        objs,
+        batch_size,
+        ignore_conflicts,
+        update_conflicts,
+        update_fields,
+        unique_fields,
+    ):
         if batch_size is not None and batch_size <= 0:
             raise ValueError("Batch size must be a positive integer.")
         # Check that the parents share the same concrete model with the our
@@ -898,7 +1165,7 @@ class QuerySet(AltersData):
             if parent._meta.concrete_model is not self.model._meta.concrete_model:
                 raise ValueError("Can't bulk create a multi-table inherited model")
         if not objs:
-            return objs
+            return
         opts = self.model._meta
         if unique_fields:
             # Primary key is allowed in unique_fields.
@@ -918,52 +1185,71 @@ class QuerySet(AltersData):
         fields = [f for f in opts.concrete_fields if not f.generated]
         objs = list(objs)
         objs_with_pk, objs_without_pk = self._prepare_for_bulk_create(objs)
-        if objs_with_pk and objs_without_pk:
-            context = transaction.atomic(using=self.db, savepoint=False)
-        else:
-            context = nullcontext()
-        with context:
-            self._handle_order_with_respect_to(objs)
-            if objs_with_pk:
-                returned_columns = self._batched_insert(
-                    objs_with_pk,
-                    fields,
-                    batch_size,
-                    on_conflict=on_conflict,
-                    update_fields=update_fields,
-                    unique_fields=unique_fields,
-                )
-                for obj_with_pk, results in zip(objs_with_pk, returned_columns):
-                    for result, field in zip(results, opts.db_returning_fields):
-                        setattr(obj_with_pk, field.attname, result)
-                for obj_with_pk in objs_with_pk:
-                    obj_with_pk._state.adding = False
-                    obj_with_pk._state.db = self.db
-            if objs_without_pk:
-                fields = [f for f in fields if not isinstance(f, AutoField)]
-                returned_columns = self._batched_insert(
-                    objs_without_pk,
-                    fields,
-                    batch_size,
-                    on_conflict=on_conflict,
-                    update_fields=update_fields,
-                    unique_fields=unique_fields,
-                )
-                connection = connections[self.db]
-                if (
-                    connection.features.can_return_rows_from_bulk_insert
-                    and on_conflict is None
-                ):
-                    assert len(returned_columns) == len(objs_without_pk)
-                for obj_without_pk, results in zip(objs_without_pk, returned_columns):
-                    for result, field in zip(results, opts.db_returning_fields):
-                        setattr(obj_without_pk, field.attname, result)
-                    obj_without_pk._state.adding = False
-                    obj_without_pk._state.db = self.db
+        return (
+            objs,
+            objs_with_pk,
+            objs_without_pk,
+            fields,
+            batch_size,
+            on_conflict,
+            update_fields,
+            unique_fields,
+        )
 
-        return objs
+    def _bulk_create_steps(
+        self,
+        objs_with_pk,
+        objs_without_pk,
+        fields,
+        batch_size,
+        on_conflict,
+        update_fields,
+        unique_fields,
+    ):
+        opts = self.model._meta
+        if objs_with_pk:
+            returned_columns = yield (
+                objs_with_pk,
+                fields,
+                batch_size,
+                on_conflict,
+                update_fields,
+                unique_fields,
+            )
+            for obj_with_pk, results in zip(objs_with_pk, returned_columns):
+                for result, field in zip(results, opts.db_returning_fields):
+                    setattr(obj_with_pk, field.attname, result)
+            for obj_with_pk in objs_with_pk:
+                obj_with_pk._state.adding = False
+                obj_with_pk._state.db = self.db
+        if objs_without_pk:
+            fields = [f for f in fields if not isinstance(f, AutoField)]
+            returned_columns = yield (
+                objs_without_pk,
+                fields,
+                batch_size,
+                on_conflict,
+                update_fields,
+                unique_fields,
+            )
+            connection = connections[self.db]
+            if (
+                connection.features.can_return_rows_from_bulk_insert
+                and on_conflict is None
+            ):
+                assert len(returned_columns) == len(objs_without_pk)
+            for obj_without_pk, results in zip(objs_without_pk, returned_columns):
+                for result, field in zip(results, opts.db_returning_fields):
+                    setattr(obj_without_pk, field.attname, result)
+                obj_without_pk._state.adding = False
+                obj_without_pk._state.db = self.db
 
     def _handle_order_with_respect_to(self, objs):
+        if result := self._order_with_respect_to_query(objs):
+            group_keys, obj_groups, next_orders = result
+            self._apply_order_with_respect_to(group_keys, obj_groups, next_orders)
+
+    def _order_with_respect_to_query(self, objs):
         if objs and (order_wrt := self.model._meta.order_with_respect_to):
             get_filter_kwargs_for_object = order_wrt.get_filter_kwargs_for_object
             attnames = list(get_filter_kwargs_for_object(objs[0]))
@@ -982,17 +1268,20 @@ class QuerySet(AltersData):
                 .values_list(*attnames)
                 .annotate(_order__max=Max("_order") + 1)
             )
-            # Create mapping of group values to max order.
-            group_next_orders = dict.fromkeys(group_keys, 0)
-            group_next_orders.update(
-                (tuple(group_key), next_order) for *group_key, next_order in next_orders
-            )
-            # Assign _order values to new objects.
-            for obj, group_key in obj_groups:
-                if getattr(obj, "_order", None) is None:
-                    group_next_order = group_next_orders[group_key]
-                    obj._order = group_next_order
-                    group_next_orders[group_key] += 1
+            return group_keys, obj_groups, next_orders
+
+    def _apply_order_with_respect_to(self, group_keys, obj_groups, next_orders):
+        # Create mapping of group values to max order.
+        group_next_orders = dict.fromkeys(group_keys, 0)
+        group_next_orders.update(
+            (tuple(group_key), next_order) for *group_key, next_order in next_orders
+        )
+        # Assign _order values to new objects.
+        for obj, group_key in obj_groups:
+            if getattr(obj, "_order", None) is None:
+                group_next_order = group_next_orders[group_key]
+                obj._order = group_next_order
+                group_next_orders[group_key] += 1
 
     bulk_create.alters_data = True
 
@@ -1005,7 +1294,47 @@ class QuerySet(AltersData):
         update_fields=None,
         unique_fields=None,
     ):
-        return await sync_to_async(self.bulk_create)(
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            native
+            and type(self).bulk_create is QuerySet.bulk_create
+            and type(self)._insert is QuerySet._insert
+            and type(self)._batched_insert is QuerySet._batched_insert
+            and type(self)._handle_order_with_respect_to
+            is QuerySet._handle_order_with_respect_to
+            and self._native_write_fields()
+        ):
+            queryset = self.using(using)
+            prepared = queryset._prepare_bulk_create(
+                objs,
+                batch_size,
+                ignore_conflicts,
+                update_conflicts,
+                update_fields,
+                unique_fields,
+            )
+            if prepared is None:
+                return objs
+            objs, *args = prepared
+            steps = queryset._bulk_create_steps(*args)
+            async with transaction.atomic(using=using, savepoint=False):
+                if result := queryset._order_with_respect_to_query(objs):
+                    group_keys, obj_groups, next_orders = result
+                    queryset._apply_order_with_respect_to(
+                        group_keys, obj_groups, [row async for row in next_orders]
+                    )
+                batch = next(steps, None)
+                while batch is not None:
+                    rows = await queryset._async_batched_insert(*batch)
+                    try:
+                        batch = steps.send(rows)
+                    except StopIteration:
+                        break
+            return objs
+        transaction._reject_native_fallback(using)
+        return await _orm_sync_to_async(self.bulk_create)(
             objs=objs,
             batch_size=batch_size,
             ignore_conflicts=ignore_conflicts,
@@ -1020,6 +1349,17 @@ class QuerySet(AltersData):
         """
         Update the given fields in each of the given objects in the database.
         """
+        updates = self._prepare_bulk_update(objs, fields, batch_size)
+        if not updates:
+            return 0
+        rows_updated = 0
+        queryset = self.using(self.db)
+        with transaction.atomic(using=self.db, savepoint=False):
+            for pks, update_kwargs in updates:
+                rows_updated += queryset.filter(pk__in=pks).update(**update_kwargs)
+        return rows_updated
+
+    def _prepare_bulk_update(self, objs, fields, batch_size):
         if batch_size is not None and batch_size <= 0:
             raise ValueError("Batch size must be a positive integer.")
         if not fields:
@@ -1037,7 +1377,7 @@ class QuerySet(AltersData):
         if any(f in all_pk_fields for f in fields):
             raise ValueError("bulk_update() cannot be used with primary key fields.")
         if not objs:
-            return 0
+            return []
         for obj in objs:
             obj._prepare_related_fields_for_save(
                 operation_name="bulk_update", fields=fields
@@ -1067,17 +1407,38 @@ class QuerySet(AltersData):
                     case_statement = Cast(case_statement, output_field=field)
                 update_kwargs[field.attname] = case_statement
             updates.append(([obj.pk for obj in batch_objs], update_kwargs))
-        rows_updated = 0
-        queryset = self.using(self.db)
-        with transaction.atomic(using=self.db, savepoint=False):
-            for pks, update_kwargs in updates:
-                rows_updated += queryset.filter(pk__in=pks).update(**update_kwargs)
-        return rows_updated
+        return updates
+
+    def _native_write_fields(self):
+        return all(
+            _is_builtin_async_write_field(field)
+            for field in self.model._meta.concrete_fields
+        )
 
     bulk_update.alters_data = True
 
     async def abulk_update(self, objs, fields, batch_size=None):
-        return await sync_to_async(self.bulk_update)(
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            native
+            and type(self).bulk_update is QuerySet.bulk_update
+            and type(self).update is QuerySet.update
+            and self._native_write_fields()
+        ):
+            queryset = self.using(using)
+            updates = queryset._prepare_bulk_update(objs, fields, batch_size)
+            rows_updated = 0
+            if updates:
+                async with transaction.atomic(using=using, savepoint=False):
+                    for pks, update_kwargs in updates:
+                        rows_updated += await queryset.filter(pk__in=pks).aupdate(
+                            **update_kwargs
+                        )
+            return rows_updated
+        transaction._reject_native_fallback(using)
+        return await _orm_sync_to_async(self.bulk_update)(
             objs=objs,
             fields=fields,
             batch_size=batch_size,
@@ -1113,9 +1474,47 @@ class QuerySet(AltersData):
     get_or_create.alters_data = True
 
     async def aget_or_create(self, defaults=None, **kwargs):
-        return await sync_to_async(self.get_or_create)(
-            defaults=defaults,
-            **kwargs,
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            not native
+            or type(self).get_or_create is not QuerySet.get_or_create
+            or not self._native_get_or_create(defaults)
+            or (self.model._meta._property_names - {"pk"}).intersection(kwargs)
+        ):
+            transaction._reject_native_fallback(using)
+            return await _orm_sync_to_async(self.get_or_create)(
+                defaults=defaults, **kwargs
+            )
+        self._for_write = True
+        queryset = self.using(using)
+        try:
+            return await queryset.aget(**kwargs), False
+        except self.model.DoesNotExist:
+            params = self._extract_model_params(defaults, **kwargs)
+            try:
+                async with transaction.atomic(using=using):
+                    return await queryset.acreate(**params), True
+            except IntegrityError:
+                try:
+                    return await queryset.aget(**kwargs), False
+                except self.model.DoesNotExist:
+                    pass
+                raise
+
+    def _native_get_or_create(self, defaults):
+        from django.db.models import Model
+
+        return (
+            type(self).create is QuerySet.create
+            and type(self).get is QuerySet.get
+            and type(self).__len__ is QuerySet.__len__
+            and self.model._supports_native_save()
+            and self.model._supports_native_create()
+            and getattr(self.model.from_db, "__func__", None) is Model.from_db.__func__
+            and (self.model._meta._property_names - {"pk"}).isdisjoint(defaults or ())
+            and not any(callable(value) for value in (defaults or {}).values())
         )
 
     aget_or_create.alters_data = True
@@ -1142,34 +1541,64 @@ class QuerySet(AltersData):
             )
             if created:
                 return obj, created
-            for k, v in resolve_callables(update_defaults):
-                setattr(obj, k, v)
-
-            update_fields = set(update_defaults)
-            concrete_field_names = self.model._meta._non_pk_concrete_field_names
-            # update_fields does not support non-concrete fields.
-            if concrete_field_names.issuperset(update_fields):
-                # Add fields which are set on pre_save(), e.g. auto_now fields.
-                # This is to maintain backward compatibility as these fields
-                # are not updated unless explicitly specified in the
-                # update_fields list.
-                pk_fields = self.model._meta.pk_fields
-                for field in self.model._meta.local_concrete_fields:
-                    if not (
-                        field in pk_fields or field.__class__.pre_save is Field.pre_save
-                    ):
-                        update_fields.add(field.name)
-                        if field.name != field.attname:
-                            update_fields.add(field.attname)
-                obj.save(using=self.db, update_fields=update_fields)
-            else:
+            update_fields = self._apply_update_defaults(obj, update_defaults)
+            if update_fields is None:
                 obj.save(using=self.db)
+            else:
+                obj.save(using=self.db, update_fields=update_fields)
         return obj, False
+
+    def _apply_update_defaults(self, obj, update_defaults):
+        for k, v in resolve_callables(update_defaults):
+            setattr(obj, k, v)
+
+        update_fields = set(update_defaults)
+        concrete_field_names = self.model._meta._non_pk_concrete_field_names
+        # update_fields does not support non-concrete fields.
+        if concrete_field_names.issuperset(update_fields):
+            # Add fields which are set on pre_save(), e.g. auto_now fields.
+            # This is to maintain backward compatibility as these fields
+            # are not updated unless explicitly specified in the
+            # update_fields list.
+            pk_fields = self.model._meta.pk_fields
+            for field in self.model._meta.local_concrete_fields:
+                if not (
+                    field in pk_fields or field.__class__.pre_save is Field.pre_save
+                ):
+                    update_fields.add(field.name)
+                    if field.name != field.attname:
+                        update_fields.add(field.attname)
+            return update_fields
 
     update_or_create.alters_data = True
 
     async def aupdate_or_create(self, defaults=None, create_defaults=None, **kwargs):
-        return await sync_to_async(self.update_or_create)(
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            native
+            and type(self).update_or_create is QuerySet.update_or_create
+            and type(self).get_or_create is QuerySet.get_or_create
+            and self._native_get_or_create(defaults)
+            and self._native_get_or_create(create_defaults)
+            and not (self.model._meta._property_names - {"pk"}).intersection(kwargs)
+        ):
+            self._for_write = True
+            queryset = self.using(using)
+            update_defaults = defaults or {}
+            if create_defaults is None:
+                create_defaults = update_defaults
+            async with transaction.atomic(using=using):
+                obj, created = await queryset.select_for_update().aget_or_create(
+                    create_defaults, **kwargs
+                )
+                if not created:
+                    update_fields = self._apply_update_defaults(obj, update_defaults)
+                    await obj.asave(using=using, update_fields=update_fields)
+            return obj, created
+        transaction._reject_native_fallback(using)
+        return await _orm_sync_to_async(self.update_or_create)(
             defaults=defaults,
             create_defaults=create_defaults,
             **kwargs,
@@ -1204,7 +1633,7 @@ class QuerySet(AltersData):
             )
         return params
 
-    def _earliest(self, *fields):
+    def _earliest_queryset(self, *fields):
         """
         Return the earliest object according to fields (if given) or by the
         model's Meta.get_latest_by.
@@ -1224,7 +1653,10 @@ class QuerySet(AltersData):
         obj.query.set_limits(high=1)
         obj.query.clear_ordering(force=True)
         obj.query.add_ordering(*order_by)
-        return obj.get()
+        return obj
+
+    def _earliest(self, *fields):
+        return self._earliest_queryset(*fields).get()
 
     def earliest(self, *fields):
         if self.query.is_sliced:
@@ -1232,7 +1664,14 @@ class QuerySet(AltersData):
         return self._earliest(*fields)
 
     async def aearliest(self, *fields):
-        return await sync_to_async(self.earliest)(*fields)
+        if (
+            type(self).earliest is not QuerySet.earliest
+            or type(self)._earliest is not QuerySet._earliest
+        ):
+            return await _orm_sync_to_async(self.earliest)(*fields)
+        if self.query.is_sliced:
+            raise TypeError("Cannot change a query once a slice has been taken.")
+        return await self._earliest_queryset(*fields).aget()
 
     def latest(self, *fields):
         """
@@ -1244,43 +1683,76 @@ class QuerySet(AltersData):
         return self.reverse()._earliest(*fields)
 
     async def alatest(self, *fields):
-        return await sync_to_async(self.latest)(*fields)
+        if (
+            type(self).latest is not QuerySet.latest
+            or type(self)._earliest is not QuerySet._earliest
+        ):
+            return await _orm_sync_to_async(self.latest)(*fields)
+        if self.query.is_sliced:
+            raise TypeError("Cannot change a query once a slice has been taken.")
+        return await self.reverse()._earliest_queryset(*fields).aget()
 
     def first(self):
         """Return the first object of a query or None if no match is found."""
+        for obj in self._first_queryset()[:1]:
+            return obj
+
+    def _first_queryset(self):
         if self.ordered or not self.query.default_ordering:
             queryset = self
         else:
             self._check_ordering_first_last_queryset_aggregation(method="first")
             queryset = self.order_by("pk")
-        for obj in queryset[:1]:
-            return obj
+        return queryset
 
     async def afirst(self):
-        return await sync_to_async(self.first)()
+        if type(self).first is not QuerySet.first:
+            return await _orm_sync_to_async(self.first)()
+        queryset = self._first_queryset()[:1]
+        if isinstance(queryset, list):
+            return next(iter(queryset), None)
+        if type(queryset).__iter__ is not QuerySet.__iter__:
+            return await _orm_sync_to_async(self.first)()
+        await queryset._async_fetch_all()
+        return next(iter(queryset._result_cache), None)
 
     def last(self):
         """Return the last object of a query or None if no match is found."""
+        for obj in self._last_queryset()[:1]:
+            return obj
+
+    def _last_queryset(self):
         if self.ordered or not self.query.default_ordering:
             queryset = self.reverse()
         else:
             self._check_ordering_first_last_queryset_aggregation(method="last")
             queryset = self.order_by("-pk")
-        for obj in queryset[:1]:
-            return obj
+        return queryset
 
     async def alast(self):
-        return await sync_to_async(self.last)()
+        if type(self).last is not QuerySet.last:
+            return await _orm_sync_to_async(self.last)()
+        queryset = self._last_queryset()[:1]
+        if isinstance(queryset, list):
+            return next(iter(queryset), None)
+        if type(queryset).__iter__ is not QuerySet.__iter__:
+            return await _orm_sync_to_async(self.last)()
+        await queryset._async_fetch_all()
+        return next(iter(queryset._result_cache), None)
 
     def in_bulk(self, id_list=None, *, field_name="pk"):
         """
         Return a dictionary mapping each of the given IDs to the object with
         that ID. If `id_list` isn't provided, evaluate the entire QuerySet.
         """
+        querysets, get_key, get_obj = self._in_bulk_querysets(id_list, field_name)
+        return {get_key(obj): get_obj(obj) for qs in querysets for obj in qs}
+
+    def _in_bulk_querysets(self, id_list, field_name):
         if self.query.is_sliced:
             raise TypeError("Cannot use 'limit' or 'offset' with in_bulk().")
         if id_list is not None and not id_list:
-            return {}
+            return [], None, None
         opts = self.model._meta
         unique_fields = [
             constraint.fields[0]
@@ -1366,25 +1838,42 @@ class QuerySet(AltersData):
             # If the database has a limit on the number of query parameters
             # (e.g. SQLite), retrieve objects in batches if necessary.
             if batch_size and batch_size < len(id_list):
-                results = ()
+                querysets = []
                 for offset in range(0, len(id_list), batch_size):
                     batch = id_list[offset : offset + batch_size]
-                    results += tuple(qs.filter(**{filter_key: batch}))
-                qs = results
+                    querysets.append(qs.filter(**{filter_key: batch}))
+                return querysets, get_key, get_obj
             else:
                 qs = qs.filter(**{filter_key: id_list})
         else:
             qs = qs._chain()
-        return {get_key(obj): get_obj(obj) for obj in qs}
+        return [qs], get_key, get_obj
 
     async def ain_bulk(self, id_list=None, *, field_name="pk"):
-        return await sync_to_async(self.in_bulk)(
-            id_list=id_list,
-            field_name=field_name,
+        if (
+            type(self).in_bulk is not QuerySet.in_bulk
+            or type(self).__iter__ is not QuerySet.__iter__
+        ):
+            return await _orm_sync_to_async(self.in_bulk)(
+                id_list, field_name=field_name
+            )
+        querysets, get_key, get_obj = await _orm_sync_to_async(self._in_bulk_querysets)(
+            id_list, field_name
         )
+        return {get_key(obj): get_obj(obj) for qs in querysets async for obj in qs}
 
     def delete(self):
         """Delete the records in the current QuerySet."""
+        del_query = self._delete_queryset()
+        collector = Collector(using=del_query.db, origin=self)
+        collector.collect(del_query)
+        num_deleted, num_deleted_per_model = collector.delete()
+
+        # Clear the result cache, in case this QuerySet gets reused.
+        self._result_cache = None
+        return num_deleted, num_deleted_per_model
+
+    def _delete_queryset(self):
         self._not_support_combined_queries("delete")
         if self.query.is_sliced:
             raise TypeError("Cannot use 'limit' or 'offset' with delete().")
@@ -1405,19 +1894,31 @@ class QuerySet(AltersData):
         del_query.query.select_related = False
         del_query.query.clear_ordering(force=True)
 
-        collector = Collector(using=del_query.db, origin=self)
-        collector.collect(del_query)
-        num_deleted, num_deleted_per_model = collector.delete()
-
-        # Clear the result cache, in case this QuerySet gets reused.
-        self._result_cache = None
-        return num_deleted, num_deleted_per_model
+        return del_query
 
     delete.alters_data = True
     delete.queryset_only = True
 
     async def adelete(self):
-        return await sync_to_async(self.delete)()
+        queryset = self._chain()
+        queryset._for_write = True
+        using, native = await _async_read_alias(queryset)
+        collector = Collector(using=using, origin=self)
+        if (
+            not native
+            or type(self).delete is not QuerySet.delete
+            or type(self)._raw_delete is not QuerySet._raw_delete
+            or not collector.supports_native_delete(self.model)
+        ):
+            transaction._reject_native_fallback(using)
+            return await _orm_sync_to_async(self.delete)()
+        queryset = self._delete_queryset().using(using)
+        async with transaction.atomic(using=using, savepoint=False):
+            await collector.acollect(queryset)
+            result = await collector.adelete()
+        collector.clear_deleted_pks()
+        self._result_cache = None
+        return result
 
     adelete.alters_data = True
     adelete.queryset_only = True
@@ -1431,6 +1932,11 @@ class QuerySet(AltersData):
         query.__class__ = sql.DeleteQuery
         return query.get_compiler(using).execute_sql(ROW_COUNT)
 
+    async def _async_raw_delete(self, using):
+        query = self.query.clone()
+        query.__class__ = sql.DeleteQuery
+        return await query.get_compiler(using)._async_row_count() or 0
+
     _raw_delete.alters_data = True
 
     def update(self, **kwargs):
@@ -1438,6 +1944,14 @@ class QuerySet(AltersData):
         Update all elements in the current QuerySet, setting all the given
         fields to the appropriate values.
         """
+        query = self._update_query(kwargs)
+        using = self.db
+        with transaction.mark_for_rollback_on_error(using=using):
+            rows = query.get_compiler(using).execute_sql(ROW_COUNT)
+        self._result_cache = None
+        return rows
+
+    def _update_query(self, kwargs):
         self._not_support_combined_queries("update")
         if self.query.is_sliced:
             raise TypeError("Cannot update a query once a slice has been taken.")
@@ -1470,15 +1984,30 @@ class QuerySet(AltersData):
         # Clear SELECT clause as all annotation references were inlined by
         # add_update_values() already.
         query.clear_select_clause()
-        with transaction.mark_for_rollback_on_error(using=self.db):
-            rows = query.get_compiler(self.db).execute_sql(ROW_COUNT)
-        self._result_cache = None
-        return rows
+        return query
 
     update.alters_data = True
 
     async def aupdate(self, **kwargs):
-        return await sync_to_async(self.update)(**kwargs)
+        write_queryset = self._chain()
+        write_queryset._for_write = True
+        using, native = await _async_read_alias(write_queryset)
+        if (
+            not native
+            or type(self).update is not QuerySet.update
+            or not self._native_write_fields()
+        ):
+            transaction._reject_native_fallback(using)
+            return await _orm_sync_to_async(self.update)(**kwargs)
+        compiler = self._update_query(kwargs).get_compiler(using)
+        if compiler.query.related_updates:
+            async with transaction.atomic(using=using, savepoint=False):
+                rows = await compiler._async_update()
+        else:
+            with transaction.mark_for_rollback_on_error(using):
+                rows = await compiler._async_update()
+        self._result_cache = None
+        return rows
 
     aupdate.alters_data = True
 
@@ -1489,6 +2018,18 @@ class QuerySet(AltersData):
         general code (it requires too much poking around at model internals to
         be useful at that level).
         """
+        query = self._update_fields_query(values)
+        if returning_fields is None:
+            return query.get_compiler(self.db).execute_sql(ROW_COUNT)
+        return query.get_compiler(self.db).execute_returning_sql(returning_fields)
+
+    async def _async_update_fields(self, values, returning_fields):
+        query = self._update_fields_query(values)
+        return await query.get_compiler(self.db)._async_update_returning(
+            returning_fields
+        )
+
+    def _update_fields_query(self, values):
         if self.query.is_sliced:
             raise TypeError("Cannot update a query once a slice has been taken.")
         query = self.query.chain(sql.UpdateQuery)
@@ -1496,9 +2037,7 @@ class QuerySet(AltersData):
         # Clear any annotations so that they won't be present in subqueries.
         query.annotations = {}
         self._result_cache = None
-        if returning_fields is None:
-            return query.get_compiler(self.db).execute_sql(ROW_COUNT)
-        return query.get_compiler(self.db).execute_returning_sql(returning_fields)
+        return query
 
     _update.alters_data = True
     _update.queryset_only = False
@@ -1512,13 +2051,36 @@ class QuerySet(AltersData):
         return bool(self._result_cache)
 
     async def aexists(self):
-        return await sync_to_async(self.exists)()
+        if (
+            type(self).exists is not QuerySet.exists
+            or type(self.query).has_results is not Query.has_results
+        ):
+            return await _orm_sync_to_async(self.exists)()
+        if self._result_cache is not None:
+            return bool(self._result_cache)
+
+        using, native = await _async_read_alias(self)
+        if native:
+            compiler = self.query.exists().get_compiler(using=using)
+            if (
+                compiler._supports_async_read()
+                and type(compiler).has_results is SQLCompiler.has_results
+            ):
+                return await compiler._async_has_results()
+        return await _orm_sync_to_async(self.query.has_results)(using=using)
 
     def contains(self, obj):
         """
         Return True if the QuerySet contains the provided obj,
         False otherwise.
         """
+        if not self._contains_model(obj):
+            return False
+        if self._result_cache is not None:
+            return obj in self._result_cache
+        return self.filter(pk=obj.pk).exists()
+
+    def _contains_model(self, obj):
         self._not_support_combined_queries("contains")
         if self._fields is not None:
             raise TypeError(
@@ -1533,12 +2095,16 @@ class QuerySet(AltersData):
             raise ValueError(
                 "QuerySet.contains() cannot be used on objects without a primary key."
             )
-        if self._result_cache is not None:
-            return obj in self._result_cache
-        return self.filter(pk=obj.pk).exists()
+        return True
 
     async def acontains(self, obj):
-        return await sync_to_async(self.contains)(obj=obj)
+        if type(self).contains is not QuerySet.contains:
+            return await _orm_sync_to_async(self.contains)(obj=obj)
+        if not self._contains_model(obj):
+            return False
+        if self._result_cache is not None:
+            return obj in self._result_cache
+        return await self.filter(pk=obj.pk).aexists()
 
     def _prefetch_related_objects(self):
         # This method can only be called once the result cache has been filled.
@@ -1553,7 +2119,24 @@ class QuerySet(AltersData):
         return self.query.explain(using=self.db, format=format, **options)
 
     async def aexplain(self, *, format=None, **options):
-        return await sync_to_async(self.explain)(format=format, **options)
+        if (
+            type(self).explain is not QuerySet.explain
+            or type(self.query).explain is not Query.explain
+        ):
+            return await _orm_sync_to_async(self.explain)(format=format, **options)
+        using, native = await _async_read_alias(self)
+        if native:
+            compiler = self.query._explain_query(format, options).get_compiler(
+                using=using
+            )
+            if (
+                compiler._supports_async_read()
+                and type(compiler).explain_query is SQLCompiler.explain_query
+            ):
+                return await compiler._async_explain_query()
+        return await _orm_sync_to_async(self.query.explain)(
+            using=using, format=format, **options
+        )
 
     ##################################################
     # PUBLIC METHODS THAT RETURN A QUERYSET SUBCLASS #
@@ -2200,6 +2783,29 @@ class QuerySet(AltersData):
         self._for_write = True
         if using is None:
             using = self.db
+        query = self._insert_query(
+            objs, fields, raw, on_conflict, update_fields, unique_fields
+        )
+        return query.get_compiler(using=using).execute_sql(returning_fields)
+
+    async def _async_insert(
+        self,
+        objs,
+        fields,
+        returning_fields=None,
+        raw=False,
+        on_conflict=None,
+        update_fields=None,
+        unique_fields=None,
+    ):
+        query = self._insert_query(
+            objs, fields, raw, on_conflict, update_fields, unique_fields
+        )
+        return await query.get_compiler(self.db)._async_insert(returning_fields)
+
+    def _insert_query(
+        self, objs, fields, raw, on_conflict, update_fields, unique_fields
+    ):
         query = sql.InsertQuery(
             self.model,
             on_conflict=on_conflict,
@@ -2207,7 +2813,7 @@ class QuerySet(AltersData):
             unique_fields=unique_fields,
         )
         query.insert_values(fields, objs, raw=raw)
-        return query.get_compiler(using=using).execute_sql(returning_fields)
+        return query
 
     _insert.alters_data = True
     _insert.queryset_only = False
@@ -2224,20 +2830,10 @@ class QuerySet(AltersData):
         """
         Helper method for bulk_create() to insert objs one batch at a time.
         """
-        connection = connections[self.db]
-        ops = connection.ops
-        max_batch_size = max(ops.bulk_batch_size(fields, objs), 1)
-        batch_size = min(batch_size, max_batch_size) if batch_size else max_batch_size
-        inserted_rows = []
-        returning_fields = (
-            self.model._meta.db_returning_fields
-            if (
-                connection.features.can_return_rows_from_bulk_insert
-                and (on_conflict is None or on_conflict == OnConflict.UPDATE)
-            )
-            else None
+        batches, returning_fields = self._insert_batches(
+            objs, fields, batch_size, on_conflict
         )
-        batches = [objs[i : i + batch_size] for i in range(0, len(objs), batch_size)]
+        inserted_rows = []
         if len(batches) > 1:
             context = transaction.atomic(using=self.db, savepoint=False)
         else:
@@ -2255,6 +2851,48 @@ class QuerySet(AltersData):
                         returning_fields=returning_fields,
                     )
                 )
+        return inserted_rows
+
+    def _insert_batches(self, objs, fields, batch_size, on_conflict):
+        connection = connections[self.db]
+        ops = connection.ops
+        max_batch_size = max(ops.bulk_batch_size(fields, objs), 1)
+        batch_size = min(batch_size, max_batch_size) if batch_size else max_batch_size
+        returning_fields = (
+            self.model._meta.db_returning_fields
+            if (
+                connection.features.can_return_rows_from_bulk_insert
+                and (on_conflict is None or on_conflict == OnConflict.UPDATE)
+            )
+            else None
+        )
+        batches = [objs[i : i + batch_size] for i in range(0, len(objs), batch_size)]
+        return batches, returning_fields
+
+    async def _async_batched_insert(
+        self,
+        objs,
+        fields,
+        batch_size,
+        on_conflict,
+        update_fields,
+        unique_fields,
+    ):
+        batches, returning_fields = self._insert_batches(
+            objs, fields, batch_size, on_conflict
+        )
+        inserted_rows = []
+        for batch in batches:
+            inserted_rows.extend(
+                await self._async_insert(
+                    batch,
+                    fields,
+                    returning_fields=returning_fields,
+                    on_conflict=on_conflict,
+                    update_fields=update_fields,
+                    unique_fields=unique_fields,
+                )
+            )
         return inserted_rows
 
     def _disable_cloning(self):
@@ -2548,11 +3186,54 @@ class RawQuerySet:
         # Remember, __aiter__ itself is synchronous, it's the thing it returns
         # that is async!
         async def generator():
-            await sync_to_async(self._fetch_all)()
+            await self._async_fetch_all()
             for item in self._result_cache:
                 yield item
 
         return generator()
+
+    async def _async_fetch_all(self):
+        if self._result_cache is not None and (
+            self._prefetch_done or not self._prefetch_related_lookups
+        ):
+            return
+        using, native = await _async_read_alias(self)
+        if (
+            not native
+            or type(self)._fetch_all is not RawQuerySet._fetch_all
+            or type(self)._prefetch_related_objects
+            is not RawQuerySet._prefetch_related_objects
+            or type(self).iterator is not RawQuerySet.iterator
+            or type(self.query) is not sql.RawQuery
+        ):
+            await _orm_sync_to_async(self._fetch_all)()
+            return
+        results = self._result_cache
+        if results is None:
+            connection = connections[using]
+            compiler = connection.ops.compiler("SQLCompiler")(
+                self.query, connection, using
+            )
+            async with connection._async_cursor() as cursor:
+                await cursor.execute(
+                    self.query.sql, self.query._adapt_params(connection)
+                )
+                columns = self._translated_columns(
+                    [
+                        connection.introspection.identifier_converter(
+                            column.name if hasattr(column, "name") else column[0]
+                        )
+                        for column in cursor.description
+                    ]
+                )
+                self.columns = columns
+                results = list(
+                    RawModelIterable(self)._instances(compiler, await cursor.fetchall())
+                )
+        if self._prefetch_related_lookups and not self._prefetch_done:
+            await aprefetch_related_objects(results, *self._prefetch_related_lookups)
+            self._prefetch_done = True
+        self._result_cache = results
 
     def iterator(self):
         yield from RawModelIterable(self)
@@ -2586,7 +3267,9 @@ class RawQuerySet:
         A list of model field names in the order they'll appear in the
         query results.
         """
-        columns = self.query.get_columns()
+        return self._translated_columns(self.query.get_columns())
+
+    def _translated_columns(self, columns):
         # Adjust any column names which don't match field names
         for query_name, model_name in self.translations.items():
             # Ignore translations for nonexistent column names
@@ -2692,6 +3375,14 @@ def prefetch_related_objects(model_instances, *related_lookups):
     Populate prefetched object caches for an iterable of model instances based
     on the lookups/Prefetch instances given.
     """
+    traversal = _prefetch_related_objects(model_instances, related_lookups)
+    with closing(traversal):
+        operation = next(traversal, None)
+        while operation is not None:
+            operation = _send_prefetch(traversal, prefetch_one_level(*operation))
+
+
+def _prefetch_related_objects(model_instances, related_lookups):
     if not model_instances:
         return  # nothing to do
 
@@ -2790,7 +3481,7 @@ def prefetch_related_objects(model_instances, *related_lookups):
                 obj_to_fetch = [obj for obj in obj_list if not is_fetched(obj)]
 
             if obj_to_fetch:
-                obj_list, additional_lookups = prefetch_one_level(
+                obj_list, additional_lookups = yield (
                     obj_to_fetch,
                     prefetcher,
                     lookup,
@@ -2845,9 +3536,19 @@ def prefetch_related_objects(model_instances, *related_lookups):
 
 async def aprefetch_related_objects(model_instances, *related_lookups):
     """See prefetch_related_objects()."""
-    return await sync_to_async(prefetch_related_objects)(
-        model_instances, *related_lookups
-    )
+    traversal = _prefetch_related_objects(model_instances, related_lookups)
+    with closing(traversal):
+        operation = await _orm_sync_to_async(next)(traversal, None)
+        while operation is not None:
+            result = await _aprefetch_one_level(*operation)
+            operation = await _orm_sync_to_async(_send_prefetch)(traversal, result)
+
+
+def _send_prefetch(generator, result):
+    try:
+        return generator.send(result)
+    except StopIteration:
+        return None
 
 
 def get_prefetcher(instance, through_attr, to_attr):
@@ -2930,30 +3631,46 @@ def prefetch_one_level(instances, prefetcher, lookup, level):
     Return the prefetched objects along with any additional prefetches that
     must be done due to prefetch_related lookups found from default managers.
     """
-    # prefetcher must have a method get_prefetch_querysets() which takes a list
-    # of instances, and returns a tuple:
-
-    # (queryset of instances of self.model that are related to passed in
-    #  instances,
-    #  callable that gets value to be matched for returned instances,
-    #  callable that gets value to be matched for passed in instances,
-    #  boolean that is True for singly related objects,
-    #  cache or field name to assign to,
-    #  boolean that is True when the previous argument is a cache name vs a
-    #  field name).
-
-    # The 'values to be matched' must be hashable as they will be used
-    # in a dictionary.
-    (
-        rel_qs,
-        rel_obj_attr,
-        instance_attr,
-        single,
-        cache_name,
-        is_descriptor,
-    ) = prefetcher.get_prefetch_querysets(
+    related = prefetcher.get_prefetch_querysets(
         instances, lookup.get_current_querysets(level)
     )
+    return _finish_prefetch_level(instances, lookup, level, related)
+
+
+async def _aprefetch_one_level(instances, prefetcher, lookup, level):
+    method = prefetcher.get_prefetch_querysets
+    prepare = getattr(method, "_async_prefetch_prepare", None)
+    if prepare is None:
+        return await _orm_sync_to_async(prefetch_one_level)(
+            instances, prefetcher, lookup, level
+        )
+    querysets = lookup.get_current_querysets(level)
+    related, populate = await _orm_sync_to_async(prepare)(
+        prefetcher, instances, querysets
+    )
+    queryset = related[0]
+    evaluation = (
+        queryset.prefetch_related(None)
+        if getattr(queryset, "_prefetch_related_lookups", ())
+        else queryset
+    )
+    if (
+        not isinstance(evaluation, QuerySet)
+        or type(evaluation).__iter__ is not QuerySet.__iter__
+    ):
+        rows = await _orm_sync_to_async(list)(evaluation)
+    else:
+        await evaluation._async_fetch_all()
+        rows = evaluation._result_cache
+    if populate is not None:
+        await _orm_sync_to_async(populate)(rows)
+    return await _orm_sync_to_async(_finish_prefetch_level)(
+        instances, lookup, level, related, rows
+    )
+
+
+def _finish_prefetch_level(instances, lookup, level, related, rows=None):
+    rel_qs, rel_obj_attr, instance_attr, single, cache_name, is_descriptor = related
     # We have to handle the possibility that the QuerySet we just got back
     # contains some prefetch_related lookups. We don't want to trigger the
     # prefetch_related functionality by evaluating the query. Rather, we need
@@ -2964,13 +3681,11 @@ def prefetch_one_level(instances, prefetcher, lookup, level):
         copy.copy(additional_lookup)
         for additional_lookup in getattr(rel_qs, "_prefetch_related_lookups", ())
     ]
-    if additional_lookups:
-        # Don't need to clone because the manager should have given us a fresh
-        # instance, so we access an internal instead of using public interface
-        # for performance reasons.
-        rel_qs._prefetch_related_lookups = ()
-
-    all_related_objects = list(rel_qs)
+    if rows is None:
+        if additional_lookups:
+            rel_qs._prefetch_related_lookups = ()
+        rows = list(rel_qs)
+    all_related_objects = rows
 
     rel_obj_cache = {}
     for rel_obj in all_related_objects:

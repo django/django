@@ -22,6 +22,7 @@ from django.http import (
     QueryDict,
     parse_cookie,
 )
+from django.db.utils import _async_connection_scope
 from django.urls import set_script_prefix
 
 logger = logging.getLogger("django.request")
@@ -169,7 +170,7 @@ class ASGIHandler(base.BaseHandler):
                 "Django can only handle ASGI/HTTP connections, not %s." % scope["type"]
             )
 
-        async with ThreadSensitiveContext():
+        async with ThreadSensitiveContext(), _async_connection_scope():
             await self.handle(scope, receive, send)
 
     async def handle(self, scope, receive, send):

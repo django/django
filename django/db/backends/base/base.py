@@ -17,7 +17,7 @@ from django.db.backends import utils
 from django.db.backends.base.validation import BaseDatabaseValidation
 from django.db.backends.signals import connection_created
 from django.db.backends.utils import debug_transaction
-from django.db.transaction import TransactionManagementError
+from django.db.transaction import TransactionManagementError, _reject_sync_access
 from django.db.utils import DatabaseErrorWrapper, ProgrammingError
 from django.utils.asyncio import async_unsafe
 
@@ -187,6 +187,34 @@ class BaseDatabaseWrapper:
             "method."
         )
 
+    _async_thread_transaction = None
+
+    def _async_requires_ambient_worker(self):
+        return not self.settings_dict["AUTOCOMMIT"]
+
+    def _close_async_worker_connection(self):
+        self.close()
+
+    def _supports_async_queries(self):
+        return False
+
+    async def _async_prepare(self):
+        """Initialize server metadata needed before opening a query cursor."""
+
+    async def _async_set_autocommit(self, connection, autocommit):
+        await connection.set_autocommit(autocommit)
+
+    async def _async_commit(self, connection):
+        await connection.commit()
+
+    def _requires_sync_queries(self):
+        return (
+            self.in_atomic_block
+            or (not self.autocommit and self.connection is not None)
+            or self.force_debug_cursor
+            or bool(self.execute_wrappers)
+        )
+
     def check_database_version_supported(self):
         """
         Raise an error if the database version isn't supported by this
@@ -236,6 +264,7 @@ class BaseDatabaseWrapper:
     @async_unsafe
     def connect(self):
         """Connect to the database. Assume that the connection is closed."""
+        _reject_sync_access(self.alias, self)
         # Check for invalid configurations.
         self.check_settings()
         # In case the previous connection was closed while in an atomic block
@@ -270,6 +299,7 @@ class BaseDatabaseWrapper:
     @async_unsafe
     def ensure_connection(self):
         """Guarantee that a connection to the database is established."""
+        _reject_sync_access(self.alias, self)
         if self.connection is None:
             if self.in_atomic_block and self.closed_in_transaction:
                 raise ProgrammingError(
@@ -343,6 +373,8 @@ class BaseDatabaseWrapper:
     @async_unsafe
     def close(self):
         """Close the connection to the database."""
+        if self._async_thread_transaction is not None:
+            _reject_sync_access(self.alias, self)
         self.validate_thread_sharing()
         self.run_on_commit = []
 
@@ -511,12 +543,14 @@ class BaseDatabaseWrapper:
 
     def validate_no_atomic_block(self):
         """Raise an error if an atomic block is active."""
+        _reject_sync_access(self.alias, self)
         if self.in_atomic_block:
             raise TransactionManagementError(
                 "This is forbidden when an 'atomic' block is active."
             )
 
     def validate_no_broken_transaction(self):
+        _reject_sync_access(self.alias, self)
         if self.needs_rollback:
             raise TransactionManagementError(
                 "An error occurred in the current transaction. You can't "

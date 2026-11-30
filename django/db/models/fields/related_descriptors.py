@@ -65,8 +65,6 @@ and two directions (forward and reverse) for a total of six combinations.
 
 from functools import cached_property
 
-from asgiref.sync import sync_to_async
-
 from django.core.exceptions import FieldError
 from django.db import (
     DEFAULT_DB_ALIAS,
@@ -76,13 +74,15 @@ from django.db import (
     transaction,
 )
 from django.db.models import Manager, Q, Window, signals
+from django.db.models.deletion import Collector
 from django.db.models.expressions import ColPairs
 from django.db.models.fields.tuple_lookups import TupleIn
 from django.db.models.functions import RowNumber
 from django.db.models.lookups import GreaterThan, LessThanOrEqual
-from django.db.models.query import QuerySet, prefetch_related_objects
+from django.db.models.query import QuerySet, _async_read_alias, prefetch_related_objects
 from django.db.models.query_utils import DeferredAttribute
 from django.db.models.utils import AltersData, resolve_callables
+from django.db.transaction import _orm_sync_to_async
 
 
 class ForeignKeyDeferredAttribute(DeferredAttribute):
@@ -130,6 +130,17 @@ def _traverse_ancestors(model, starting_instance):
         current_instance = ancestor
 
 
+def _prefetch_querysets(prepare):
+    def get_prefetch_querysets(self, instances, querysets=None):
+        related, populate = prepare(self, instances, querysets)
+        if populate is not None:
+            populate(related[0])
+        return related
+
+    get_prefetch_querysets._async_prefetch_prepare = prepare
+    return get_prefetch_querysets
+
+
 class ForwardManyToOneDescriptor:
     """
     Accessor to the related object on the forward side of a many-to-one or
@@ -172,6 +183,7 @@ class ForwardManyToOneDescriptor:
             hints={"instance": instance}
         ).fetch_mode(instance._state.fetch_mode)
 
+    @_prefetch_querysets
     def get_prefetch_querysets(self, instances, querysets=None):
         _cloning_disabled = False
         if querysets:
@@ -214,10 +226,11 @@ class ForwardManyToOneDescriptor:
 
         # Since we're going to assign directly in the cache,
         # we must manage the reverse relation cache manually.
-        if not remote_field.multiple:
-            for rel_obj in queryset:
+        def populate(rows):
+            for rel_obj in rows:
                 instance = instances_dict[rel_obj_attr(rel_obj)]
                 remote_field.set_cached_value(rel_obj, instance)
+
         return (
             queryset,
             rel_obj_attr,
@@ -225,7 +238,7 @@ class ForwardManyToOneDescriptor:
             True,
             self.field.cache_name,
             False,
-        )
+        ), (populate if not remote_field.multiple else None)
 
     def get_object(self, instance):
         qs = self.get_queryset(instance=instance)
@@ -473,6 +486,7 @@ class ReverseOneToOneDescriptor:
             hints={"instance": instance}
         ).fetch_mode(instance._state.fetch_mode)
 
+    @_prefetch_querysets
     def get_prefetch_querysets(self, instances, querysets=None):
         _cloning_disabled = False
         if querysets:
@@ -501,9 +515,11 @@ class ReverseOneToOneDescriptor:
 
         # Since we're going to assign directly in the cache,
         # we must manage the reverse relation cache manually.
-        for rel_obj in queryset:
-            instance = instances_dict[rel_obj_attr(rel_obj)]
-            self.related.field.set_cached_value(rel_obj, instance)
+        def populate(rows):
+            for rel_obj in rows:
+                instance = instances_dict[rel_obj_attr(rel_obj)]
+                self.related.field.set_cached_value(rel_obj, instance)
+
         return (
             queryset,
             rel_obj_attr,
@@ -511,7 +527,7 @@ class ReverseOneToOneDescriptor:
             True,
             self.related.cache_name,
             False,
-        )
+        ), populate
 
     def __get__(self, instance, cls=None):
         """
@@ -818,6 +834,7 @@ def create_reverse_many_to_one_manager(superclass, rel):
                 queryset = super().get_queryset()
                 return self._apply_rel_filters(queryset)
 
+        @_prefetch_querysets
         def get_prefetch_querysets(self, instances, querysets=None):
             _cloning_disabled = False
             if querysets:
@@ -844,39 +861,29 @@ def create_reverse_many_to_one_manager(superclass, rel):
 
             # Since we just bypassed this class' get_queryset(), we must manage
             # the reverse relation manually.
-            for rel_obj in queryset:
-                if not self.field.is_cached(rel_obj):
-                    instance = instances_dict[rel_obj_attr(rel_obj)]
-                    self.field.set_cached_value(rel_obj, instance)
+            def populate(rows):
+                for rel_obj in rows:
+                    if not self.field.is_cached(rel_obj):
+                        instance = instances_dict[rel_obj_attr(rel_obj)]
+                        self.field.set_cached_value(rel_obj, instance)
+
             cache_name = self.field.remote_field.cache_name
-            return queryset, rel_obj_attr, instance_attr, False, cache_name, False
+            return (
+                queryset,
+                rel_obj_attr,
+                instance_attr,
+                False,
+                cache_name,
+                False,
+            ), populate
 
         def add(self, *objs, bulk=True):
             self._check_fk_val()
             self._remove_prefetched_objects()
             db = router.db_for_write(self.model, instance=self.instance)
 
-            def check_and_update_obj(obj):
-                if not isinstance(obj, self.model):
-                    raise TypeError(
-                        "'%s' instance expected, got %r"
-                        % (
-                            self.model._meta.object_name,
-                            obj,
-                        )
-                    )
-                setattr(obj, self.field.name, self.instance)
-
             if bulk:
-                pks = []
-                for obj in objs:
-                    check_and_update_obj(obj)
-                    if obj._state.adding or obj._state.db != db:
-                        raise ValueError(
-                            "%r instance isn't saved. Use bulk=False or save "
-                            "the object first." % obj
-                        )
-                    pks.append(obj.pk)
+                pks = self._related_pks(objs, db)
                 self.model._base_manager.using(db).filter(pk__in=pks).update(
                     **{
                         self.field.name: self.instance,
@@ -885,13 +892,77 @@ def create_reverse_many_to_one_manager(superclass, rel):
             else:
                 with transaction.atomic(using=db, savepoint=False):
                     for obj in objs:
-                        check_and_update_obj(obj)
+                        self._assign_related(obj)
                         obj.save()
+
+        def _assign_related(self, obj):
+            if not isinstance(obj, self.model):
+                raise TypeError(
+                    "'%s' instance expected, got %r"
+                    % (
+                        self.model._meta.object_name,
+                        obj,
+                    )
+                )
+            setattr(obj, self.field.name, self.instance)
+
+        def _related_pks(self, objs, db):
+            pks = []
+            for obj in objs:
+                self._assign_related(obj)
+                if obj._state.adding or obj._state.db != db:
+                    raise ValueError(
+                        "%r instance isn't saved. Use bulk=False or save "
+                        "the object first." % obj
+                    )
+                pks.append(obj.pk)
+            return pks
+
+        async def _async_related_write(self, bulk, objs=()):
+            db = await _orm_sync_to_async(router.db_for_write)(
+                self.model, instance=self.instance
+            )
+            queryset = self.model._base_manager.using(db)
+            _, native = await _async_read_alias(queryset)
+            native = native and superclass.get_queryset is Manager.get_queryset
+            if bulk:
+                native = native and (
+                    type(queryset).update is QuerySet.update
+                    and queryset._native_write_fields()
+                )
+            else:
+                native = (
+                    native
+                    and not router.routers
+                    and self.model._supports_native_save()
+                    and all(
+                        not isinstance(obj, self.model)
+                        or type(obj)._supports_native_save()
+                        for obj in objs
+                    )
+                )
+            if not native:
+                transaction._reject_native_fallback(db)
+            return db, native
 
         add.alters_data = True
 
         async def aadd(self, *objs, bulk=True):
-            return await sync_to_async(self.add)(*objs, bulk=bulk)
+            db, native = await self._async_related_write(bulk, objs)
+            if not native:
+                return await _orm_sync_to_async(self.add)(*objs, bulk=bulk)
+            self._check_fk_val()
+            self._remove_prefetched_objects()
+            if bulk:
+                pks = self._related_pks(objs, db)
+                await self.model._base_manager.using(db).filter(pk__in=pks).aupdate(
+                    **{self.field.name: self.instance}
+                )
+            else:
+                async with transaction.atomic(using=db, savepoint=False):
+                    for obj in objs:
+                        self._assign_related(obj)
+                        await obj.asave(using=db)
 
         aadd.alters_data = True
 
@@ -905,7 +976,16 @@ def create_reverse_many_to_one_manager(superclass, rel):
         create.alters_data = True
 
         async def acreate(self, **kwargs):
-            return await sync_to_async(self.create)(**kwargs)
+            self._check_fk_val()
+            self._remove_prefetched_objects()
+            kwargs[self.field.name] = self.instance
+            db = await _orm_sync_to_async(router.db_for_write)(
+                self.model, instance=self.instance
+            )
+            manager = super(RelatedManager, self.db_manager(db))
+            if manager.create.__func__ is Manager.create:
+                return await manager.acreate(**kwargs)
+            return await _orm_sync_to_async(self.create)(**kwargs)
 
         acreate.alters_data = True
 
@@ -918,7 +998,15 @@ def create_reverse_many_to_one_manager(superclass, rel):
         get_or_create.alters_data = True
 
         async def aget_or_create(self, **kwargs):
-            return await sync_to_async(self.get_or_create)(**kwargs)
+            self._check_fk_val()
+            kwargs[self.field.name] = self.instance
+            db = await _orm_sync_to_async(router.db_for_write)(
+                self.model, instance=self.instance
+            )
+            manager = super(RelatedManager, self.db_manager(db))
+            if manager.get_or_create.__func__ is Manager.get_or_create:
+                return await manager.aget_or_create(**kwargs)
+            return await _orm_sync_to_async(self.get_or_create)(**kwargs)
 
         aget_or_create.alters_data = True
 
@@ -931,7 +1019,15 @@ def create_reverse_many_to_one_manager(superclass, rel):
         update_or_create.alters_data = True
 
         async def aupdate_or_create(self, **kwargs):
-            return await sync_to_async(self.update_or_create)(**kwargs)
+            self._check_fk_val()
+            kwargs[self.field.name] = self.instance
+            db = await _orm_sync_to_async(router.db_for_write)(
+                self.model, instance=self.instance
+            )
+            manager = super(RelatedManager, self.db_manager(db))
+            if manager.update_or_create.__func__ is Manager.update_or_create:
+                return await manager.aupdate_or_create(**kwargs)
+            return await _orm_sync_to_async(self.update_or_create)(**kwargs)
 
         aupdate_or_create.alters_data = True
 
@@ -942,6 +1038,9 @@ def create_reverse_many_to_one_manager(superclass, rel):
             def remove(self, *objs, bulk=True):
                 if not objs:
                     return
+                self._clear(self._related_remove_queryset(objs), bulk)
+
+            def _related_remove_queryset(self, objs):
                 self._check_fk_val()
                 val = self.field.get_foreign_related_value(self.instance)
                 old_ids = set()
@@ -961,12 +1060,17 @@ def create_reverse_many_to_one_manager(superclass, rel):
                         raise self.field.remote_field.model.DoesNotExist(
                             "%r is not related to %r." % (obj, self.instance)
                         )
-                self._clear(self.filter(pk__in=old_ids), bulk)
+                return self.filter(pk__in=old_ids)
 
             remove.alters_data = True
 
             async def aremove(self, *objs, bulk=True):
-                return await sync_to_async(self.remove)(*objs, bulk=bulk)
+                if not objs:
+                    return
+                db, native = await self._async_related_write(bulk)
+                if not native:
+                    return await _orm_sync_to_async(self.remove)(*objs, bulk=bulk)
+                await self._async_clear(self._related_remove_queryset(objs), db, bulk)
 
             aremove.alters_data = True
 
@@ -977,7 +1081,22 @@ def create_reverse_many_to_one_manager(superclass, rel):
             clear.alters_data = True
 
             async def aclear(self, *, bulk=True):
-                return await sync_to_async(self.clear)(bulk=bulk)
+                db, native = await self._async_related_write(bulk)
+                if not native:
+                    return await _orm_sync_to_async(self.clear)(bulk=bulk)
+                self._check_fk_val()
+                await self._async_clear(self, db, bulk)
+
+            async def _async_clear(self, queryset, db, bulk):
+                self._remove_prefetched_objects()
+                queryset = queryset.using(db)
+                if bulk:
+                    await queryset.aupdate(**{self.field.name: None})
+                else:
+                    async with transaction.atomic(using=db, savepoint=False):
+                        async for obj in queryset:
+                            setattr(obj, self.field.name, None)
+                            await obj.asave(using=db, update_fields=[self.field.name])
 
             aclear.alters_data = True
 
@@ -1025,7 +1144,42 @@ def create_reverse_many_to_one_manager(superclass, rel):
         set.alters_data = True
 
         async def aset(self, objs, *, bulk=True, clear=False):
-            return await sync_to_async(self.set)(objs=objs, bulk=bulk, clear=clear)
+            db, native = await self._async_related_write(bulk)
+            if not native:
+                return await _orm_sync_to_async(self.set)(
+                    objs=objs, bulk=bulk, clear=clear
+                )
+            self._check_fk_val()
+            objs = (
+                [obj async for obj in objs]
+                if isinstance(objs, QuerySet)
+                else tuple(objs)
+            )
+            if not bulk and any(
+                isinstance(obj, self.model) and not type(obj)._supports_native_save()
+                for obj in objs
+            ):
+                transaction._reject_native_fallback(db)
+                return await _orm_sync_to_async(self.set)(
+                    objs=objs, bulk=bulk, clear=clear
+                )
+            if not self.field.null:
+                await self.aadd(*objs, bulk=bulk)
+                return
+            async with transaction.atomic(using=db, savepoint=False):
+                if clear:
+                    await self.aclear(bulk=bulk)
+                else:
+                    old_objs = {obj async for obj in self.using(db)}
+                    new_objs = []
+                    for obj in objs:
+                        if obj in old_objs:
+                            old_objs.remove(obj)
+                        else:
+                            new_objs.append(obj)
+                    await self.aremove(*old_objs, bulk=bulk)
+                    objs = new_objs
+                await self.aadd(*objs, bulk=bulk)
 
         aset.alters_data = True
 
@@ -1208,6 +1362,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                 queryset = super().get_queryset()
                 return self._apply_rel_filters(queryset)
 
+        @_prefetch_querysets
         def get_prefetch_querysets(self, instances, querysets=None):
             _cloning_disabled = False
             if querysets:
@@ -1266,7 +1421,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                 False,
                 self.prefetch_cache_name,
                 False,
-            )
+            ), None
 
         @property
         def constrained_target(self):
@@ -1337,9 +1492,72 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
 
         add.alters_data = True
 
+        async def _async_through_write(self, defaults=None):
+            db = await _orm_sync_to_async(router.db_for_write)(
+                self.through, instance=self.instance
+            )
+            queryset = self.through._default_manager.using(db)
+            _, native = await _async_read_alias(queryset)
+            native = (
+                native
+                and type(queryset) is QuerySet
+                and not signals.m2m_changed.has_listeners(self.through)
+                and not any(callable(value) for value in (defaults or {}).values())
+                and self.through._supports_native_create()
+                and Collector(db).supports_native_delete(self.through)
+            )
+            if not native:
+                transaction._reject_native_fallback(db)
+            return db, native
+
         async def aadd(self, *objs, through_defaults=None):
-            return await sync_to_async(self.add)(
-                *objs, through_defaults=through_defaults
+            db, native = await self._async_through_write(through_defaults)
+            if not native:
+                return await _orm_sync_to_async(self.add)(
+                    *objs, through_defaults=through_defaults
+                )
+            self._remove_prefetched_objects()
+            async with transaction.atomic(using=db, savepoint=False):
+                await self._async_add_items(
+                    self.source_field_name,
+                    self.target_field_name,
+                    objs,
+                    through_defaults,
+                    db,
+                )
+                if self.symmetrical:
+                    await self._async_add_items(
+                        self.target_field_name,
+                        self.source_field_name,
+                        objs,
+                        through_defaults,
+                        db,
+                    )
+
+        async def _async_add_items(self, source, target, objs, defaults, db):
+            if not objs:
+                return
+            target_ids = self._get_target_ids(target, objs)
+            can_ignore_conflicts, _, fast = self._get_add_plan(db, source)
+            if fast:
+                defaults = {}
+            else:
+                existing = self._missing_target_ids_queryset(
+                    source, target, db, target_ids
+                )
+                target_ids.difference_update([value async for value in existing])
+            await self.through._default_manager.using(db).abulk_create(
+                [
+                    self.through(
+                        **(defaults or {}),
+                        **{
+                            f"{source}_id": self.related_val[0],
+                            f"{target}_id": target_id,
+                        },
+                    )
+                    for target_id in target_ids
+                ],
+                ignore_conflicts=can_ignore_conflicts,
             )
 
         aadd.alters_data = True
@@ -1358,7 +1576,13 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         remove.alters_data = True
 
         async def aremove(self, *objs):
-            return await sync_to_async(self.remove)(*objs)
+            db, native = await self._async_through_write()
+            if not native:
+                return await _orm_sync_to_async(self.remove)(*objs)
+            self._remove_prefetched_objects()
+            if objs:
+                filters = self._remove_items_filters(self._remove_target_ids(objs), db)
+                await self.through._default_manager.using(db).filter(filters).adelete()
 
         aremove.alters_data = True
 
@@ -1397,7 +1621,12 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         clear.alters_data = True
 
         async def aclear(self):
-            return await sync_to_async(self.clear)()
+            db, native = await self._async_through_write()
+            if not native:
+                return await _orm_sync_to_async(self.clear)()
+            self._remove_prefetched_objects()
+            filters = self._build_remove_filters(super().get_queryset().using(db))
+            await self.through._default_manager.using(db).filter(filters).adelete()
 
         aclear.alters_data = True
 
@@ -1421,22 +1650,26 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                         )
                     )
 
-                    new_objs = []
-                    for obj in objs:
-                        fk_val = (
-                            self.target_field.get_foreign_related_value(obj)[0]
-                            if isinstance(obj, self.model)
-                            else self.target_field.get_prep_value(obj)
-                        )
-                        if fk_val in old_ids:
-                            old_ids.remove(fk_val)
-                        else:
-                            new_objs.append(obj)
-
+                    new_objs = self._new_related_objects(objs, old_ids)
                     self._remove_base(*old_ids, using=db, raw=raw)
                     self._add_base(
                         *new_objs, through_defaults=through_defaults, using=db, raw=raw
                     )
+
+        def _new_related_objects(self, objs, old_ids):
+            new_objs = []
+            for obj in objs:
+                fk_val = (
+                    self.target_field.get_foreign_related_value(obj)[0]
+                    if isinstance(obj, self.model)
+                    else self.target_field.get_prep_value(obj)
+                )
+                if fk_val in old_ids:
+                    old_ids.remove(fk_val)
+                else:
+                    new_objs.append(obj)
+
+            return new_objs
 
         def set(self, objs, *, clear=False, through_defaults=None):
             self.set_base(objs, clear=clear, through_defaults=through_defaults)
@@ -1444,9 +1677,30 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         set.alters_data = True
 
         async def aset(self, objs, *, clear=False, through_defaults=None):
-            return await sync_to_async(self.set)(
-                objs=objs, clear=clear, through_defaults=through_defaults
+            db, native = await self._async_through_write(through_defaults)
+            if not native:
+                return await _orm_sync_to_async(self.set)(
+                    objs=objs, clear=clear, through_defaults=through_defaults
+                )
+            objs = (
+                [obj async for obj in objs]
+                if isinstance(objs, QuerySet)
+                else tuple(objs)
             )
+            async with transaction.atomic(using=db, savepoint=False):
+                self._remove_prefetched_objects()
+                if clear:
+                    await self.aclear()
+                else:
+                    old_ids = {
+                        value
+                        async for value in self.using(db).values_list(
+                            self.target_field.target_field.attname, flat=True
+                        )
+                    }
+                    objs = self._new_related_objects(objs, old_ids)
+                    await self.aremove(*old_ids)
+                await self.aadd(*objs, through_defaults=through_defaults)
 
         aset.alters_data = True
 
@@ -1459,9 +1713,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         create.alters_data = True
 
         async def acreate(self, *, through_defaults=None, **kwargs):
-            return await sync_to_async(self.create)(
-                through_defaults=through_defaults, **kwargs
-            )
+            return await self._async_create_related("create", through_defaults, kwargs)
 
         acreate.alters_data = True
 
@@ -1479,8 +1731,8 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         get_or_create.alters_data = True
 
         async def aget_or_create(self, *, through_defaults=None, **kwargs):
-            return await sync_to_async(self.get_or_create)(
-                through_defaults=through_defaults, **kwargs
+            return await self._async_create_related(
+                "get_or_create", through_defaults, kwargs
             )
 
         aget_or_create.alters_data = True
@@ -1499,11 +1751,43 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         update_or_create.alters_data = True
 
         async def aupdate_or_create(self, *, through_defaults=None, **kwargs):
-            return await sync_to_async(self.update_or_create)(
-                through_defaults=through_defaults, **kwargs
+            return await self._async_create_related(
+                "update_or_create", through_defaults, kwargs
             )
 
         aupdate_or_create.alters_data = True
+
+        async def _async_create_related(self, operation, through_defaults, kwargs):
+            sync_method = getattr(self, operation)
+            db, native = await self._async_through_write(through_defaults)
+            target_db = await _orm_sync_to_async(router.db_for_write)(
+                type(self.instance), instance=self.instance
+            )
+            manager = super(ManyRelatedManager, self.db_manager(target_db))
+            queryset = manager.get_queryset()
+            defaults = kwargs.get("defaults")
+            create_defaults = kwargs.get("create_defaults")
+            if (
+                not native
+                or db != target_db
+                or (self.model._meta._property_names - {"pk"}).intersection(kwargs)
+                or getattr(manager, operation).__func__
+                is not getattr(Manager, operation)
+                or getattr(type(queryset), operation)
+                is not getattr(QuerySet, operation)
+                or not queryset._native_get_or_create(defaults)
+                or not queryset._native_get_or_create(create_defaults)
+                or type(queryset).get_or_create is not QuerySet.get_or_create
+            ):
+                transaction._reject_native_fallback(target_db)
+                return await _orm_sync_to_async(sync_method)(
+                    through_defaults=through_defaults, **kwargs
+                )
+            result = await getattr(manager, f"a{operation}")(**kwargs)
+            obj, created = (result, True) if operation == "create" else result
+            if created:
+                await self.aadd(obj, through_defaults=through_defaults)
+            return result
 
         def _get_target_ids(self, target_field_name, objs):
             """
@@ -1544,7 +1828,16 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
             Return the subset of ids of `objs` that aren't already assigned to
             this relationship.
             """
-            vals = (
+            return target_ids.difference(
+                self._missing_target_ids_queryset(
+                    source_field_name, target_field_name, db, target_ids
+                )
+            )
+
+        def _missing_target_ids_queryset(
+            self, source_field_name, target_field_name, db, target_ids
+        ):
+            return (
                 self.through._default_manager.using(db)
                 .values_list(target_field_name, flat=True)
                 .filter(
@@ -1554,7 +1847,6 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                     }
                 )
             )
-            return target_ids.difference(vals)
 
         def _get_add_plan(self, db, source_field_name):
             """
@@ -1678,14 +1970,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
             if not objs:
                 return
 
-            # Check that all the objects are of the right type
-            old_ids = set()
-            for obj in objs:
-                if isinstance(obj, self.model):
-                    fk_val = self.target_field.get_foreign_related_value(obj)[0]
-                    old_ids.add(fk_val)
-                else:
-                    old_ids.add(obj)
+            old_ids = self._remove_target_ids(objs)
 
             db = using or router.db_for_write(self.through, instance=self.instance)
             with transaction.atomic(using=db, savepoint=False):
@@ -1700,14 +1985,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                     using=db,
                     raw=raw,
                 )
-                target_model_qs = super().get_queryset()
-                if target_model_qs._has_filters():
-                    old_vals = target_model_qs.using(db).filter(
-                        **{"%s__in" % self.target_field.target_field.attname: old_ids}
-                    )
-                else:
-                    old_vals = old_ids
-                filters = self._build_remove_filters(old_vals)
+                filters = self._remove_items_filters(old_ids, db)
                 self.through._default_manager.using(db).filter(filters).delete()
 
                 signals.m2m_changed.send(
@@ -1720,5 +1998,27 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
                     using=db,
                     raw=raw,
                 )
+
+        def _remove_target_ids(self, objs):
+            # Check that all the objects are of the right type
+            old_ids = set()
+            for obj in objs:
+                if isinstance(obj, self.model):
+                    fk_val = self.target_field.get_foreign_related_value(obj)[0]
+                    old_ids.add(fk_val)
+                else:
+                    old_ids.add(obj)
+
+            return old_ids
+
+        def _remove_items_filters(self, old_ids, db):
+            target_model_qs = super().get_queryset()
+            if target_model_qs._has_filters():
+                old_vals = target_model_qs.using(db).filter(
+                    **{"%s__in" % self.target_field.target_field.attname: old_ids}
+                )
+            else:
+                old_vals = old_ids
+            return self._build_remove_filters(old_vals)
 
     return ManyRelatedManager

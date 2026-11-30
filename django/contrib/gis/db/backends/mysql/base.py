@@ -12,3 +12,6 @@ class DatabaseWrapper(MySQLDatabaseWrapper):
     features_class = DatabaseFeatures
     introspection_class = MySQLIntrospection
     ops_class = MySQLOperations
+
+    def _supports_async_queries(self):
+        return type(self) is DatabaseWrapper and self._can_use_async_driver()

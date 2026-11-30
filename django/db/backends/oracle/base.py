@@ -4,18 +4,21 @@ Oracle database backend for Django.
 Requires oracledb: https://oracle.github.io/python-oracledb/
 """
 
+import asyncio
 import datetime
 import decimal
 import os
 import platform
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from functools import cached_property
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError
 from django.db.backends.base.base import BaseDatabaseWrapper
-from django.db.backends.utils import debug_transaction
+from django.db.backends.signals import connection_created
+from django.db.backends.utils import CursorDebugWrapper, debug_transaction
+from django.db.transaction import _async_transaction
 from django.utils.asyncio import async_unsafe
 from django.utils.encoding import force_bytes, force_str
 from django.utils.version import get_version_tuple
@@ -293,9 +296,110 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def get_connection_params(self):
         conn_params = self.settings_dict["OPTIONS"].copy()
-        if "use_returning_into" in conn_params:
-            del conn_params["use_returning_into"]
+        conn_params.pop("use_returning_into", None)
+        conn_params.pop("experimental_async", None)
         return conn_params
+
+    def _supports_async_queries(self):
+        options = self.settings_dict["OPTIONS"]
+        return (
+            options.get("experimental_async") is True
+            and Database.is_thin_mode()
+            and self.settings_dict["AUTOCOMMIT"]
+            and not self.is_pool
+            and "pool_alias" not in options
+            and "conn_class" not in options
+            and self.features.can_return_columns_from_insert
+            and self.settings_dict["CONN_MAX_AGE"] == 0
+            and type(self) is DatabaseWrapper
+            and not connection_created.has_listeners(type(self))
+            and not self._requires_sync_queries()
+        )
+
+    @asynccontextmanager
+    async def _async_connection(self):
+        params = self.get_connection_params()
+        params.pop("pool", None)
+        with self.wrap_database_errors, wrap_oracle_errors():
+            async with Database.connect_async(
+                user=self.settings_dict["USER"],
+                password=self.settings_dict["PASSWORD"],
+                dsn=dsn(self.settings_dict),
+                **params,
+            ) as connection:
+                self.oracle_version = tuple(
+                    int(x) for x in connection.version.split(".")
+                )
+                self.check_database_version_supported()
+                connection.autocommit = True
+                cursor = AsyncFormatStylePlaceholderCursor(connection, self)
+                try:
+                    for sql in self._session_statements():
+                        await cursor.execute(sql)
+                    if "operators" not in self.__dict__:
+                        try:
+                            await cursor.execute(
+                                "SELECT 1 FROM DUAL WHERE DUMMY %s"
+                                % self._standard_operators["contains"],
+                                ["X"],
+                            )
+                        except Database.DatabaseError as exc:
+                            # Only fall back for an incompatible character set.
+                            if exc.args[0].code != 12704:
+                                raise
+                            self.operators = self._likec_operators
+                            self.pattern_ops = self._likec_pattern_ops
+                        else:
+                            self.operators = self._standard_operators
+                            self.pattern_ops = self._standard_pattern_ops
+                finally:
+                    await cursor.close()
+                connection.stmtcachesize = 20
+                yield connection
+
+    async def _async_set_autocommit(self, connection, autocommit):
+        connection.autocommit = autocommit
+
+    async def _async_commit(self, connection):
+        with wrap_oracle_errors():
+            await connection.commit()
+
+    def _async_transaction_failed(self, connection):
+        # Oracle rolls back failed statements without aborting the transaction.
+        return False
+
+    @asynccontextmanager
+    async def _async_session_cursor(self, connection):
+        cursor = AsyncFormatStylePlaceholderCursor(connection, self)
+        state = _async_transaction(self.alias)
+        if state is not None:
+            state.cursors.add(cursor)
+        try:
+            yield (
+                AsyncCursorDebugWrapper(cursor, self) if self.queries_logged else cursor
+            )
+        except asyncio.CancelledError:
+            if state is not None:
+                state.needs_rollback = True
+            raise
+        finally:
+            if state is None or (state.active and state.task is asyncio.current_task()):
+                await cursor.close()
+                if state is not None:
+                    state.cursors.discard(cursor)
+
+    @asynccontextmanager
+    async def _async_cursor(self, *, chunked=False):
+        state = _async_transaction(self.alias)
+        with self.wrap_database_errors, wrap_oracle_errors():
+            if state is None:
+                async with self._async_connection() as connection:
+                    async with self._async_session_cursor(connection) as cursor:
+                        yield cursor
+            else:
+                state.validate()
+                async with self._async_session_cursor(state.connection) as cursor:
+                    yield cursor
 
     @async_unsafe
     def get_new_connection(self, conn_params):
@@ -308,23 +412,28 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             **conn_params,
         )
 
-    def init_connection_state(self):
-        super().init_connection_state()
-        cursor = self.create_cursor()
+    @staticmethod
+    def _session_statements():
         # Set the territory first. The territory overrides NLS_DATE_FORMAT
         # and NLS_TIMESTAMP_FORMAT to the territory default. When all of
         # these are set in single statement it isn't clear what is supposed
         # to happen.
-        cursor.execute("ALTER SESSION SET NLS_TERRITORY = 'AMERICA'")
+        yield "ALTER SESSION SET NLS_TERRITORY = 'AMERICA'"
         # Set Oracle date to ANSI date format. This only needs to execute
         # once when we create a new connection. We also set the Territory
         # to 'AMERICA' which forces Sunday to evaluate to a '1' in
         # TO_CHAR().
-        cursor.execute(
+        yield (
             "ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI:SS'"
             " NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF'"
             + (" TIME_ZONE = 'UTC'" if settings.USE_TZ else "")
         )
+
+    def init_connection_state(self):
+        super().init_connection_state()
+        cursor = self.create_cursor()
+        for sql in self._session_statements():
+            cursor.execute(sql)
         cursor.close()
         if "operators" not in self.__dict__:
             # Ticket #14149: Check whether our LIKE implementation will
@@ -425,7 +534,7 @@ class OracleParam:
         ]
     )
 
-    def __init__(self, param, cursor, strings_only=False):
+    def __init__(self, param, cursor, strings_only=False, *, async_lobs=False):
         # With raw SQL queries, datetimes can reach this function
         # without being converted by DateTimeField.get_db_prep_value.
         if settings.USE_TZ and (
@@ -467,7 +576,7 @@ class OracleParam:
             self.input_size = Database.DB_TYPE_BOOLEAN
         else:
             self.input_size = None
-        if self.input_size in self.lob_types:
+        if not async_lobs and self.input_size in self.lob_types:
             if self.force_bytes is not None and not isinstance(
                 self.force_bytes, Database.LOB
             ):
@@ -509,6 +618,7 @@ class FormatStylePlaceholderCursor:
     """
 
     charset = "utf-8"
+    async_lobs = False
 
     def __init__(self, connection, database):
         self.cursor = connection.cursor()
@@ -568,9 +678,14 @@ class FormatStylePlaceholderCursor:
 
     def _format_params(self, params):
         try:
-            return {k: OracleParam(v, self, True) for k, v in params.items()}
+            return {
+                k: OracleParam(v, self, True, async_lobs=self.async_lobs)
+                for k, v in params.items()
+            }
         except AttributeError:
-            return tuple(OracleParam(p, self, True) for p in params)
+            return tuple(
+                OracleParam(p, self, True, async_lobs=self.async_lobs) for p in params
+            )
 
     def _guess_input_sizes(self, params_list):
         # Try dict handling; if that fails, treat as sequence
@@ -682,3 +797,54 @@ class FormatStylePlaceholderCursor:
 
     def __iter__(self):
         return iter(self.cursor)
+
+
+class AsyncFormatStylePlaceholderCursor(FormatStylePlaceholderCursor):
+    async_lobs = True
+
+    async def execute(self, query, params=None):
+        # Oracle compares bind names when matching SELECT and GROUP BY
+        # expressions. Reuse the same name for equal input values.
+        query, params = self._fix_for_params(query, params, unify_by_values=True)
+        if isinstance(params, dict):
+            params = {name.removeprefix(":"): value for name, value in params.items()}
+        values = params.values() if isinstance(params, dict) else params
+        for param in values:
+            if param.input_size in OracleParam.lob_types:
+                if param.force_bytes is not None and not isinstance(
+                    param.force_bytes, Database.AsyncLOB
+                ):
+                    param.force_bytes = await self.connection.createlob(
+                        param.input_size, param.force_bytes
+                    )
+                param.input_size = None
+        self._guess_input_sizes([params])
+        await self.cursor.execute(query, self._param_generator(params))
+
+    @staticmethod
+    async def _read_lobs(row):
+        return tuple(
+            [
+                await value.read() if isinstance(value, Database.AsyncLOB) else value
+                for value in row
+            ]
+        )
+
+    async def fetchone(self):
+        row = await self.cursor.fetchone()
+        return None if row is None else await self._read_lobs(row)
+
+    async def fetchmany(self, size):
+        return [await self._read_lobs(row) for row in await self.cursor.fetchmany(size)]
+
+    async def fetchall(self):
+        return [await self._read_lobs(row) for row in await self.cursor.fetchall()]
+
+    async def close(self):
+        super().close()
+
+
+class AsyncCursorDebugWrapper(CursorDebugWrapper):
+    async def execute(self, sql, params=None):
+        with self.debug_sql(sql, params):
+            await self.cursor.execute(sql, params)

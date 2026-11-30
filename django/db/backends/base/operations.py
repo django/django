@@ -396,6 +396,9 @@ class BaseDatabaseOperations:
         ]
         return "RETURNING %s" % ", ".join(columns), ()
 
+    async def _async_fetch_returned_rows(self, cursor, returning_params):
+        return await cursor.fetchall()
+
     def fetch_returned_rows(self, cursor, returning_params):
         """
         Given a cursor object for a DML query with a RETURNING statement,

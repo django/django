@@ -1034,13 +1034,10 @@ this, see the advice on prefetching in :ref:`topics-db-queries-related`.
 Transactions
 ------------
 
-Transactions are **not** currently supported with asynchronous queries and
-updates. You will find that trying to use one raises
-``SynchronousOnlyOperation``.
-
-If you wish to use a transaction, we suggest you write your ORM code inside a
-separate, synchronous function and then call that using ``sync_to_async`` - see
-:doc:`/topics/async` for more.
+Use ``async with transaction.atomic()`` to group queries and updates. Await
+the operations in the same task and use the same database alias for each one.
+See :doc:`/ref/databases` for backend support and :doc:`/topics/async` for
+details about synchronous extensions and transaction boundaries.
 
 .. _querying-jsonfield:
 

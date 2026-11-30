@@ -4,14 +4,20 @@ MySQL database backend for Django.
 Requires mysqlclient: https://pypi.org/project/mysqlclient/
 """
 
+from contextlib import asynccontextmanager, nullcontext
 from functools import cached_property
+from getpass import getuser
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError
 from django.db.backends import utils as backend_utils
 from django.db.backends.base.base import BaseDatabaseWrapper
+from django.db.backends.signals import connection_created
+from django.db.transaction import _async_transaction
+from django.db.utils import DatabaseErrorWrapper
 from django.utils.asyncio import async_unsafe
 from django.utils.regex_helper import _lazy_re_compile
+from django.utils.version import get_version_tuple
 
 try:
     import MySQLdb as Database
@@ -212,6 +218,125 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     def get_database_version(self):
         return self.mysql_version
 
+    # Only options with equivalent mysqlclient and aiomysql behavior.
+    _async_options = {
+        "experimental_async",
+        "charset",
+        "connect_timeout",
+        "init_command",
+        "isolation_level",
+        "sql_mode",
+    }
+
+    def _supports_async_queries(self):
+        return type(self) is DatabaseWrapper and self._can_use_async_driver()
+
+    def _can_use_async_driver(self):
+        options = self.settings_dict["OPTIONS"]
+        return (
+            options.get("experimental_async") is True
+            and options.keys() <= self._async_options
+            # mysqlclient can choose a default Unix socket for these hosts.
+            and self.settings_dict["HOST"] not in ("", "localhost")
+            and self.settings_dict["AUTOCOMMIT"]
+            and self.settings_dict["CONN_MAX_AGE"] == 0
+            and not connection_created.has_listeners(type(self))
+            and not self._requires_sync_queries()
+        )
+
+    async def _async_prepare(self):
+        if "mysql_server_data" not in self.__dict__:
+            async with self._async_connection():
+                pass
+
+    @asynccontextmanager
+    async def _async_connection(self):
+        try:
+            from pymysql.converters import decoders
+
+            from .async_driver import AsyncSession, aiomysql
+        except ImportError as exc:
+            raise ImproperlyConfigured(
+                "Native async MySQL and MariaDB require aiomysql 0.3.2 or later."
+            ) from exc
+        if get_version_tuple(aiomysql.__version__) < (0, 3, 2):
+            raise ImproperlyConfigured(
+                "Native async MySQL and MariaDB require aiomysql 0.3.2 or later."
+            )
+
+        params = self.get_connection_params()
+        sql_mode = params.pop("sql_mode", None)
+        params["db"] = params.pop("database", None)
+        params["conv"] = {
+            **decoders,
+            **{
+                field_type: django_conversions[field_type]
+                for field_type in (
+                    FIELD_TYPE.DATE,
+                    FIELD_TYPE.DATETIME,
+                    FIELD_TYPE.TIMESTAMP,
+                    FIELD_TYPE.TIME,
+                )
+            },
+        }
+        if "user" not in params:
+            params["user"] = getuser()
+        # Use Django's error mapping for driver operations during acquisition.
+        session = AsyncSession(None, CursorWrapper.codes_for_integrityerror)
+        with DatabaseErrorWrapper(session):
+            connection = await aiomysql.connect(**params, autocommit=True)
+            session.connection = connection
+            try:
+                async with session.cursor() as cursor:
+                    if sql_mode:
+                        await cursor.execute("SET SESSION sql_mode = %s", (sql_mode,))
+                    if "mysql_server_data" not in self.__dict__:
+                        await cursor.execute(self._mysql_server_data_sql)
+                        self.mysql_server_data = self._mysql_server_data(
+                            await cursor.fetchone()
+                        )
+                    self.check_database_version_supported()
+                    for sql in self._session_statements():
+                        await cursor.execute(sql)
+                yield session
+            finally:
+                connection.close()
+
+    async def _async_set_autocommit(self, session, autocommit):
+        with DatabaseErrorWrapper(session):
+            await session.connection.autocommit(autocommit)
+            if not autocommit:
+                await session.connection.begin()
+
+    async def _async_commit(self, session):
+        with DatabaseErrorWrapper(session):
+            await session.connection.commit()
+
+    def _async_transaction_failed(self, session):
+        return session.connection.closed
+
+    @asynccontextmanager
+    async def _async_cursor(self, *, chunked=False):
+        state = _async_transaction(self.alias)
+        if state is None:
+            lease = self._async_connection()
+        else:
+            state.validate()
+            lease = nullcontext(state.connection)
+        async with lease as session:
+            from .async_driver import AsyncCursorDebugWrapper
+
+            # One MySQL session cannot interleave an unbuffered result with
+            # other commands, including prefetches and savepoint operations.
+            async with session.cursor(
+                chunked=chunked and state is None, state=state
+            ) as cursor:
+                yield (
+                    AsyncCursorDebugWrapper(cursor, self)
+                    if self.queries_logged
+                    else cursor
+                )
+
     def get_connection_params(self):
         kwargs = {
             "conv": django_conversions,
@@ -235,6 +360,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         kwargs["client_flag"] = CLIENT.FOUND_ROWS
         # Validate the transaction isolation level, if specified.
         options = settings_dict["OPTIONS"].copy()
+        options.pop("experimental_async", None)
         isolation_level = options.pop("isolation_level", "read committed")
         if isolation_level:
             isolation_level = isolation_level.lower()
@@ -258,6 +384,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
 
     def init_connection_state(self):
         super().init_connection_state()
+        assignments = self._session_statements()
+        if assignments:
+            with self.cursor() as cursor:
+                cursor.execute("; ".join(assignments))
+
+    def _session_statements(self):
         assignments = []
         if self.features.is_sql_auto_is_null_enabled:
             # SQL_AUTO_IS_NULL controls whether an AUTO_INCREMENT column on
@@ -272,9 +404,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                 % self.isolation_level.upper()
             )
 
-        if assignments:
-            with self.cursor() as cursor:
-                cursor.execute("; ".join(assignments))
+        return assignments
 
     @async_unsafe
     def create_cursor(self, name=None):
@@ -394,21 +524,24 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             return check_constraints
         return {}
 
+    # CONVERT_TZ returns NULL when the time zone tables lack UTC.
+    _mysql_server_data_sql = """
+        SELECT VERSION(),
+               @@sql_mode,
+               @@default_storage_engine,
+               @@sql_auto_is_null,
+               @@lower_case_table_names,
+               CONVERT_TZ('2001-01-01 01:00:00', 'UTC', 'UTC') IS NOT NULL
+    """
+
     @cached_property
     def mysql_server_data(self):
         with self.temporary_connection() as cursor:
-            # Select some server variables and test if the time zone
-            # definitions are installed. CONVERT_TZ returns NULL if 'UTC'
-            # timezone isn't loaded into the mysql.time_zone table.
-            cursor.execute("""
-                SELECT VERSION(),
-                       @@sql_mode,
-                       @@default_storage_engine,
-                       @@sql_auto_is_null,
-                       @@lower_case_table_names,
-                       CONVERT_TZ('2001-01-01 01:00:00', 'UTC', 'UTC') IS NOT NULL
-            """)
-            row = cursor.fetchone()
+            cursor.execute(self._mysql_server_data_sql)
+            return self._mysql_server_data(cursor.fetchone())
+
+    @staticmethod
+    def _mysql_server_data(row):
         return {
             "version": row[0],
             "sql_mode": row[1],

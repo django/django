@@ -1,4 +1,6 @@
+import asyncio
 import pkgutil
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import cached_property
 from importlib import import_module
 
@@ -280,3 +282,23 @@ class ConnectionRouter:
         """Return app models allowed to be migrated on provided db."""
         models = app_config.get_models(include_auto_created=include_auto_created)
         return [model for model in models if self.allow_migrate_model(db, model)]
+
+
+# An async pool can only be used on the loop that opened it. Keep pools
+# alive across queries in active requests, and close them when the last
+# request or standalone operation on that loop finishes.
+_async_connection_scopes = {}
+
+
+@asynccontextmanager
+async def _async_connection_scope():
+    loop = asyncio.get_running_loop()
+    scope = _async_connection_scopes.setdefault(loop, [0, AsyncExitStack(), {}])
+    scope[0] += 1
+    try:
+        yield scope[1], scope[2]
+    finally:
+        scope[0] -= 1
+        if not scope[0]:
+            del _async_connection_scopes[loop]
+            await scope[1].aclose()

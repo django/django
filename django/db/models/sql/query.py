@@ -43,6 +43,7 @@ from django.db.models.query_utils import (
 from django.db.models.sql.constants import INNER, LOUTER, ORDER_DIR, SINGLE
 from django.db.models.sql.datastructures import BaseTable, Empty, Join, MultiJoin
 from django.db.models.sql.where import AND, OR, XOR, ExtraWhere, NothingNode, WhereNode
+from django.db.transaction import _orm_sync_to_async
 from django.utils.deprecation import RemovedInDjango2028Warning
 from django.utils.regex_helper import _lazy_re_compile
 from django.utils.tree import Node
@@ -208,6 +209,11 @@ class RawQuery:
     def _execute_query(self):
         connection = connections[self.using]
 
+        params = self._adapt_params(connection)
+        self.cursor = connection.cursor()
+        self.cursor.execute(self.sql, params)
+
+    def _adapt_params(self, connection):
         # Adapt parameters to the database, as much as possible considering
         # that the target type isn't known. See #17755.
         params_type = self.params_type
@@ -221,8 +227,7 @@ class RawQuery:
         else:
             raise RuntimeError("Unexpected params type: %s" % params_type)
 
-        self.cursor = connection.cursor()
-        self.cursor.execute(self.sql, params)
+        return params
 
 
 ExplainInfo = namedtuple("ExplainInfo", ("format", "options"))
@@ -462,6 +467,20 @@ class Query(BaseExpression):
         """
         if not aggregate_exprs:
             return {}
+        compiler, empty = self._aggregation_compiler(using, aggregate_exprs)
+        return self._aggregation_result(compiler, compiler.execute_sql(SINGLE), empty)
+
+    async def _async_get_aggregation(self, using, aggregate_exprs):
+        if not aggregate_exprs:
+            return {}
+        compiler, empty = self._aggregation_compiler(using, aggregate_exprs)
+        if compiler._supports_async_read():
+            result = await compiler._async_single()
+        else:
+            result = await _orm_sync_to_async(compiler.execute_sql)(SINGLE)
+        return self._aggregation_result(compiler, result, empty)
+
+    def _aggregation_compiler(self, using, aggregate_exprs):
         # Store annotation mask prior to temporarily adding aggregations for
         # resolving purpose to facilitate their subsequent removal.
         refs_subquery = False
@@ -637,7 +656,10 @@ class Query(BaseExpression):
         outer_query.select_for_update = False
         outer_query.select_related = False
         compiler = outer_query.get_compiler(using, elide_empty=elide_empty)
-        result = compiler.execute_sql(SINGLE)
+        return compiler, empty_set_result
+
+    def _aggregation_result(self, compiler, result, empty_set_result):
+        outer_query = compiler.query
         if result is None:
             result = empty_set_result
         else:
@@ -688,6 +710,11 @@ class Query(BaseExpression):
         return compiler.has_results()
 
     def explain(self, using, format=None, **options):
+        q = self._explain_query(format, options)
+        compiler = q.get_compiler(using=using)
+        return "\n".join(compiler.explain_query())
+
+    def _explain_query(self, format, options):
         q = self.clone()
         for option_name in options:
             if (
@@ -696,8 +723,7 @@ class Query(BaseExpression):
             ):
                 raise ValueError(f"Invalid option name: {option_name!r}.")
         q.explain_info = ExplainInfo(format, options)
-        compiler = q.get_compiler(using=using)
-        return "\n".join(compiler.explain_query())
+        return q
 
     def combine(self, rhs, connector):
         """

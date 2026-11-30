@@ -213,7 +213,20 @@ CSRF
 Database backends
 ~~~~~~~~~~~~~~~~~
 
-* ...
+* PostgreSQL with psycopg 3 supports native asynchronous ORM queries,
+  including server-side streaming and asynchronous pooling. See
+  :ref:`postgresql-native-async-reads` for configuration and compatibility
+  details.
+
+* MySQL and MariaDB can opt into :ref:`experimental native async ORM access
+  <mysql-native-async>` with aiomysql, including async iteration and explicit
+  atomic blocks. The same opt-in applies to GeoDjango's MySQL backend.
+
+* Oracle Thin can opt into :ref:`experimental native async ORM access
+  <oracle-native-async>`.
+
+* ``async with transaction.atomic()`` also works with
+  :ref:`thread-backed ORM configurations <async-queries>`.
 
 Decorators
 ~~~~~~~~~~
@@ -289,7 +302,10 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* Supported PostgreSQL configurations can use
+  ``async with transaction.atomic()`` to group async ORM reads and writes.
+  Each block belongs to its owning task and selected database alias. See
+  :ref:`async-queries`.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~

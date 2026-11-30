@@ -300,13 +300,17 @@ class DatabaseOperations(BaseDatabaseOperations):
         def last_executed_query(self, cursor, sql, params):
             if self.connection.features.uses_server_side_binding:
                 try:
+                    database = self.connection.Database
+                    if isinstance(cursor.connection, database.AsyncConnection):
+                        return database.AsyncClientCursor(cursor.connection).mogrify(
+                            sql, params
+                        )
                     return self.compose_sql(sql, params)
                 except errors.DataError:
                     return super().last_executed_query(cursor, sql, params)
-            else:
-                if cursor._query and cursor._query.query is not None:
-                    return cursor._query.query.decode()
-                return super().last_executed_query(cursor, sql, params)
+            if cursor._query and cursor._query.query is not None:
+                return cursor._query.query.decode()
+            return super().last_executed_query(cursor, sql, params)
 
     else:
 

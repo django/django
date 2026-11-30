@@ -9,6 +9,7 @@ from collections.abc import Mapping
 from itertools import chain, tee
 from pathlib import Path
 from sqlite3 import dbapi2 as Database
+from urllib.parse import parse_qs, urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 from django.db import IntegrityError, InterfaceError
@@ -231,6 +232,18 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         # an in-memory db.
         if not self.is_in_memory_db():
             BaseDatabaseWrapper.close(self)
+
+    def _async_requires_ambient_worker(self):
+        name = str(self.settings_dict["NAME"])
+        return super()._async_requires_ambient_worker() or (
+            self.is_in_memory_db()
+            and parse_qs(urlsplit(name).query).get("cache") != ["shared"]
+        )
+
+    def _close_async_worker_connection(self):
+        # The worker will discard this wrapper. Other connections keep any
+        # shared in-memory database alive.
+        super().close()
 
     def _savepoint_allowed(self):
         # When 'isolation_level' is not None, sqlite3 commits before each
