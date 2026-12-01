@@ -5,8 +5,6 @@ from django.contrib.gis.geos import GeometryCollection, Polygon
 
 
 class OracleSpatialAdapter(WKTAdapter):
-    input_size = oracledb.CLOB
-
     def __init__(self, geom):
         """
         Oracle requires that polygon rings are in proper orientation. This
@@ -26,6 +24,9 @@ class OracleSpatialAdapter(WKTAdapter):
 
         self.wkt = geom.wkt
         self.srid = geom.srid
+
+    def bind_parameter(self, cursor):
+        return cursor.connection.createlob(oracledb.DB_TYPE_CLOB, self.wkt)
 
     @staticmethod
     def _polygon_must_be_fixed(poly):
