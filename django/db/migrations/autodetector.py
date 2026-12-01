@@ -583,7 +583,7 @@ class MigrationAutodetector:
             model_fields_def = self.only_relation_agnostic_fields(model_state.fields)
 
             removed_models = self.old_model_keys - self.new_model_keys
-            for rem_app_label, rem_model_name in removed_models:
+            for rem_app_label, rem_model_name in sorted(removed_models):
                 if rem_app_label == app_label:
                     rem_model_state = self.from_state.models[
                         rem_app_label, rem_model_name
