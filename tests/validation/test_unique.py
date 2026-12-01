@@ -27,9 +27,9 @@ class GetUniqueCheckTests(unittest.TestCase):
         self.assertEqual(
             (
                 [
-                    (UniqueFieldsModel, ("id",)),
-                    (UniqueFieldsModel, ("unique_charfield",)),
-                    (UniqueFieldsModel, ("unique_integerfield",)),
+                    (UniqueFieldsModel, ("id",), None),
+                    (UniqueFieldsModel, ("unique_charfield",), None),
+                    (UniqueFieldsModel, ("unique_integerfield",), None),
                 ],
                 [],
             ),
@@ -41,9 +41,9 @@ class GetUniqueCheckTests(unittest.TestCase):
         self.assertEqual(
             (
                 [
-                    (UniqueTogetherModel, ("ifield", "cfield")),
-                    (UniqueTogetherModel, ("ifield", "efield")),
-                    (UniqueTogetherModel, ("id",)),
+                    (UniqueTogetherModel, ("ifield", "cfield"), None),
+                    (UniqueTogetherModel, ("ifield", "efield"), None),
+                    (UniqueTogetherModel, ("id",), None),
                 ],
                 [],
             ),
@@ -81,20 +81,20 @@ class GetUniqueCheckTests(unittest.TestCase):
 
             checks, _ = M()._get_unique_checks()
             for t in normalized:
-                check = (M, t)
+                check = (M, t, None)
                 self.assertIn(check, checks)
 
     def test_primary_key_is_considered_unique(self):
         m = CustomPKModel()
         self.assertEqual(
-            ([(CustomPKModel, ("my_pk_field",))], []), m._get_unique_checks()
+            ([(CustomPKModel, ("my_pk_field",), None)], []), m._get_unique_checks()
         )
 
     def test_unique_for_date_gets_picked_up(self):
         m = UniqueForDateModel()
         self.assertEqual(
             (
-                [(UniqueForDateModel, ("id",))],
+                [(UniqueForDateModel, ("id",), None)],
                 [
                     (UniqueForDateModel, "date", "count", "start_date"),
                     (UniqueForDateModel, "year", "count", "end_date"),
@@ -108,7 +108,7 @@ class GetUniqueCheckTests(unittest.TestCase):
         m = UniqueForDateModel()
         self.assertEqual(
             (
-                [(UniqueForDateModel, ("id",))],
+                [(UniqueForDateModel, ("id",), None)],
                 [
                     (UniqueForDateModel, "year", "count", "end_date"),
                     (UniqueForDateModel, "month", "order", "end_date"),
@@ -121,7 +121,7 @@ class GetUniqueCheckTests(unittest.TestCase):
         m = UniqueFuncConstraintModel()
         self.assertEqual(
             m._get_unique_checks(),
-            ([(UniqueFuncConstraintModel, ("id",))], []),
+            ([(UniqueFuncConstraintModel, ("id",), None)], []),
         )
 
 
