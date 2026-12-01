@@ -176,12 +176,14 @@ class Tests(TestCase):
     def test_database_name_uri_does_not_create_directory(self):
         tests = (
             ("absolute_uri", lambda db_path: Path(db_path).as_uri() + "?mode=ro"),
-            ("relative_uri", lambda db_path: "file:test.db?mode=ro"),
+            ("relative_uri", lambda db_path: "file:subdir/test.db?mode=ro"),
         )
         for name, get_uri in tests:
             with self.subTest(name):
                 with tempfile.TemporaryDirectory() as tmp:
-                    db_path = os.path.join(tmp, "test.db")
+                    subdir = os.path.join(tmp, "subdir")
+                    os.makedirs(subdir)
+                    db_path = os.path.join(subdir, "test.db")
                     conn = sqlite3.connect(db_path)
                     conn.close()
 
@@ -199,6 +201,9 @@ class Tests(TestCase):
                         connections["default"].ensure_connection()
                         connections["default"].close()
                         self.assertFalse(os.path.exists(os.path.join(tmp, "file:")))
+                        self.assertFalse(
+                            os.path.exists(os.path.join(tmp, "file:subdir"))
+                        )
                     finally:
                         os.chdir(cwd)
 
