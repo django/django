@@ -3,7 +3,7 @@ import datetime
 import pickle
 from operator import attrgetter
 
-from django.core.exceptions import FieldError, ValidationError
+from django.core.exceptions import FieldDoesNotExist, FieldError, ValidationError
 from django.db import connection, models
 from django.db.models import FETCH_PEERS
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
@@ -248,6 +248,94 @@ class MultiColumnFKTests(TestCase):
 
         normal_people = [m.person for m in Membership.objects.order_by("pk")]
         self.assertEqual(people, normal_people)
+
+    def test_select_related_foreignobject_with_defer(self):
+        Membership.objects.create(
+            membership_country=self.usa,
+            person=self.bob,
+            group=self.cia,
+            invite_reason="invitation",
+        )
+        with self.assertNumQueries(1):
+            membership = (
+                Membership.objects.select_related("membership_country", "person")
+                .defer("membership_country__name")
+                .get()
+            )
+            self.assertEqual(membership.person, self.bob)
+            self.assertEqual(membership.person.name, "Bob")
+            self.assertEqual(membership.membership_country.pk, self.usa.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(
+                membership.membership_country.name, "United States of America"
+            )
+
+        # Deferring a field on the ForeignObject target itself.
+        with self.assertNumQueries(1):
+            membership = (
+                Membership.objects.select_related("person").defer("person__name").get()
+            )
+            self.assertEqual(membership.person.pk, self.bob.pk)
+            self.assertEqual(membership.person.person_country_id, self.usa.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(membership.person.name, "Bob")
+
+        # Deferring through nested ForeignObjects.
+        with self.assertNumQueries(1):
+            membership = (
+                Membership.objects.select_related("person__person_country")
+                .defer("person__person_country__name")
+                .get()
+            )
+            self.assertEqual(membership.person.name, "Bob")
+            self.assertEqual(membership.person.person_country.pk, self.usa.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(
+                membership.person.person_country.name, "United States of America"
+            )
+
+        # Deferring a from_field while using select_related on ForeignObject.
+        with self.assertNumQueries(1):
+            membership = (
+                Membership.objects.select_related("person").defer("person_id").get()
+            )
+            self.assertEqual(membership.person, self.bob)
+        with self.assertNumQueries(1):
+            self.assertEqual(membership.person_id, self.bob.pk)
+
+        msg = (
+            "Field Membership.person cannot be both deferred and traversed "
+            "using select_related at the same time."
+        )
+        with self.assertRaisesMessage(FieldError, msg):
+            list(Membership.objects.select_related("person").defer("person"))
+
+        with self.assertRaises(FieldDoesNotExist):
+            list(Membership.objects.defer("person__nonexistent"))
+
+    def test_select_related_foreignobject_with_only(self):
+        Membership.objects.create(
+            membership_country=self.usa,
+            person=self.bob,
+            group=self.cia,
+            invite_reason="invitation",
+        )
+        with self.assertNumQueries(1):
+            membership = (
+                Membership.objects.select_related("person").only("person__name").get()
+            )
+            self.assertEqual(membership.person.name, "Bob")
+        with self.assertNumQueries(1):
+            self.assertEqual(membership.person.person_country_id, self.usa.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(membership.invite_reason, "invitation")
+
+        msg = (
+            "Field Membership.person cannot be both deferred and traversed "
+            "using select_related at the same time."
+        )
+        with self.assertRaisesMessage(FieldError, msg):
+            list(Membership.objects.select_related("person").only("invite_reason"))
 
     def test_prefetch_foreignobject_forward(self):
         Membership.objects.create(
