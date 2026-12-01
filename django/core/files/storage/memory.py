@@ -100,25 +100,21 @@ class InMemoryDirNode(TimingMixin):
         - check_exists: if True and the leaf node does not exist, raise a
           FileNotFoundError. Defaults to True.
         """
-        path_segments = list(pathlib.Path(path).parts)
+        path_segments = pathlib.Path(path).parts
         current_node = self
 
-        while path_segments:
-            path_segment = path_segments.pop(0)
+        for index, path_segment in enumerate(path_segments):
             # If current node is a file node and there are unprocessed
             # segments, raise an error.
             if isinstance(current_node, InMemoryFileNode):
-                path_segments = os.path.split(path)
-                current_path = "/".join(
-                    path_segments[: path_segments.index(path_segment)]
-                )
+                current_path = "/".join(path_segments[:index])
                 raise NotADirectoryError(
                     errno.ENOTDIR, os.strerror(errno.ENOTDIR), current_path
                 )
             current_node = current_node._resolve_child(
                 path_segment,
                 create_if_missing,
-                leaf_cls if len(path_segments) == 0 else InMemoryDirNode,
+                leaf_cls if index == len(path_segments) - 1 else InMemoryDirNode,
             )
             if current_node is None:
                 break
