@@ -29,6 +29,10 @@ Bugfixes
   :class:`~django.contrib.gis.forms.GeometryField` form field
   (:ticket:`37491`).
 
+* Fixed a regression in Django 6.1.3 where ``executemany()`` on Oracle crashed
+  if some but not all string parameters were over 4,000 characters long
+  (:ticket:`37506`).
+
 * Fixed a regression in Django 6.1 where combining querysets with
   :meth:`.QuerySet.union`, :meth:`.QuerySet.intersection`, or
   :meth:`.QuerySet.difference` could crash when the model's
