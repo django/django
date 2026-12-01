@@ -36,7 +36,16 @@ def check_password(environ, username, password):
     db.reset_queries()
     try:
         user = _get_user(username)
-        return auth.check_password_with_timing_attack_mitigation(user, password)
+        if user is None:
+            # Run the password hasher once to prevent user enumeration
+            # attacks (#20760).
+            auth.check_password_with_timing_attack_mitigation(None, password)
+            return None
+        # Use authenticate() so that backends which don't store a usable
+        # password in the database (e.g. LDAP) can authenticate the user
+        # (#20589).
+        authenticated_user = auth.authenticate(username=username, password=password)
+        return authenticated_user is not None
     finally:
         db.close_old_connections()
 
