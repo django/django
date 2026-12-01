@@ -193,6 +193,12 @@ Similarly, on Red Hat and CentOS systems:
 
     $ sudo yum install binutils
 
+Similarly, on SLES and openSUSE systems:
+
+.. code-block:: shell
+
+    $ sudo zypper install binutils
+
 Platform-specific instructions
 ==============================
 

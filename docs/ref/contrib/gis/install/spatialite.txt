@@ -11,6 +11,8 @@ For example, on Debian-based distributions that package SpatiaLite 4.3+, try to
 install the ``libsqlite3-mod-spatialite`` package. For older releases install
 ``spatialite-bin``.
 
+On openSUSE, install the ``mod_spatialite`` package.
+
 For macOS, follow the :ref:`instructions below<spatialite_macos>`.
 
 For Windows, you may find binaries on the `Gaia-SINS`__ home page.
