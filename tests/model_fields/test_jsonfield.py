@@ -321,6 +321,11 @@ class TestSaveLoad(TestCase):
         obj.refresh_from_db()
         self.assertEqual(obj.value, value)
 
+    def test_bulk_create_long_and_short_values(self):
+        values = [{"a": "a" * 4001}, {"b": "b"}]
+        JSONModel.objects.bulk_create([JSONModel(value=value) for value in values])
+        self.assertCountEqual(JSONModel.objects.values_list("value", flat=True), values)
+
     @skipUnlessDBFeature("supports_primitives_in_json_field")
     def test_bulk_update_custom_get_prep_value(self):
         obj = CustomSerializationJSONModel.objects.create(json_field={"version": "1"})

@@ -300,6 +300,29 @@ class BulkUpdateTests(TestCase):
             JSONFieldNullable.objects.filter(json_field__has_key="c"), objs
         )
 
+    def test_long_and_short_text(self):
+        long = Paragraph.objects.create(text="x")
+        short = Paragraph.objects.create(text="x")
+        long.text = "a" * 4001
+        short.text = "b"
+        Paragraph.objects.bulk_update([long, short], ["text"])
+        long.refresh_from_db()
+        short.refresh_from_db()
+        self.assertEqual(long.text, "a" * 4001)
+        self.assertEqual(short.text, "b")
+
+    @skipUnlessDBFeature("supports_json_field")
+    def test_json_field_long_and_short_values(self):
+        long = JSONFieldNullable.objects.create(json_field={})
+        short = JSONFieldNullable.objects.create(json_field={})
+        long.json_field = {"a": "a" * 4001}
+        short.json_field = {"b": "b"}
+        JSONFieldNullable.objects.bulk_update([long, short], ["json_field"])
+        long.refresh_from_db()
+        short.refresh_from_db()
+        self.assertEqual(long.json_field, {"a": "a" * 4001})
+        self.assertEqual(short.json_field, {"b": "b"})
+
     @skipUnlessDBFeature("supports_json_field")
     def test_json_field_sql_null(self):
         obj = JSONFieldNullable.objects.create(json_field={})
