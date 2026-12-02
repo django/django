@@ -183,6 +183,7 @@ class TarArchive(BaseArchive):
                 if filename:
                     os.makedirs(filename, exist_ok=True)
             else:
+                extracted = None
                 try:
                     extracted = self._archive.extractfile(member)
                 except (KeyError, AttributeError) as exc:
@@ -193,12 +194,13 @@ class TarArchive(BaseArchive):
                         % (name, member.name, exc)
                     )
                 else:
-                    dirname = os.path.dirname(filename)
-                    if dirname:
-                        os.makedirs(dirname, exist_ok=True)
-                    with open(filename, "wb") as outfile:
-                        shutil.copyfileobj(extracted, outfile)
-                        self._copy_permissions(member.mode, filename)
+                    if extracted is not None:
+                        dirname = os.path.dirname(filename)
+                        if dirname:
+                            os.makedirs(dirname, exist_ok=True)
+                        with open(filename, "wb") as outfile:
+                            shutil.copyfileobj(extracted, outfile)
+                            self._copy_permissions(member.mode, filename)
                 finally:
                     if extracted:
                         extracted.close()

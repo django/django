@@ -1,9 +1,12 @@
+import io
 import os
 import stat
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
+from contextlib import redirect_stdout
 
 from django.core.exceptions import SuspiciousOperation
 from django.test import SimpleTestCase
@@ -113,3 +116,34 @@ class TestArchiveInvalid(SimpleTestCase):
                 SuspiciousOperation, "Archive contains invalid path"
             ):
                 archive.extract(tar_path, base)
+
+    def test_extract_tar_invalid_symlink_and_non_regular_member(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tar_path = os.path.join(tmpdir, "invalid_members.tar")
+            extract_dir = os.path.join(tmpdir, "out")
+            os.makedirs(extract_dir)
+
+            with tarfile.open(tar_path, "w") as tf:
+                bad_link = tarfile.TarInfo("bad_link")
+                bad_link.type = tarfile.SYMTYPE
+                bad_link.linkname = "nonexistent"
+                tf.addfile(bad_link)
+
+                fifo = tarfile.TarInfo("fifo_entry")
+                fifo.type = tarfile.FIFOTYPE
+                tf.addfile(fifo)
+
+                valid_data = b"hello\n"
+                valid = tarfile.TarInfo("valid.txt")
+                valid.size = len(valid_data)
+                tf.addfile(valid, io.BytesIO(valid_data))
+
+            stdout = io.StringIO()
+            with redirect_stdout(stdout):
+                archive.extract(tar_path, extract_dir)
+
+            self.assertIn("the member bad_link is invalid", stdout.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(extract_dir, "bad_link")))
+            self.assertFalse(os.path.exists(os.path.join(extract_dir, "fifo_entry")))
+            with open(os.path.join(extract_dir, "valid.txt"), "rb") as f:
+                self.assertEqual(f.read(), b"hello\n")
