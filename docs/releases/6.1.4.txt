@@ -39,3 +39,8 @@ Bugfixes
   :attr:`.Options.ordering` referenced related fields (:ticket:`37505`).
 
 * Added compatibility with :pypi:`pylibmc` 1.8.0 (:ticket:`37529`).
+
+* Fixed a regression in Django 6.1 on SQLite where negating a nullable
+  :class:`~django.db.models.BooleanField` with ``~F()`` returned ``False``
+  instead of ``None`` for ``NULL`` values (:ticket:`37520`). MySQL and Oracle
+  23+ had the same longstanding flaw and are now fixed.
