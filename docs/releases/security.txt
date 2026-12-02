@@ -36,6 +36,83 @@ Issues under Django's security process
 All security issues have been handled under versions of Django's security
 process. These are listed below.
 
+December 2, 2026 - :cve:`2026-124827`
+-------------------------------------
+
+Server-side file-write via ``RasterField`` assignment.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <b70d098878ae1a65fa2377be776610500ff44336>`
+* Django 6.0 :commit:`(patch) <6b5d29eae050ac7cf72cc5a407d2094ad8e83789>`
+* Django 5.2 :commit:`(patch) <02d09443c441ffc8064206dc4a8bdc6496fa49b0>`
+
+December 2, 2026 - :cve:`2026-115868`
+-------------------------------------
+
+Potential cross-site scripting vulnerability in ``truncatechars_html``.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <7cf220a2486a7c5944893818bad9a6bbaebc48df>`
+* Django 6.0 :commit:`(patch) <aaf82df0c772d98a71b740a331fccc0accb818a3>`
+* Django 5.2 :commit:`(patch) <781dd5f5d53b6848dce649582d30bef4f0f94f67>`
+
+December 2, 2026 - :cve:`2026-125673`
+-------------------------------------
+
+Potential cache poisoning via dot segments in request paths.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <2fa6e4160c69bd71d14a1dc31a706f2c918be7fa>`
+* Django 6.0 :commit:`(patch) <9ad3bcba17cec28c021dd589368bed48a1263df6>`
+* Django 5.2 :commit:`(patch) <7e797bf00d147b152859be0ca778e984728ab3b8>`
+
+December 2, 2026 - :cve:`2026-119642`
+-------------------------------------
+
+Information leakage in admin changelist via "pk" alias for ``OneToOneField``.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <2690ef254abf5120f84d7c99c998f7344455eac2>`
+* Django 6.0 :commit:`(patch) <99d9c8da0f4d2ff6e9ff0ecc9dd388f1089b1663>`
+* Django 5.2 :commit:`(patch) <8171bbca0a7a22ead364c3f8b97b94fc06a62a1d>`
+
+December 2, 2026 - :cve:`2026-127929`
+-------------------------------------
+
+Information leakage in admin changelist via reverse relations.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <8b6069a51832e96100d8ee8045babf436b956468>`
+* Django 6.0 :commit:`(patch) <8cff913e8205dc012eff87052a6fa42ab947ff9b>`
+* Django 5.2 :commit:`(patch) <b171e45ad9e3a16cf359aca128ca8a0c78eee2b5>`
+
+December 2, 2026 - :cve:`2026-132809`
+-------------------------------------
+
+Heap buffer overflow in ``OGRGeometry.wkb``.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <7f7d6ca6999de67321f5c0a7d8aaf56e192426ef>`
+* Django 6.0 :commit:`(patch) <06768e69078df785496f2987effd3e902c07f53d>`
+* Django 5.2 :commit:`(patch) <51dcaaf51d1ccb9db8e5755b641d6dd34facb7f7>`
+
+December 2, 2026 - :cve:`2026-132092`
+-------------------------------------
+
+Potential SQL injection in ``range`` and ``in`` lookups.
+`Full description
+<https://www.djangoproject.com/weblog/2026/dec/02/security-releases/>`__
+
+* Django 6.1 :commit:`(patch) <e0e7876984f1b0b63700e2743d6f2a3edf01e0c6>`
+* Django 6.0 :commit:`(patch) <da230e17c9d77a2801419b911772aefe2cbed4b3>`
+* Django 5.2 :commit:`(patch) <5a8963c9fcb45dba9825e19c19c4190ca4772768>`
+
 November 3, 2026 - :cve:`2026-108147`
 -------------------------------------
 
