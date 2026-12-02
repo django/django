@@ -56,6 +56,10 @@ class FoodQuerySet(models.query.QuerySet):
     pass
 
 
+class MigratedFoodQuerySet(models.query.QuerySet):
+    use_in_migrations = True
+
+
 class BaseFoodManager(models.Manager):
     def __init__(self, a, b, c=1, d=2):
         super().__init__()

@@ -19,6 +19,7 @@ from django.test.utils import isolate_apps
 from .models import (
     FoodManager,
     FoodQuerySet,
+    MigratedFoodQuerySet,
     ModelWithCustomBase,
     NoMigrationFoodManager,
     UnicodeModel,
@@ -1866,6 +1867,32 @@ class ModelStateTests(SimpleTestCase):
         # The default manager is used in migrations
         self.assertEqual([name for name, mgr in food_state.managers], ["food_mgr"])
         self.assertEqual(food_state.managers[0][1].args, ("a", "b", 1, 2))
+
+    def test_manager_as_manager_use_in_migrations(self):
+        """
+        A manager created via QuerySet.as_manager() is usable in migrations
+        when use_in_migrations is set on the queryset class itself (#27080).
+        """
+        new_apps = Apps(["migrations"])
+
+        class Food(models.Model):
+            food_qs = MigratedFoodQuerySet.as_manager()
+
+            class Meta:
+                app_label = "migrations"
+                apps = new_apps
+
+        food_state = ModelState.from_model(Food)
+        self.assertEqual([name for name, mgr in food_state.managers], ["food_qs"])
+        manager = food_state.managers[0][1]
+        self.assertIs(manager.use_in_migrations, True)
+
+        # construct_managers() is used to rebuild managers from an existing
+        # migration file; as_manager() generates a fresh dynamic class each
+        # time it's called, so this must still compare equal to the live
+        # manager or makemigrations would keep detecting spurious changes.
+        reconstructed = dict(food_state.construct_managers())
+        self.assertEqual(reconstructed["food_qs"], manager)
 
     @isolate_apps("migrations", "django.contrib.contenttypes")
     def test_order_with_respect_to_private_field(self):

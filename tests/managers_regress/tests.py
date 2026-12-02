@@ -301,3 +301,29 @@ class TestManagerInheritance(SimpleTestCase):
 
     def test_manager_class_getitem(self):
         self.assertIs(models.Manager[Child1], models.Manager)
+
+
+class TestManagerAsManagerEquality(SimpleTestCase):
+    def test_equal_for_same_queryset_class(self):
+        class CustomQuerySet(models.QuerySet):
+            use_in_migrations = True
+
+        self.assertEqual(CustomQuerySet.as_manager(), CustomQuerySet.as_manager())
+        self.assertEqual(
+            hash(CustomQuerySet.as_manager()), hash(CustomQuerySet.as_manager())
+        )
+
+    def test_not_equal_for_different_queryset_classes(self):
+        class QuerySetA(models.QuerySet):
+            use_in_migrations = True
+
+        class QuerySetB(models.QuerySet):
+            use_in_migrations = True
+
+        self.assertNotEqual(QuerySetA.as_manager(), QuerySetB.as_manager())
+
+    def test_not_equal_to_regular_manager(self):
+        class CustomQuerySet(models.QuerySet):
+            use_in_migrations = True
+
+        self.assertNotEqual(CustomQuerySet.as_manager(), models.Manager())

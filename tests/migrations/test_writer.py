@@ -30,7 +30,7 @@ from django.utils.timezone import get_default_timezone, get_fixed_timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.version import PY315
 
-from .models import FoodManager, FoodQuerySet
+from .models import FoodManager, FoodQuerySet, MigratedFoodQuerySet
 
 
 def get_choices():
@@ -888,6 +888,10 @@ class WriterTests(SimpleTestCase):
                 {"import migrations.models"},
             ),
         )
+        # Managers built with as_manager() get a fresh dynamic class on each
+        # call, so a round trip through serialization must still compare
+        # equal to the original for makemigrations to be stable (#27080).
+        self.assertSerializedEqual(MigratedFoodQuerySet.as_manager())
         self.assertSerializedEqual(FoodManager("a", "b"))
         self.assertSerializedEqual(FoodManager("x", "y", c=3, d=4))
 

@@ -403,6 +403,23 @@ class to make it importable::
     class MyModel(models.Model):
         objects = MyManager()
 
+If instead you use :meth:`QuerySet.as_manager()
+<django.db.models.query.QuerySet.as_manager>` to create a manager directly
+from a queryset, set ``use_in_migrations`` on the queryset class itself and it
+will be propagated to the generated manager::
+
+    class CustomQuerySet(models.QuerySet):
+        use_in_migrations = True
+
+
+    class MyModel(models.Model):
+        objects = CustomQuerySet.as_manager()
+
+.. versionadded:: 6.2
+
+    Propagating ``use_in_migrations`` from the queryset class to a manager
+    created with ``as_manager()`` is new.
+
 Please refer to the notes about :ref:`historical-models` in migrations to see
 the implications that come along.
 

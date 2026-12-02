@@ -108,14 +108,13 @@ class BaseManager:
     def from_queryset(cls, queryset_class, class_name=None):
         if class_name is None:
             class_name = "%sFrom%s" % (cls.__name__, queryset_class.__name__)
-        return type(
-            class_name,
-            (cls,),
-            {
-                "_queryset_class": queryset_class,
-                **cls._get_queryset_methods(queryset_class),
-            },
-        )
+        class_dict = {
+            "_queryset_class": queryset_class,
+            **cls._get_queryset_methods(queryset_class),
+        }
+        if "use_in_migrations" in queryset_class.__dict__:
+            class_dict["use_in_migrations"] = queryset_class.use_in_migrations
+        return type(class_name, (cls,), class_dict)
 
     def contribute_to_class(self, cls, name):
         self.name = self.name or name
@@ -164,12 +163,27 @@ class BaseManager:
         return self.get_queryset()
 
     def __eq__(self, other):
+        if not isinstance(other, BaseManager):
+            return NotImplemented
+        self_as_manager = getattr(self, "_built_with_as_manager", False)
+        other_as_manager = getattr(other, "_built_with_as_manager", False)
+        if self_as_manager or other_as_manager:
+            # Managers built with as_manager() get a fresh dynamic class on
+            # every call, so compare by the queryset class they wrap instead
+            # of by class identity.
+            return (
+                self_as_manager
+                and other_as_manager
+                and self._queryset_class == other._queryset_class
+            )
         return (
             isinstance(other, self.__class__)
             and self._constructor_args == other._constructor_args
         )
 
     def __hash__(self):
+        if getattr(self, "_built_with_as_manager", False):
+            return hash(self._queryset_class)
         return id(self)
 
 

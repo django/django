@@ -284,7 +284,9 @@ Management Commands
 Migrations
 ~~~~~~~~~~
 
-* ...
+* :meth:`QuerySet.as_manager() <django.db.models.query.QuerySet.as_manager>`
+  now propagates a ``use_in_migrations = True`` attribute set on the queryset
+  class to the generated manager, making such managers usable in migrations.
 
 Models
 ~~~~~~
