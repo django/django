@@ -477,7 +477,8 @@ def display_for_field(value, field, empty_value_display, avoid_link=False):
         except ValidationError:
             return display_for_value(value, empty_value_display)
         return format_html('<a href="{}">{}</a>', value, value)
-    elif isinstance(field, models.JSONField) and value:
+    # False, 0, and 0.0 are valid JSON. Empty values are returned above.
+    elif isinstance(field, models.JSONField):
         try:
             return json.dumps(value, ensure_ascii=False, cls=field.encoder)
         except TypeError:

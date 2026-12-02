@@ -227,6 +227,10 @@ class UtilsTests(SimpleTestCase):
             (["a", "b"], '["a", "b"]'),
             ("a", '"a"'),
             ({"a": "你好 世界"}, '{"a": "你好 世界"}'),
+            (False, "false"),
+            (True, "true"),
+            (0, "0"),
+            (0.0, "0.0"),
             ({("a", "b"): "c"}, "{('a', 'b'): 'c'}"),  # Invalid JSON.
         ]
         for value, display_value in tests:
