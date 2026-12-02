@@ -121,6 +121,17 @@ class DatabaseFeatures(BaseDatabaseFeatures):
                     }
                 },
             )
+        if self.is_postgresql_19:
+            skips.update(
+                {
+                    "PostgreSQL 19+ forces standard_conforming_strings to be enabled": {
+                        "postgres_tests.test_unaccent.UnaccentTest."
+                        "test_unaccent_with_conforming_strings_off",
+                        "postgres_tests.test_unaccent.UnaccentTextFieldTest."
+                        "test_unaccent_with_conforming_strings_off",
+                    }
+                },
+            )
         return skips
 
     @cached_property
@@ -181,6 +192,10 @@ class DatabaseFeatures(BaseDatabaseFeatures):
     @cached_property
     def is_postgresql_18(self):
         return self.connection.pg_version >= 180000
+
+    @cached_property
+    def is_postgresql_19(self):
+        return self.connection.pg_version >= 190000
 
     supports_unlimited_charfield = True
     supports_any_value = True
