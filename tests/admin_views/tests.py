@@ -5442,6 +5442,15 @@ class AdminSearchTest(TestCase):
         )
         self.assertTrue(response.context["cl"].show_admin_actions)
 
+    def test_search_with_single_quote_character(self):
+        response = self.client.get(
+            reverse("admin:admin_views_person_changelist"), {"q": '"'}
+        )
+        self.assertEqual(
+            [person.name for person in response.context["cl"].result_list],
+            ['John O"Hara'],
+        )
+
     def test_search_with_spaces(self):
         url = reverse("admin:admin_views_person_changelist") + "?q=%s"
         tests = [
