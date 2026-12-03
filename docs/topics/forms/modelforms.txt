@@ -901,6 +901,18 @@ instances of the model, you can specify an empty QuerySet:
 
    >>> AuthorFormSet(queryset=Author.objects.none())
 
+The formset looks up submitted objects in this queryset again when the data
+is posted, so the queryset must return the same objects in the same order
+on every request. If it isn't :attr:`totally ordered
+<django.db.models.query.QuerySet.totally_ordered>`, the formset adds ``pk``
+to its ordering. A sliced queryset can't be reordered, so the formset raises
+a ``TypeError`` instead. Include a unique, non-nullable field, such as
+``pk``, in :meth:`~django.db.models.query.QuerySet.order_by` before slicing:
+
+.. code-block:: pycon
+
+    >>> AuthorFormSet(queryset=Author.objects.order_by("name", "pk")[:10])
+
 Changing the form
 -----------------
 
