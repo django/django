@@ -1,4 +1,5 @@
 import logging
+import logging.handlers
 from contextlib import contextmanager
 from io import StringIO
 from unittest import TestCase, mock
@@ -968,3 +969,19 @@ class LogResponseRealLoggerTests(LoggingAssertionMixin, TestCase):
                 )
                 # Log record is always a single line.
                 self.assertEqual(len(record.getMessage().splitlines()), 1)
+
+
+class SocketHandlerTest(SimpleTestCase):
+    def test_socket_handler_pickles_request(self):
+        request = RequestFactory().get("/test-path/")
+        handler = logging.handlers.SocketHandler("127.0.0.1", 0)
+        with self.assertLogs("django.request", level="ERROR") as cm:
+            log_response(
+                "Internal Server Error: %s",
+                request.path,
+                response=HttpResponse(status=500),
+                request=request,
+            )
+        record = cm.records[0]
+        pickled = handler.makePickle(record)
+        self.assertIsInstance(pickled, bytes)

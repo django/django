@@ -2,6 +2,7 @@ import codecs
 import copy
 import operator
 import os
+import pickle
 from functools import cached_property
 from io import BytesIO
 from itertools import chain
@@ -524,6 +525,28 @@ class HttpRequest:
 
     def readlines(self):
         return list(self)
+
+    def __getstate__(self):
+        state = {}
+        for key, value in self.__dict__.items():
+            if key == "_stream":
+                continue
+            if isinstance(value, dict):
+                safe_dict = {}
+                for d_key, d_val in value.items():
+                    try:
+                        pickle.dumps(d_val, 1)
+                    except Exception:
+                        continue
+                    safe_dict[d_key] = d_val
+                state[key] = safe_dict
+                continue
+            try:
+                pickle.dumps(value, 1)
+            except Exception:
+                continue
+            state[key] = value
+        return state
 
 
 class HttpHeaders(CaseInsensitiveMapping):
