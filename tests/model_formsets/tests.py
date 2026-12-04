@@ -1856,6 +1856,56 @@ class ModelFormsetTest(TestCase):
         self.assertEqual(queryset.query.order_by, ("pk",))
         self.assertIs(queryset.totally_ordered, True)
 
+    def test_get_queryset_sliced_when_totally_ordered(self):
+        author1 = Author.objects.create(name="Charles Baudelaire")
+        Author.objects.create(name="Paul Verlaine")
+        product1 = Product.objects.create(slug="alpha")
+        Product.objects.create(slug="beta")
+
+        AuthorFormSet = modelformset_factory(Author, fields="__all__")
+        ProductFormSet = modelformset_factory(Product, fields="__all__")
+        cases = [
+            ("pk", AuthorFormSet, Author.objects.order_by("pk")[:1], [author1]),
+            (
+                "name_pk",
+                AuthorFormSet,
+                Author.objects.order_by("name", "pk")[:1],
+                [author1],
+            ),
+            (
+                "unique_field",
+                ProductFormSet,
+                Product.objects.order_by("slug")[:1],
+                [product1],
+            ),
+        ]
+        for label, FormSet, qs, expected in cases:
+            with self.subTest(label=label):
+                formset = FormSet(queryset=qs)
+                queryset = formset.get_queryset()
+                self.assertIs(queryset, qs)
+                self.assertEqual(list(queryset), expected)
+
+    def test_get_queryset_sliced_not_totally_ordered(self):
+        AuthorFormSet = modelformset_factory(Author, fields="__all__")
+        ProductFormSet = modelformset_factory(Product, fields="__all__")
+        msg = (
+            "Cannot use a sliced queryset that is not totally ordered in a "
+            "model formset. Include a unique, non-nullable field, such as "
+            "'pk', in order_by() before slicing."
+        )
+        cases = [
+            ("unordered", ProductFormSet, Product.objects.all()[:1]),
+            ("meta_ordering", AuthorFormSet, Author.objects.all()[:1]),
+            ("explicit_non_unique", AuthorFormSet, Author.objects.order_by("name")[:1]),
+            ("offset_only", AuthorFormSet, Author.objects.order_by("name")[1:]),
+        ]
+        for label, FormSet, qs in cases:
+            with self.subTest(label=label):
+                formset = FormSet(queryset=qs)
+                with self.assertRaisesMessage(TypeError, msg):
+                    formset.get_queryset()
+
     def test_prevent_duplicates_from_with_the_same_formset(self):
         FormSet = modelformset_factory(Product, fields="__all__", extra=2)
         data = {
