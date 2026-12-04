@@ -246,10 +246,10 @@ To explicitly remove all messages from the message storage on a request, call::
 
     messages.clear_messages(request)
 
-This is particularly useful in automated testing or view logic where messages
+This may be useful in testing where messages
 need to be cleared before processing subsequent steps or rendering.
 
-It returns ``True`` if messages were cleared, or ``False`` if the
+Returns ``True`` if messages were cleared, or ``False`` if the
 :doc:`message middleware </ref/middleware>` isn't installed.
 
 

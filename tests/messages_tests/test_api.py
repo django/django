@@ -49,9 +49,9 @@ class ApiTests(SimpleTestCase):
         self.assertEqual(self.storage.store, [])
 
     def test_clear_messages_request_is_none(self):
-        msg = "clear_messages() argument must be an HttpRequest object, not 'NoneType'."
+        msg = "'NoneType' object has no attribute '_messages'"
         self.request._messages = self.storage
-        with self.assertRaisesMessage(TypeError, msg):
+        with self.assertRaisesMessage(AttributeError, msg):
             messages.clear_messages(None)
 
     def test_clear_messages_middleware_missing(self):

@@ -51,13 +51,9 @@ def clear_messages(request):
     try:
         messages = request._messages
     except AttributeError:
-        if hasattr(request, "META"):
-            return False
-
-        raise TypeError(
-            "clear_messages() argument must be an HttpRequest object, not "
-            f"'{request.__class__.__name__}'."
-        )
+        if not hasattr(request, "META"):
+            raise
+        return False
 
     messages.clear()
     return True
