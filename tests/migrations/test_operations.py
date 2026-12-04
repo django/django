@@ -3587,6 +3587,53 @@ class OperationTests(OperationTestBase):
             )
         self.assertIndexExists("test_rnflit_pony", ["weight", "pink"])
 
+    def test_rename_foreign_key_in_composite_pk(self):
+        for component in ("product", "product_id"):
+            with self.subTest(component=component):
+                app_label = f"test_rnfk_{component}"
+                state = self.apply_operations(
+                    app_label,
+                    ProjectState(),
+                    [
+                        migrations.CreateModel(
+                            "Product", [("id", models.AutoField(primary_key=True))]
+                        ),
+                        migrations.CreateModel(
+                            "Line",
+                            [
+                                (
+                                    "pk",
+                                    models.CompositePrimaryKey(component, "sequence"),
+                                ),
+                                (
+                                    "product",
+                                    models.ForeignKey("Product", models.CASCADE),
+                                ),
+                                ("sequence", models.IntegerField()),
+                            ],
+                        ),
+                    ],
+                )
+                product = state.apps.get_model(app_label, "Product").objects.create()
+                line_pk = (product.pk, 3)
+                state.apps.get_model(app_label, "Line").objects.create(pk=line_pk)
+                rename = migrations.RenameField("Line", "product", "item")
+                new_state = self.apply_operations(app_label, state.clone(), [rename])
+                renamed = new_state.apps.get_model(app_label, "Line")
+                self.assertEqual(renamed.objects.get(pk=line_pk).item_id, product.pk)
+                with connection.cursor() as cursor:
+                    self.assertCountEqual(
+                        connection.introspection.get_primary_key_columns(
+                            cursor, renamed._meta.db_table
+                        ),
+                        ["item_id", "sequence"],
+                    )
+                self.unapply_operations(app_label, state, [rename])
+                original = state.apps.get_model(app_label, "Line")
+                self.assertEqual(
+                    original.objects.get(pk=line_pk).product_id, product.pk
+                )
+
     def test_rename_field_add_non_nullable_field_with_composite_pk(self):
         app_label = "test_rnfafnnwcpk"
         operations = [

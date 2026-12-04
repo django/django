@@ -108,11 +108,20 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             for f in model._meta.local_concrete_fields
         }
 
+        alter_fields = alter_fields or []
+        rename_mapping = {}
+        for old_field, new_field in alter_fields:
+            rename_mapping[old_field.name] = new_field.name
+            rename_mapping[old_field.attname] = new_field.attname
+
         # Since CompositePrimaryKey is not a concrete field (column is None),
         # it's not copied by default.
         pk = model._meta.pk
         if isinstance(pk, CompositePrimaryKey):
-            body[pk.name] = pk.clone()
+            new_pk = body[pk.name] = pk.clone()
+            new_pk.field_names = tuple(
+                rename_mapping.get(name, name) for name in pk.field_names
+            )
 
         # Since mapping might mix column names and default values,
         # its values must be already quoted.
@@ -121,12 +130,9 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             for f in model._meta.local_concrete_fields
             if f.generated is False
         }
-        # This maps field names (not columns) for things like unique_together
-        rename_mapping = {}
         # If any of the new or altered fields is introducing a new PK,
         # remove the old one
         restore_pk_field = None
-        alter_fields = alter_fields or []
         if getattr(create_field, "primary_key", False) or any(
             getattr(new_field, "primary_key", False) for _, new_field in alter_fields
         ):
@@ -160,7 +166,6 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             body.pop(old_field.name, None)
             mapping.pop(old_field.column, None)
             body[new_field.name] = new_field
-            rename_mapping[old_field.name] = new_field.name
             if new_field.generated:
                 continue
             if old_field.null and not new_field.null:
