@@ -90,3 +90,7 @@ class VariableTests(SimpleTestCase):
         for var in ["inf", "infinity", "iNFiniTy", "nan"]:
             with self.subTest(var=var):
                 self.assertIsNone(Variable(var).literal)
+
+    def test_translated_literal_percent_signs(self):
+        template = Template('{% load i18n %}{{ _("100%") }}')
+        self.assertEqual(template.render(Context({})), "100%")

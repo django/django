@@ -190,3 +190,18 @@ class RenderingTemplatesWithPercentSigns(FrenchTestCase):
             block_tpl.render(Context({"name": "Django"})),
             "Django dit: 1 pour cent signe %, deux signes de pourcentage %%",
         )
+
+    def test_underscore_literal_percent_signs(self):
+        from django.utils.translation.template import templatize
+
+        tpl = Template('{% load i18n %}{{ _("100%") }}')
+        self.assertEqual(tpl.render(Context({})), "100%")
+
+        default_tpl = Template('{% load i18n %}{{ x|default:_("100%") }}')
+        self.assertEqual(default_tpl.render(Context({})), "100%")
+
+        literal_tpl = Template('{{ "50%% off" }}')
+        self.assertEqual(literal_tpl.render(Context({})), "50%% off")
+
+        templatized = templatize('{% load i18n %}{{ _("100%") }}')
+        self.assertIn('_("100%%")', templatized)
