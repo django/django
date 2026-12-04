@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.core.handlers.wsgi import WSGIHandler, WSGIRequest, get_script_name
 from django.core.signals import request_finished, request_started
@@ -215,6 +216,24 @@ class HandlerRequestTests(SimpleTestCase):
     def test_bad_request_in_view_returns_400(self):
         response = self.client.get("/bad_request/")
         self.assertEqual(response.status_code, 400)
+
+    @override_settings(
+        DEBUG=False,
+        MIDDLEWARE=["django.middleware.csrf.CsrfViewMiddleware"],
+    )
+    def test_non_utf8_form_returns_400(self):
+        client = self.client_class(enforce_csrf_checks=True)
+        client.cookies[settings.CSRF_COOKIE_NAME] = "a" * 32
+        for path in ["/regular/", "/malformed_post/"]:
+            with self.subTest(path=path):
+                response = client.post(
+                    path,
+                    data="a=b",
+                    content_type=(
+                        "application/x-www-form-urlencoded; charset=iso-8859-1"
+                    ),
+                )
+                self.assertEqual(response.status_code, 400)
 
     def test_invalid_urls(self):
         response = self.client.get("~%A9helloworld")
