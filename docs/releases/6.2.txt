@@ -495,6 +495,14 @@ PostgreSQL 16 and higher.
 Miscellaneous
 -------------
 
+* The ``cache`` session backend
+  (``django.contrib.sessions.backends.cache``) now logs a warning when the
+  cache raises an error while a session is loaded, and
+  :class:`~django.contrib.sessions.middleware.SessionMiddleware` no longer
+  deletes the session cookie in that case, unless the session is modified or
+  deleted, and marks the response as not to be cached. The request is still
+  handled with an empty session.
+
 * Views decorated with :func:`~django.views.decorators.http.require_safe` now
   also accept the ``QUERY`` method, which :rfc:`RFC 10008 <10008#section-2>`
   defines as safe and idempotent. Use ``require_http_methods(["GET", "HEAD"])``

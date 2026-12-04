@@ -309,6 +309,10 @@ Log messages related to the :doc:`session framework</topics/http/sessions>`.
   :class:`django.contrib.sessions.backends.cached_db.SessionStore` engine are
   logged as ``ERROR`` messages with the corresponding traceback.
 
+* Errors raised by the cache while a session is loaded using the
+  ``django.contrib.sessions.backends.cache`` engine, other than for an invalid
+  key, are logged as ``WARNING`` messages with the corresponding traceback.
+
 Handlers
 --------
 
