@@ -2746,6 +2746,28 @@ class AggregateAnnotationPruningTests(TestCase):
         self.assertEqual(sql.count("select"), 2, "Subquery wrapping required")
         self.assertNotIn("authors_count", sql)
 
+    def test_values_only_masked_aggregate_annotations(self):
+        qs = Author.objects.annotate(book_count=Count("book")).values("book_count")
+        self.assertEqual(qs.count(), 2)
+        self.assertEqual(qs.aggregate(max_age=Max("age")), {"max_age": 2})
+
+    def test_values_only_masked_aggregate_annotations_explicit_group_by(self):
+        Book.objects.create(
+            name="b3",
+            publisher=self.p1,
+            pages=200,
+            rating=4.5,
+            price=10,
+            contact=self.a1,
+            pubdate=datetime.date.today(),
+        )
+        qs = (
+            Book.objects.values("publisher")
+            .annotate(book_count=Count("pk"))
+            .values("book_count")
+        )
+        self.assertEqual(qs.count(), 2)
+
     def test_unused_aliased_aggregate_and_annotation_reverse_fk(self):
         Book.objects.create(
             name="b3",
