@@ -847,3 +847,51 @@ class CheckSecureCSPTests(SimpleTestCase):
             with self.subTest(settings_overrides=settings_overrides):
                 with self.settings(**settings_overrides):
                     self.assertEqual(base.check_csp_nonce_context_processor(None), [])
+
+    @override_settings(
+        MIDDLEWARE=[],
+        SECURE_CSP={"default-src": [CSP.SELF]},
+        SECURE_CSP_REPORT_ONLY={},
+    )
+    def test_secure_csp_without_middleware(self):
+        self.assertEqual(base.check_csp_middleware(None), [base.W028])
+
+    @override_settings(
+        MIDDLEWARE=[],
+        SECURE_CSP={},
+        SECURE_CSP_REPORT_ONLY={"default-src": [CSP.SELF]},
+    )
+    def test_secure_csp_report_only_without_middleware(self):
+        self.assertEqual(base.check_csp_middleware(None), [base.W028])
+
+    def test_csp_middleware_allowed_values(self):
+        tests = [
+            {
+                "MIDDLEWARE": ["django.middleware.csp.ContentSecurityPolicyMiddleware"],
+                "SECURE_CSP": {"default-src": [CSP.SELF]},
+                "SECURE_CSP_REPORT_ONLY": {"default-src": [CSP.SELF]},
+            },
+            {
+                "MIDDLEWARE": [],
+                "SECURE_CSP": {},
+                "SECURE_CSP_REPORT_ONLY": {},
+            },
+            {
+                "MIDDLEWARE": [],
+                "SECURE_CSP": None,
+                "SECURE_CSP_REPORT_ONLY": None,
+            },
+        ]
+        for settings_overrides in tests:
+            with self.subTest(settings_overrides=settings_overrides):
+                with self.settings(**settings_overrides):
+                    self.assertEqual(base.check_csp_middleware(None), [])
+
+    def test_csp_middleware_non_dict_values(self):
+        """Non-dict CSP settings are reported by E026, not W028."""
+        for value in ("not-a-dict", [1, 2, 3, 4]):
+            with self.subTest(value=value):
+                with self.settings(MIDDLEWARE=[], SECURE_CSP=value):
+                    self.assertEqual(base.check_csp_middleware(None), [])
+                with self.settings(MIDDLEWARE=[], SECURE_CSP_REPORT_ONLY=value):
+                    self.assertEqual(base.check_csp_middleware(None), [])
