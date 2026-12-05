@@ -273,6 +273,21 @@ class DjangoAdminNoSettings(AdminScriptTestCase):
                 else:
                     self.assertNotIn("bad_settings", err)
 
+    def test_commands_with_settings_in_missing_package(self):
+        """
+        Commands that don't require settings succeed if the settings module's
+        package doesn't exist. Other commands report the missing module.
+        """
+        settings_module = "bad_settings_package.settings"
+        out, err = self.run_django_admin(
+            ["startproject", "testproject"], settings_file=settings_module
+        )
+        self.assertNoOutput(err)
+        self.assertTrue(os.path.isdir(os.path.join(self.test_dir, "testproject")))
+        out, err = self.run_django_admin(["check"], settings_file=settings_module)
+        self.assertNoOutput(out)
+        self.assertOutput(err, "No module named 'bad_settings_package.settings'.")
+
 
 class DjangoAdminDefaultSettings(AdminScriptTestCase):
     """
