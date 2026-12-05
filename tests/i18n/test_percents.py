@@ -194,14 +194,21 @@ class RenderingTemplatesWithPercentSigns(FrenchTestCase):
     def test_underscore_literal_percent_signs(self):
         from django.utils.translation.template import templatize
 
-        tpl = Template('{% load i18n %}{{ _("100%") }}')
-        self.assertEqual(tpl.render(Context({})), "100%")
-
-        default_tpl = Template('{% load i18n %}{{ x|default:_("100%") }}')
-        self.assertEqual(default_tpl.render(Context({})), "100%")
+        cases = [
+            ('{% load i18n %}{{ x|default:_("100%") }}', "100%"),
+            ('{% load i18n %}{{ x|default:_("50% - 100%") }}', "50% - 100%"),
+            ('{% load i18n %}{{ x|default:_("a-z0-9_%&") }}', "a-z0-9_%&"),
+            ('{% load i18n %}{% firstof x _("100%") %}', "100%"),
+        ]
+        for tpl_str, expected in cases:
+            with self.subTest(tpl_str=tpl_str):
+                self.assertEqual(Template(tpl_str).render(Context({})), expected)
 
         literal_tpl = Template('{{ "50%% off" }}')
         self.assertEqual(literal_tpl.render(Context({})), "50%% off")
 
-        templatized = templatize('{% load i18n %}{{ _("100%") }}')
+        templatized = templatize(
+            '{% load i18n %}{{ x|default:_("100%") }} {% firstof x _("50%") %}'
+        )
         self.assertIn('_("100%%")', templatized)
+        self.assertIn('_("50%%")', templatized)
