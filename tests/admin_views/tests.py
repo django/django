@@ -1521,7 +1521,7 @@ class AdminViewBasicTest(AdminViewBasicTestCase):
         log = LogEntry.objects.filter(
             content_type=pizza_ctype, object_id=pizza.pk
         ).first()
-        self.assertEqual(log.get_change_message(), "Changed Toppings.")
+        self.assertEqual(log.get_change_message(), "Changed toppings.")
 
     def test_allows_attributeerror_to_bubble_up(self):
         """
