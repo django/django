@@ -804,6 +804,36 @@ class LogFormattersTests(SimpleTestCase):
                 logger_output.getvalue(), r"^\[[/:,\w\s\d]+\] %s\n" % log_msg
             )
 
+    def test_server_formatter_server_time_all_styles(self):
+        tests = [
+            (
+                "%",
+                "[%(server_time)s] %(message)s",
+                "[27/Nov/2026 10:20:30] log message",
+            ),
+            (
+                "%",
+                "[%(server_time)-22s] %(message)s",
+                "[27/Nov/2026 10:20:30  ] log message",
+            ),
+            ("{", "[{server_time}] {message}", "[27/Nov/2026 10:20:30] log message"),
+            (
+                "{",
+                "[{server_time!r}] {message}",
+                "['27/Nov/2026 10:20:30'] log message",
+            ),
+            ("$", "[$server_time] $message", "[27/Nov/2026 10:20:30] log message"),
+            ("$", "[${server_time}] $message", "[27/Nov/2026 10:20:30] log message"),
+        ]
+        for style, fmt, expected in tests:
+            with self.subTest(style=style, fmt=fmt):
+                formatter = ServerFormatter(fmt=fmt, style=style)
+                formatter.formatTime = (
+                    lambda record, datefmt=None: "27/Nov/2026 10:20:30"
+                )
+                record = logging.makeLogRecord({"msg": "log message"})
+                self.assertEqual(formatter.format(record), expected)
+
     def test_server_formatter_no_server_time_in_format(self):
         formatter = ServerFormatter(fmt="%(message)s", style="%")
         record = logging.makeLogRecord({"msg": "log message"})
