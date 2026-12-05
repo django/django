@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ContextDecorator, contextmanager
 from contextvars import ContextVar
 from functools import wraps
-from inspect import iscoroutinefunction
+from inspect import isasyncgenfunction, iscoroutinefunction
 
 from asgiref.sync import ThreadSensitiveContext, get_current_task, sync_to_async
 
@@ -203,6 +203,19 @@ class Atomic(ContextDecorator):
         self.savepoint = savepoint
         self.durable = durable
         self._from_testcase = False
+
+    def __call__(self, func):
+        if isasyncgenfunction(func):
+            raise TypeError("atomic() cannot decorate async generator functions.")
+        if iscoroutinefunction(func):
+
+            @wraps(func)
+            async def inner(*args, **kwargs):
+                async with self:
+                    return await func(*args, **kwargs)
+
+            return inner
+        return super().__call__(func)
 
     def __enter__(self):
         connection = get_connection(self.using)

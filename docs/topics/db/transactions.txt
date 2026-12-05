@@ -258,6 +258,18 @@ Use ``async with transaction.atomic()`` with asynchronous ORM methods::
             async with transaction.atomic():
                 await Reporter.objects.filter(pk=reporter.pk).aupdate(last_name="Reporter")
 
+``atomic`` can also decorate a coroutine function. The whole call then runs in
+an async atomic block, as if its body were wrapped in ``async with
+transaction.atomic()``::
+
+    @transaction.atomic
+    async def create_reporter():
+        await Reporter.objects.acreate(first_name="Tintin")
+
+Each call enters its own block, so the task ownership rules below apply to
+the task that awaits the decorated function. ``atomic`` cannot decorate an
+async generator function; doing so raises a ``TypeError``.
+
 Each outermost async atomic block belongs to the task that enters it.
 Nesting in the same task uses the same worker and connection and normally
 creates savepoints. Calling another coroutine with ``await`` does not create
@@ -319,12 +331,11 @@ transaction.
     ``TransactionTestCase`` when testing commit, rollback, or visibility across
     independent transactions; its database cleanup is slower than ``TestCase``.
 
-An async atomic block must be exited in the task that entered it. If
-you use the async context manager form, this will be automatic.
-The ``atomic`` decorator will not work if called directly from an async
-context, and ``SynchronousOnlyOperation`` will be raised. But the
-``atomic`` decorator will work as normal on sync code inside
-``sync_to_async``.
+An async atomic block must be exited in the task that entered it. If you use
+the async context manager or decorate a coroutine function, this will be
+automatic. A synchronous function decorated with ``atomic`` will not work if
+called directly from an async context, and ``SynchronousOnlyOperation`` will be
+raised. But it will work as normal inside ``sync_to_async``.
 
 To register an :func:`on_commit` callback from asynchronous code, wrap the
 registration in ``sync_to_async()``::

@@ -1,5 +1,6 @@
 import asyncio
 import gc
+import inspect
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from unittest import mock, skipUnless
@@ -109,6 +110,84 @@ class AsyncAtomicTests(WorkerCleanupMixin, TransactionTestCase):
                 await create()
                 raise ValueError("Undo parent")
         self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_decorator(self):
+        @transaction.atomic
+        async def make_reporter():
+            return await Reporter.objects.acreate(first_name="Tintin")
+
+        reporter = await make_reporter()
+        self.assertEqual(reporter.first_name, "Tintin")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_decorator_rollback(self):
+        @transaction.atomic
+        async def make_reporter():
+            await Reporter.objects.acreate(first_name="Haddock")
+            raise Exception("Oops, that's his last name")
+
+        with self.assertRaisesMessage(Exception, "Oops"):
+            await make_reporter()
+        self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_decorator_with_arguments(self):
+        @transaction.atomic(using="default", durable=True)
+        async def make_reporter(first_name, *, last_name):
+            await Reporter.objects.acreate(first_name=first_name, last_name=last_name)
+
+        await make_reporter("Archibald", last_name="Haddock")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+        async with transaction.atomic():
+            with self.assertRaisesMessage(RuntimeError, "durable"):
+                await make_reporter("Cuthbert", last_name="Calculus")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_decorator_nested(self):
+        """
+        A decorated coroutine function nests as a savepoint, including when it
+        calls itself.
+        """
+        get = sync_to_async(current_thread_and_connection)
+
+        @transaction.atomic
+        async def make_reporters(*names):
+            self.assertEqual(await get(), parent)
+            first_name, *names = names
+            await Reporter.objects.acreate(first_name=first_name)
+            if names:
+                await make_reporters(*names)
+            if first_name == "Haddock":
+                raise Exception("Oops, that's his last name")
+
+        async with transaction.atomic():
+            parent = await get()
+            await Reporter.objects.acreate(first_name="Tintin")
+            with self.assertRaisesMessage(Exception, "Oops"):
+                await make_reporters("Haddock", "Calculus")
+            await make_reporters("Calculus")
+        self.assertEqual(
+            [r.first_name async for r in Reporter.objects.order_by("first_name")],
+            ["Calculus", "Tintin"],
+        )
+
+    async def test_decorator_preserves_coroutine_function(self):
+        @transaction.atomic
+        async def make_reporter():
+            """Make a reporter."""
+
+        self.assertIs(inspect.iscoroutinefunction(make_reporter), True)
+        self.assertEqual(make_reporter.__name__, "make_reporter")
+        self.assertEqual(make_reporter.__doc__, "Make a reporter.")
+
+    def test_decorator_rejects_async_generator_function(self):
+        async def reporters():
+            yield
+
+        msg = "atomic() cannot decorate async generator functions."
+        for decorator in (transaction.atomic, transaction.atomic(durable=True)):
+            with self.subTest(decorator=decorator):
+                with self.assertRaisesMessage(TypeError, msg):
+                    decorator(reporters)
 
     async def test_durable_cannot_be_nested(self):
         async with transaction.atomic():
@@ -557,6 +636,21 @@ class AsyncAtomicTaskOwnershipTests(WorkerCleanupMixin, TransactionTestCase):
                 await Reporter.objects.acreate(first_name="Tintin")
             finally:
                 await sync_to_async(atomic.__exit__)(None, None, None)
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_decorated_function_in_child_task_is_rejected(self):
+        @transaction.atomic
+        async def make_reporter():
+            self.fail("A child task must not enter an async atomic block.")
+
+        async with transaction.atomic():
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "Cannot enter an async atomic block in another task's atomic context.",
+            ):
+                async with asyncio.timeout(10):
+                    await asyncio.create_task(make_reporter())
+            await Reporter.objects.acreate(first_name="Tintin")
         self.assertEqual(await Reporter.objects.acount(), 1)
 
     async def test_reuse_atomic_in_child_task_is_rejected(self):
@@ -1179,6 +1273,29 @@ class AsyncAtomicIsolationTests(TransactionTestCase):
         await asyncio.gather(task_one(), task_two())
         self.assertEqual(
             [r.first_name async for r in Reporter.objects.all()], ["Haddock"]
+        )
+
+    async def test_concurrent_calls_of_decorated_function(self):
+        """Concurrent calls of a decorated function are independent."""
+        both_started = asyncio.Barrier(2)
+
+        @transaction.atomic
+        async def create(name, fail):
+            await Reporter.objects.acreate(first_name=name)
+            await both_started.wait()
+            if fail:
+                raise ValueError(name)
+
+        async with asyncio.timeout(10):
+            results = await asyncio.gather(
+                create("Tintin", fail=False),
+                create("Haddock", fail=True),
+                return_exceptions=True,
+            )
+        self.assertIsNone(results[0])
+        self.assertIsInstance(results[1], ValueError)
+        self.assertEqual(
+            [r.first_name async for r in Reporter.objects.all()], ["Tintin"]
         )
 
     async def test_concurrent_transactions(self):
