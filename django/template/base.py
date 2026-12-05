@@ -59,13 +59,14 @@ from enum import Enum
 from django.template.context import BaseContext
 from django.utils.deprecation import RemovedInDjango2028Warning
 from django.utils.formats import localize
+from django.utils.functional import lazy
 from django.utils.html import conditional_escape
 from django.utils.inspect import getfullargspec, signature
 from django.utils.regex_helper import _lazy_re_compile
 from django.utils.safestring import SafeData, SafeString, mark_safe
 from django.utils.text import get_text_list, smart_split, unescape_string_literal
 from django.utils.timezone import template_localtime
-from django.utils.translation import gettext_lazy, pgettext_lazy
+from django.utils.translation import gettext, pgettext
 from django.utils.warnings import django_file_prefixes
 
 from .exceptions import TemplateSyntaxError
@@ -992,6 +993,21 @@ class FilterExpression:
         return "<%s %r>" % (self.__class__.__qualname__, self.token)
 
 
+def _translate(value, message_context=None):
+    is_safe = isinstance(value, SafeData)
+    msgid = value.replace("%", "%%")
+    if message_context:
+        translated = pgettext(message_context, msgid)
+    else:
+        translated = gettext(msgid)
+    if translated == msgid:
+        translated = translated.replace("%%", "%")
+    return mark_safe(translated) if is_safe else translated
+
+
+_translate_lazy = lazy(_translate, str)
+
+
 class Variable:
     """
     A template variable, resolvable against a given context. The variable may
@@ -1075,13 +1091,7 @@ class Variable:
             # We're dealing with a literal, so it's already been "resolved"
             value = self.literal
         if self.translate:
-            is_safe = isinstance(value, SafeData)
-            msgid = value.replace("%", "%%")
-            msgid = mark_safe(msgid) if is_safe else msgid
-            if self.message_context:
-                return pgettext_lazy(self.message_context, msgid)
-            else:
-                return gettext_lazy(msgid)
+            return _translate_lazy(value, self.message_context)
         return value
 
     def __repr__(self):
