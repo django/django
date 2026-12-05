@@ -9,6 +9,7 @@ from django.db.models.signals import post_save, pre_save
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import translation
+from django.utils.translation import gettext
 from django.utils.html import escape
 
 from .models import Article, ArticleProxy, Car, Site
@@ -93,7 +94,8 @@ class LogEntryTests(TestCase):
         self.assertEqual(logentry.get_change_message(), "Changed title and History.")
         with translation.override("fr"):
             self.assertEqual(
-                logentry.get_change_message(), "Modification de title et Historique."
+                logentry.get_change_message(),
+                "Modification de %s et Historique." % gettext("title"),
             )
 
         add_url = reverse("admin:admin_utils_article_add")
@@ -199,10 +201,11 @@ class LogEntryTests(TestCase):
         with translation.override("fr"):
             self.assertEqual(
                 logentry.get_change_message(),
-                "Modification de domain. Ajout de article « Added article ». "
-                "Modification de title et not_a_form_field pour l'objet "
+                "Modification de %s. Ajout de article « Added article ». "
+                "Modification de %s et not_a_form_field pour l'objet "
                 "article « Changed Title ». "
-                "Suppression de article « Title second article ».",
+                "Suppression de article « Title second article »."
+                % (gettext("domain"), gettext("title")),
             )
 
     def test_logentry_get_edited_object(self):
