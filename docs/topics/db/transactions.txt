@@ -304,30 +304,29 @@ If there is no inherited async atomic context, an async block reached
 through ``async_to_sync()`` can still join an existing synchronous
 transaction, including the transaction wrapping a
 :class:`~django.test.TestCase`. Only one task at a time may have async atomic
-blocks open on that shared transaction. Overlapping atomic entry by another task,
-including through a synchronous helper, raises
-:exc:`~django.db.transaction.TransactionManagementError` before
-creating a savepoint. Run these blocks in sequence to keep using the shared
-transaction.
+blocks open on that shared transaction. Overlapping atomic entry by another
+task, including through a synchronous helper, raises
+:exc:`~django.db.transaction.TransactionManagementError` before creating a
+savepoint. Run these blocks in sequence to keep using the shared transaction.
 
 .. admonition:: Testing concurrent transactions
 
-    Use :class:`~django.test.TransactionTestCase` to test independent concurrent
-    transactions. :class:`~django.test.TestCase` supports sequential async atomic
-    blocks, but its wrapping transaction means that sibling tasks share a
-    connection. This differs from tasks entering independent outermost async
-    atomic blocks outside a transaction:
+    Use :class:`~django.test.TransactionTestCase` to test independent
+    concurrent transactions. :class:`~django.test.TestCase` supports sequential
+    async atomic blocks, but its wrapping transaction means that sibling tasks
+    share a connection. This differs from tasks entering independent outermost
+    async atomic blocks outside a transaction:
 
     * Overlapping atomic blocks on the shared connection are rejected.
-    * Queries that don't enter an atomic block can see another task's uncommitted
-      writes on that connection.
+    * Queries that don't enter an atomic block can see another task's
+      uncommitted writes on that connection.
     * On PostgreSQL, a database error in one task can abort the shared
       transaction and cause another task's atomic block to fail, even if the
       first task catches the error.
 
     The ownership checks reject overlapping atomic blocks, but don't prevent
-    plain queries from sharing the transaction. A passing ``TestCase`` therefore
-    doesn't establish that concurrent transactions are isolated. Use
+    plain queries from sharing the transaction. A passing ``TestCase``
+    therefore doesn't establish that concurrent transactions are isolated. Use
     ``TransactionTestCase`` when testing commit, rollback, or visibility across
     independent transactions; its database cleanup is slower than ``TestCase``.
 
@@ -352,27 +351,28 @@ registration in ``sync_to_async()``::
             )
 
 The body of an async atomic block still runs on the main event-loop thread.
-Django performs its transaction operations and asynchronous ORM calls on a synchronous
-background worker thread. The `on_commit` needs to be scheduled on that same
-background worker thread. Database connections are local to each thread, and ``on_commit()``
-looks up the connection in the thread where it is called. Calling it directly
-from the block's body therefore doesn't register the callback on the worker's
-transaction; it normally raises
+Django performs its transaction operations and asynchronous ORM calls on a
+synchronous background worker thread. The ``on_commit()`` needs to be scheduled
+on that same background worker thread. Database connections are local to each
+thread, and ``on_commit()`` looks up the connection in the thread where it is
+called. Calling it directly from the block's body therefore doesn't register
+the callback on the worker's transaction; it normally raises
 :exc:`~django.core.exceptions.SynchronousOnlyOperation` when accessing the
 event-loop thread's connection.
 
 ``sync_to_async()`` runs the registration on the same worker thread
-that is set up by `transaction.atomic`. Keep its default
+that is set up by ``transaction.atomic``. Keep its default
 ``thread_sensitive=True`` so it uses the worker holding the transaction's
 connection. If you specify a database with ``atomic(using=...)``, pass the same
 ``using`` alias to ``on_commit()``.
 
 After a successful commit, Django invokes each callback synchronously on the
 worker thread, without awaiting its return value. Passing an ``async def``
-function directly would only create an unawaited coroutine; its body wouldn't
-run. To use an asynchronous callback, adapt it with ``async_to_sync()`` before
-registering it. The ``sync_to_async()`` wrapper above moves the registration to
-the worker thread; it doesn't adapt the callback itself.
+function directly would only create a coroutine that is never awaited; its body
+wouldn't run. To use an asynchronous callback, adapt it with
+``async_to_sync()`` before registering it. The ``sync_to_async()`` wrapper
+above moves the registration to the worker thread; it doesn't adapt the
+callback itself.
 
 .. admonition:: Performance considerations
 
