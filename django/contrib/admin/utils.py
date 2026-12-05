@@ -633,11 +633,33 @@ def construct_change_message(form, formsets, add):
 
 
 def _get_changed_field_labels_from_form(form, changed_data):
+    """
+    Labels stored on a log entry.
+
+    A model field's form label is ``capfirst(verbose_name)``. The translation
+    catalogs use ``verbose_name``, so store that when the label was generated
+    automatically. A label set on the form is stored unchanged.
+    """
     changed_field_labels = []
+    opts = getattr(getattr(form, "instance", None), "_meta", None)
     for field_name in changed_data:
         try:
-            verbose_field_name = form.fields[field_name].label or field_name
+            label = form.fields[field_name].label
         except KeyError:
-            verbose_field_name = field_name
+            label = None
+        verbose_name = _model_verbose_name(opts, field_name)
+        if verbose_name and label and str(label) == capfirst(str(verbose_name)):
+            verbose_field_name = verbose_name
+        else:
+            verbose_field_name = label or field_name
         changed_field_labels.append(str(verbose_field_name))
     return changed_field_labels
+
+
+def _model_verbose_name(opts, field_name):
+    if opts is None:
+        return None
+    try:
+        return opts.get_field(field_name).verbose_name
+    except FieldDoesNotExist:
+        return None

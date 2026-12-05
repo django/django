@@ -35,6 +35,7 @@ from django.middleware.csrf import CsrfViewMiddleware, get_token
 from django.test import Client, TestCase, modify_settings, override_settings
 from django.test.client import RedirectCycleError
 from django.urls import NoReverseMatch, reverse, reverse_lazy
+from django.utils import translation
 from django.utils.http import urlsafe_base64_encode
 
 from .client import PasswordResetConfirmClient
@@ -1515,7 +1516,11 @@ class ChangelistTests(MessagesTestMixin, AuthViewsTestCase):
         )
         self.assertRedirects(response, reverse("auth_test_admin:auth_user_changelist"))
         row = LogEntry.objects.latest("id")
-        self.assertEqual(row.get_change_message(), "Changed Email address.")
+        self.assertEqual(row.get_change_message(), "Changed email address.")
+        with translation.override("fr"):
+            self.assertEqual(
+                row.get_change_message(), "Modification de adresse électronique."
+            )
 
     def test_user_not_change(self):
         response = self.client.post(
