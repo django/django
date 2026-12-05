@@ -28,9 +28,12 @@ def current_transaction_state():
     }
 
 
-@skipUnlessDBFeature("uses_savepoints")
-class AsyncAtomicTests(TransactionTestCase):
-    available_apps = ["transactions"]
+class WorkerCleanupMixin:
+    """
+    Django ignores close() for in-memory SQLite databases. Collect unreachable
+    worker connections so sqlite3's finalizers close them while their
+    unclosed-connection warnings are suppressed.
+    """
 
     def tearDown(self):
         super().tearDown()
@@ -39,11 +42,14 @@ class AsyncAtomicTests(TransactionTestCase):
                 category=ResourceWarning,
                 message=r"unclosed database in <sqlite3\.Connection object at ",
             ):
-                # Django ignores close() for in-memory SQLite databases.
-                # Collect unreachable worker connections so sqlite3's
-                # finalizers close them while their unclosed-connection
-                # warnings are suppressed.
                 gc.collect()
+
+
+@skipUnlessDBFeature("uses_savepoints")
+class AsyncAtomicTests(WorkerCleanupMixin, TransactionTestCase):
+    """The async atomic block itself, and the worker it runs on."""
+
+    available_apps = ["transactions"]
 
     async def test_commit(self):
         async with transaction.atomic():
@@ -104,6 +110,511 @@ class AsyncAtomicTests(TransactionTestCase):
                 raise ValueError("Undo parent")
         self.assertEqual(await Reporter.objects.acount(), 0)
 
+    async def test_durable_cannot_be_nested(self):
+        async with transaction.atomic():
+            await Reporter.objects.acreate(first_name="Tintin")
+            with self.assertRaisesMessage(RuntimeError, "durable"):
+                async with transaction.atomic(durable=True):
+                    pass
+            # The enclosing block is still usable.
+            await Reporter.objects.acreate(first_name="Haddock")
+        self.assertEqual(await Reporter.objects.acount(), 2)
+
+    async def test_outermost_block_uses_own_thread_and_connection(self):
+        get = sync_to_async(current_thread_and_connection)
+        outer_thread, outer_connection = await get()
+        async with transaction.atomic():
+            block_thread, block_connection = await get()
+            async with transaction.atomic():
+                nested_thread, nested_connection = await get()
+            # Leaving a nested block keeps the outermost block's worker.
+            self.assertEqual(await get(), (block_thread, block_connection))
+        self.assertEqual(await get(), (outer_thread, outer_connection))
+        self.assertIsNot(block_thread, outer_thread)
+        self.assertIsNot(block_connection, outer_connection)
+        self.assertIs(nested_thread, block_thread)
+        self.assertIs(nested_connection, block_connection)
+
+    async def test_outer_connection_not_in_transaction(self):
+        async with transaction.atomic():
+            self.assertIs(
+                await sync_to_async(lambda: connection.in_atomic_block)(), True
+            )
+        self.assertIs(await sync_to_async(lambda: connection.in_atomic_block)(), False)
+
+    async def test_worker_not_reused(self):
+        get = sync_to_async(current_thread_and_connection)
+        async with transaction.atomic():
+            first_thread, first_connection = await get()
+        async with transaction.atomic():
+            second_thread, second_connection = await get()
+        self.assertIsNot(first_thread, second_thread)
+        self.assertIsNot(first_connection, second_connection)
+        for thread in (first_thread, second_thread):
+            await asyncio.to_thread(thread.join, 5)
+            self.assertIs(thread.is_alive(), False)
+
+    async def test_worker_closed_on_enter_error(self):
+        get = sync_to_async(current_thread_and_connection)
+        parent = await get()
+        atomic = transaction.atomic()
+        cleanup_threads = []
+        close_all = connections.close_all
+
+        def cleanup():
+            cleanup_threads.append(threading.current_thread())
+            close_all()
+
+        with (
+            mock.patch.object(atomic, "__enter__", side_effect=RuntimeError("Oops")),
+            mock.patch.object(connections, "close_all", side_effect=cleanup),
+        ):
+            with self.assertRaisesMessage(RuntimeError, "Oops"):
+                async with atomic:
+                    self.fail("Atomic entry should fail")
+        self.assertEqual(await get(), parent)
+        self.assertEqual(len(cleanup_threads), 1)
+        thread = cleanup_threads[0]
+        self.assertIsNot(thread, parent[0])
+        await asyncio.to_thread(thread.join, 5)
+        self.assertIs(thread.is_alive(), False)
+
+    async def test_cancellation_does_not_cancel_queued_cleanup(self):
+        """Connection cleanup still runs if its owning task is cancelled."""
+        # Block the worker, queue cleanup, cancel the owner, then release the
+        # worker and check that cleanup still runs.
+        get_thread_and_connection = sync_to_async(current_thread_and_connection)
+        original_thread_and_connection = await get_thread_and_connection()
+        loop = asyncio.get_running_loop()
+        worker_blocked = asyncio.Event()
+        release_worker = threading.Event()
+        cleanup_finished = threading.Event()
+        worker_threads = []
+        original_close_all = connections.close_all
+        executor = ThreadPoolExecutor(max_workers=1)
+        original_submit = executor.submit
+
+        def block_worker():
+            worker_threads.append(threading.current_thread())
+            loop.call_soon_threadsafe(worker_blocked.set)
+            release_worker.wait(10)
+
+        def close_connections():
+            self.assertIs(threading.current_thread(), worker_threads[0])
+            original_close_all()
+            cleanup_finished.set()
+
+        def queue_blocker_before_cleanup(func, *args, **kwargs):
+            if func is connections.close_all:
+                # Hold the worker so cleanup is queued, but has not started.
+                original_submit(block_worker)
+            return original_submit(func, *args, **kwargs)
+
+        async def own_transaction():
+            try:
+                async with transaction.atomic():
+                    pass
+            finally:
+                # The original thread and connection must already be restored.
+                self.assertEqual(
+                    await get_thread_and_connection(), original_thread_and_connection
+                )
+
+        with (
+            mock.patch(
+                "django.db.transaction.ThreadPoolExecutor", return_value=executor
+            ),
+            mock.patch.object(
+                executor, "submit", side_effect=queue_blocker_before_cleanup
+            ),
+            mock.patch.object(connections, "close_all", side_effect=close_connections),
+        ):
+            owner_task = asyncio.create_task(own_transaction())
+            try:
+                await asyncio.wait_for(worker_blocked.wait(), 5)
+                owner_task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await asyncio.wait_for(owner_task, 5)
+                # The owner has stopped, but cleanup must still be waiting.
+                self.assertIs(cleanup_finished.is_set(), False)
+            finally:
+                release_worker.set()
+                await asyncio.gather(owner_task, return_exceptions=True)
+                executor.shutdown(wait=False)
+                for thread in worker_threads:
+                    await asyncio.to_thread(thread.join, 5)
+                    self.assertIs(thread.is_alive(), False)
+        self.assertIs(cleanup_finished.is_set(), True)
+
+
+@skipUnlessDBFeature("uses_savepoints")
+class AsyncAtomicTaskOwnershipTests(WorkerCleanupMixin, TransactionTestCase):
+    """Only the task that entered an async atomic block may use or exit it."""
+
+    available_apps = ["transactions"]
+
+    async def test_child_task_cannot_enter_atomic(self):
+        """Reject child entry without a new worker or savepoint changes."""
+        get_state = sync_to_async(current_transaction_state)
+        callbacks = []
+
+        async def child(**options):
+            async with transaction.atomic(**options):
+                self.fail("A child task must not enter an async atomic block.")
+
+        # Open a parent transaction and savepoint before creating children.
+        async with transaction.atomic():
+            await Reporter.objects.acreate(first_name="Tintin")
+            await sync_to_async(transaction.on_commit)(
+                lambda: callbacks.append("parent")
+            )
+            async with transaction.atomic():
+                parent_state = await get_state()
+                # Rejection must not change parent state or create a worker.
+                with mock.patch(
+                    "django.db.transaction.ThreadPoolExecutor", wraps=ThreadPoolExecutor
+                ) as create_worker:
+                    for options in ({}, {"savepoint": False}, {"durable": True}):
+                        with self.subTest(options=options):
+                            with self.assertRaisesMessage(
+                                transaction.TransactionManagementError,
+                                "Cannot enter an async atomic block in another "
+                                "task's atomic context.",
+                            ):
+                                async with asyncio.timeout(10):
+                                    await asyncio.create_task(child(**options))
+                            self.assertEqual(await get_state(), parent_state)
+                    create_worker.assert_not_called()
+                # The parent must still be able to write and commit.
+                await Reporter.objects.acreate(first_name="Haddock")
+            self.assertEqual(callbacks, [])
+        self.assertEqual(callbacks, ["parent"])
+        self.assertEqual(
+            [r.first_name async for r in Reporter.objects.order_by("first_name")],
+            ["Haddock", "Tintin"],
+        )
+
+    async def test_child_without_atomic_uses_parent_transaction(self):
+        """Creating a task alone does not isolate its ORM calls."""
+        get = sync_to_async(current_thread_and_connection)
+
+        async def child():
+            self.assertEqual(await get(), parent)
+            await Reporter.objects.acreate(first_name="Haddock")
+
+        with self.assertRaisesMessage(ValueError, "Undo parent"):
+            async with transaction.atomic():
+                parent = await get()
+                async with asyncio.timeout(10):
+                    await asyncio.create_task(child())
+                raise ValueError("Undo parent")
+        self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_child_query_after_parent_exit_is_rejected(self):
+        """
+        A task created inside an async atomic block that queries the database
+        after the block exits is rejected, rather than silently running outside
+        the transaction on another connection.
+        """
+        release = asyncio.Event()
+
+        async def child():
+            await release.wait()
+            with self.assertRaisesMessage(
+                RuntimeError, "ThreadSensitiveContext has exited."
+            ):
+                await Reporter.objects.acreate(first_name="Haddock")
+
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            async with transaction.atomic():
+                tasks.create_task(child())
+            release.set()
+        self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_child_entry_after_parent_exit_is_rejected(self):
+        """Reject an inherited context even after its worker has stopped."""
+        release = asyncio.Event()
+        get = sync_to_async(current_thread_and_connection)
+
+        async def child():
+            await release.wait()
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "Cannot enter an async atomic block in another task's atomic context.",
+            ):
+                async with transaction.atomic():
+                    self.fail("A child task must not enter an async atomic block.")
+
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            async with transaction.atomic():
+                parent_thread, _ = await get()
+                tasks.create_task(child())
+            await asyncio.to_thread(parent_thread.join, 5)
+            self.assertIs(parent_thread.is_alive(), False)
+            release.set()
+
+    async def test_unhandled_child_rejection_rolls_back_parent(self):
+        """An unhandled child rejection rolls back the parent."""
+        get = sync_to_async(current_thread_and_connection)
+        parent = await get()
+        callbacks = []
+
+        async def child():
+            async with transaction.atomic():
+                self.fail("A child task must not enter an async atomic block.")
+
+        with self.assertRaises(ExceptionGroup) as raised:
+            async with transaction.atomic():
+                worker, _ = await get()
+                await Reporter.objects.acreate(first_name="Tintin")
+                await sync_to_async(transaction.on_commit)(
+                    lambda: callbacks.append("parent")
+                )
+                async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+                    tasks.create_task(child())
+        errors = raised.exception.exceptions
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], transaction.TransactionManagementError)
+        self.assertEqual(
+            str(errors[0]),
+            "Cannot enter an async atomic block in another task's atomic context.",
+        )
+        self.assertEqual(await Reporter.objects.acount(), 0)
+        self.assertEqual(callbacks, [])
+        self.assertEqual(await get(), parent)
+        await asyncio.to_thread(worker.join, 5)
+        self.assertIs(worker.is_alive(), False)
+
+    async def test_async_bridge_task_cannot_enter_atomic(self):
+        """An async bridge cannot transfer ownership to its new task."""
+        get_state = sync_to_async(current_transaction_state)
+
+        async def callback():
+            async with transaction.atomic():
+                self.fail("A bridge task must not enter an async atomic block.")
+
+        async with transaction.atomic():
+            before = await get_state()
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "Cannot enter an async atomic block in another task's atomic context.",
+            ):
+                async with asyncio.timeout(10):
+                    await sync_to_async(async_to_sync(callback))()
+            self.assertEqual(await get_state(), before)
+            async with transaction.atomic():
+                await Reporter.objects.acreate(first_name="Tintin")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_exit_from_another_task_is_rejected(self):
+        """Cross-task exit must not pop or close the parent's transaction."""
+        atomic = transaction.atomic()
+        get = sync_to_async(current_thread_and_connection)
+        async with atomic:
+            parent = await get()
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "An async atomic block must be exited in the task that entered it.",
+            ):
+                await asyncio.create_task(atomic.__aexit__(None, None, None))
+            self.assertEqual(await get(), parent)
+            self.assertIs(
+                await sync_to_async(lambda: connection.in_atomic_block)(), True
+            )
+            await Reporter.objects.acreate(first_name="Tintin")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_cancellation_rolls_back_transaction(self):
+        """Cancelling the owner rolls back its writes and stops its worker."""
+        ready = asyncio.Event()
+        get = sync_to_async(current_thread_and_connection)
+        callbacks = []
+        workers = []
+        parent = await get()
+
+        async def owner():
+            try:
+                async with transaction.atomic():
+                    workers.append(await get())
+                    await Reporter.objects.acreate(first_name="Tintin")
+                    await sync_to_async(transaction.on_commit)(
+                        lambda: callbacks.append("owner")
+                    )
+                    ready.set()
+                    await asyncio.Event().wait()
+            finally:
+                self.assertEqual(await get(), parent)
+
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            task = tasks.create_task(owner())
+            await ready.wait()
+            task.cancel()
+        self.assertIs(task.cancelled(), True)
+        self.assertEqual(await Reporter.objects.acount(), 0)
+        self.assertEqual(callbacks, [])
+        worker, _ = workers[0]
+        self.assertIsNot(worker, parent[0])
+        await asyncio.to_thread(worker.join, 5)
+        self.assertIs(worker.is_alive(), False)
+
+    async def test_owner_can_use_orm_atomic_blocks(self):
+        """ORM operations can still open sync atomic blocks for the owner."""
+        with self.assertRaisesMessage(ValueError, "Undo parent"):
+            async with transaction.atomic():
+                await Reporter.objects.abulk_create(
+                    [Reporter(first_name="Tintin"), Reporter(first_name="Calculus")],
+                    batch_size=1,
+                )
+                reporter, created = await Reporter.objects.aupdate_or_create(
+                    first_name="Haddock", defaults={"last_name": "Captain"}
+                )
+                self.assertIs(created, True)
+                self.assertEqual(await Reporter.objects.acount(), 3)
+                await reporter.adelete()
+                self.assertEqual(await Reporter.objects.acount(), 2)
+                raise ValueError("Undo parent")
+        self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_child_sync_atomic_cannot_enter_parent_savepoint(self):
+        """A sync helper cannot bypass ownership of an async transaction."""
+        get_state = sync_to_async(current_transaction_state)
+        release = asyncio.Event()
+
+        def create(**options):
+            with transaction.atomic(**options):
+                Reporter.objects.create(first_name="Haddock")
+
+        async def child():
+            await release.wait()
+            for options in ({}, {"savepoint": False}, {"durable": True}):
+                with self.subTest(options=options):
+                    with self.assertRaises(transaction.TransactionManagementError):
+                        await sync_to_async(create)(**options)
+
+        async with asyncio.timeout(10), transaction.atomic():
+            await Reporter.objects.acreate(first_name="Tintin")
+            # The child inherits the outer block, before the parent creates
+            # the savepoint that would otherwise capture the child's write.
+            async with asyncio.TaskGroup() as tasks:
+                task = tasks.create_task(child())
+                with self.assertRaisesMessage(ValueError, "Undo savepoint"):
+                    async with transaction.atomic():
+                        before = await get_state()
+                        release.set()
+                        await task
+                        self.assertEqual(await get_state(), before)
+                        self.assertEqual(await Reporter.objects.acount(), 1)
+                        raise ValueError("Undo savepoint")
+            # The owning task can still use the very same synchronous helper.
+            await sync_to_async(create)()
+        self.assertEqual(await Reporter.objects.acount(), 2)
+
+    async def test_child_orm_atomic_is_rejected(self):
+        async with transaction.atomic():
+            before = await sync_to_async(current_transaction_state)()
+            with self.assertRaises(transaction.TransactionManagementError):
+                await asyncio.create_task(
+                    # Multiple batches require an internal atomic block.
+                    Reporter.objects.abulk_create(
+                        [
+                            Reporter(first_name="Haddock"),
+                            Reporter(first_name="Calculus"),
+                        ],
+                        batch_size=1,
+                    )
+                )
+            self.assertEqual(await sync_to_async(current_transaction_state)(), before)
+        self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_async_bridge_cannot_enter_sync_atomic(self):
+        @transaction.atomic
+        def create():
+            Reporter.objects.create(first_name="Haddock")
+
+        async def callback():
+            await sync_to_async(create)()
+
+        async with asyncio.timeout(10), transaction.atomic():
+            before = await sync_to_async(current_transaction_state)()
+            with self.assertRaises(transaction.TransactionManagementError):
+                await sync_to_async(async_to_sync(callback))()
+            self.assertEqual(await sync_to_async(current_transaction_state)(), before)
+            await sync_to_async(create)()
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_child_cannot_exit_sync_atomic(self):
+        get_state = sync_to_async(current_transaction_state)
+        atomic = transaction.atomic()
+        async with transaction.atomic():
+            await sync_to_async(atomic.__enter__)()
+            try:
+                before = await get_state()
+                with self.assertRaises(transaction.TransactionManagementError):
+                    await asyncio.create_task(
+                        sync_to_async(atomic.__exit__)(None, None, None)
+                    )
+                self.assertEqual(await get_state(), before)
+                await Reporter.objects.acreate(first_name="Tintin")
+            finally:
+                await sync_to_async(atomic.__exit__)(None, None, None)
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_reuse_atomic_in_child_task_is_rejected(self):
+        """A rejected child does not prevent same-task reuse of the manager."""
+        atomic = transaction.atomic()
+        get_state = sync_to_async(current_transaction_state)
+
+        async def child():
+            async with atomic:
+                self.fail("A child task must not enter an async atomic block.")
+
+        async with atomic:
+            before = await get_state()
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "Cannot enter an async atomic block in another task's atomic context.",
+            ):
+                async with asyncio.timeout(10):
+                    await asyncio.create_task(child())
+            self.assertEqual(await get_state(), before)
+            async with atomic:
+                await Reporter.objects.acreate(first_name="Tintin")
+        self.assertEqual(await Reporter.objects.acount(), 1)
+
+    async def test_rejected_children_preserve_parent_rollback(self):
+        """Repeated child rejections leave the owner's rollback intact."""
+        callbacks = []
+
+        async def child():
+            with self.assertRaisesMessage(
+                transaction.TransactionManagementError,
+                "Cannot enter an async atomic block in another task's atomic context.",
+            ):
+                async with transaction.atomic():
+                    self.fail("A child task must not enter an async atomic block.")
+
+        with self.assertRaisesMessage(ValueError, "Undo parent"):
+            async with transaction.atomic():
+                await Reporter.objects.acreate(first_name="Tintin")
+                await sync_to_async(transaction.on_commit)(
+                    lambda: callbacks.append("parent")
+                )
+                async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+                    tasks.create_task(child())
+                    tasks.create_task(child())
+                async with transaction.atomic():
+                    await Reporter.objects.acreate(first_name="Haddock")
+                raise ValueError("Undo parent")
+        self.assertEqual(await Reporter.objects.acount(), 0)
+        self.assertEqual(callbacks, [])
+
+
+@skipUnlessDBFeature("uses_savepoints")
+class AsyncAtomicSyncInteropTests(WorkerCleanupMixin, TransactionTestCase):
+    """Sync atomic blocks inside async blocks, and async blocks inside sync."""
+
+    available_apps = ["transactions"]
+
     async def test_sync_atomic_inside_async_atomic(self):
         def create_and_fail():
             with transaction.atomic():
@@ -158,107 +669,208 @@ class AsyncAtomicTests(TransactionTestCase):
                 raise ValueError("Undo parent")
         self.assertEqual(await Reporter.objects.acount(), 0)
 
-    async def test_child_sync_atomic_cannot_enter_parent_savepoint(self):
-        """A sync helper cannot bypass ownership of an async transaction."""
-        get_state = sync_to_async(current_transaction_state)
-        release = asyncio.Event()
-
-        def create(**options):
-            with transaction.atomic(**options):
-                Reporter.objects.create(first_name="Haddock")
-
-        async def child():
-            await release.wait()
-            for options in ({}, {"savepoint": False}, {"durable": True}):
-                with self.subTest(options=options):
-                    with self.assertRaises(transaction.TransactionManagementError):
-                        await sync_to_async(create)(**options)
-
-        async with asyncio.timeout(10), transaction.atomic():
-            await Reporter.objects.acreate(first_name="Tintin")
-            # The child inherits the outer block, before the parent creates
-            # the savepoint that would otherwise capture the child's write.
-            async with asyncio.TaskGroup() as tasks:
-                task = tasks.create_task(child())
-                with self.assertRaisesMessage(ValueError, "Undo savepoint"):
-                    async with transaction.atomic():
-                        before = await get_state()
-                        release.set()
-                        await task
-                        self.assertEqual(await get_state(), before)
-                        self.assertEqual(await Reporter.objects.acount(), 1)
-                        raise ValueError("Undo savepoint")
-            # The owning task can still use the very same synchronous helper.
-            await sync_to_async(create)()
-        self.assertEqual(await Reporter.objects.acount(), 2)
-
-    async def test_async_bridge_cannot_enter_sync_atomic(self):
-        @transaction.atomic
-        def create():
-            Reporter.objects.create(first_name="Haddock")
+    async def test_async_block_joins_synchronous_transaction(self):
+        """An async bridge can join an existing synchronous transaction."""
 
         async def callback():
-            await sync_to_async(create)()
-
-        async with asyncio.timeout(10), transaction.atomic():
-            before = await sync_to_async(current_transaction_state)()
-            with self.assertRaises(transaction.TransactionManagementError):
-                await sync_to_async(async_to_sync(callback))()
-            self.assertEqual(await sync_to_async(current_transaction_state)(), before)
-            await sync_to_async(create)()
-        self.assertEqual(await Reporter.objects.acount(), 1)
-
-    async def test_owner_can_use_orm_atomic_blocks(self):
-        """ORM operations can still open sync atomic blocks for the owner."""
-        with self.assertRaisesMessage(ValueError, "Undo parent"):
             async with transaction.atomic():
-                await Reporter.objects.abulk_create(
-                    [Reporter(first_name="Tintin"), Reporter(first_name="Calculus")],
-                    batch_size=1,
-                )
-                reporter, created = await Reporter.objects.aupdate_or_create(
-                    first_name="Haddock", defaults={"last_name": "Captain"}
-                )
-                self.assertIs(created, True)
-                self.assertEqual(await Reporter.objects.acount(), 3)
-                await reporter.adelete()
-                self.assertEqual(await Reporter.objects.acount(), 2)
-                raise ValueError("Undo parent")
+                self.assertEqual(await Reporter.objects.acount(), 1)
+                await Reporter.objects.acreate(first_name="Haddock")
+
+        def sync_caller():
+            with transaction.atomic():
+                Reporter.objects.create(first_name="Tintin")
+                async_to_sync(callback)()
+                raise ValueError("Undo both writes")
+
+        with self.assertRaisesMessage(ValueError, "Undo both writes"):
+            await sync_to_async(sync_caller)()
         self.assertEqual(await Reporter.objects.acount(), 0)
 
-    async def test_child_cannot_exit_sync_atomic(self):
-        get_state = sync_to_async(current_transaction_state)
-        atomic = transaction.atomic()
-        async with transaction.atomic():
-            await sync_to_async(atomic.__enter__)()
+    async def test_synchronous_parent_rejects_overlapping_tasks(self):
+        """Tasks cannot overlap savepoints in an inherited sync transaction."""
+        # Order: A enters, B is rejected, A rolls back, then C succeeds.
+        events = {
+            name: asyncio.Event() for name in ("a_entered", "b_attempted", "a_exited")
+        }
+
+        async def rollback_a():
             try:
-                before = await get_state()
-                with self.assertRaises(transaction.TransactionManagementError):
-                    await asyncio.create_task(
-                        sync_to_async(atomic.__exit__)(None, None, None)
-                    )
-                self.assertEqual(await get_state(), before)
-                await Reporter.objects.acreate(first_name="Tintin")
+                with self.assertRaisesMessage(ValueError, "Undo A"):
+                    async with transaction.atomic():
+                        await Reporter.objects.acreate(first_name="Haddock")
+                        async with transaction.atomic():
+                            self.assertEqual(await Reporter.objects.acount(), 2)
+                        events["a_entered"].set()
+                        await events["b_attempted"].wait()
+                        raise ValueError("Undo A")
             finally:
-                await sync_to_async(atomic.__exit__)(None, None, None)
-        self.assertEqual(await Reporter.objects.acount(), 1)
+                events["a_exited"].set()
 
-    async def test_child_orm_atomic_is_rejected(self):
-        async with transaction.atomic():
-            before = await sync_to_async(current_transaction_state)()
-            with self.assertRaises(transaction.TransactionManagementError):
-                await asyncio.create_task(
-                    # Multiple batches require an internal atomic block.
-                    Reporter.objects.abulk_create(
-                        [
-                            Reporter(first_name="Haddock"),
-                            Reporter(first_name="Calculus"),
-                        ],
-                        batch_size=1,
-                    )
-                )
-            self.assertEqual(await sync_to_async(current_transaction_state)(), before)
+        async def overlap_b():
+            await events["a_entered"].wait()
+            try:
+                async with transaction.atomic():
+                    await Reporter.objects.acreate(first_name="Sakharine")
+                    events["b_attempted"].set()
+                    # If entry is wrongly allowed, keep B open until A exits.
+                    # This reproduces the unsafe savepoint order.
+                    await events["a_exited"].wait()
+            except transaction.TransactionManagementError as exc:
+                return str(exc)
+            finally:
+                events["b_attempted"].set()
+
+        async def write_c():
+            async with transaction.atomic():
+                await Reporter.objects.acreate(first_name="Calculus")
+
+        async def run_tasks():
+            async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+                tasks.create_task(rollback_a())
+                rejected_task = tasks.create_task(overlap_b())
+            # A new task can use the parent after rejection and rollback.
+            await asyncio.create_task(write_c())
+            return rejected_task.result()
+
+        def sync_parent():
+            with transaction.atomic():
+                Reporter.objects.create(first_name="Tintin")
+                return async_to_sync(run_tasks)()
+
+        rejection_message = await sync_to_async(sync_parent)()
+        self.assertEqual(
+            [r.first_name async for r in Reporter.objects.order_by("first_name")],
+            ["Calculus", "Tintin"],
+        )
+        self.assertEqual(
+            rejection_message,
+            "Cannot use an atomic block while another task is using "
+            "this connection's transaction. Run atomic blocks sequentially "
+            "when sharing a transaction. In tests, use TransactionTestCase "
+            "for independent concurrent transactions.",
+        )
+
+    async def test_synchronous_parent_reusable_after_async_errors(self):
+        """Failed entry or exit must release task ownership."""
+
+        async def successful_block():
+            async with transaction.atomic():
+                async with transaction.atomic():
+                    await Reporter.objects.acreate(first_name="Calculus")
+
+        async def callback():
+            for method in ("__enter__", "__exit__"):
+                atomic = transaction.atomic()
+                original = getattr(atomic, method)
+
+                def fail(*args):
+                    if method == "__exit__":
+                        original(*args)
+                    raise ValueError("Atomic failed")
+
+                async def failing_block():
+                    with self.assertRaisesMessage(ValueError, "Atomic failed"):
+                        async with atomic:
+                            pass
+
+                with mock.patch.object(atomic, method, side_effect=fail):
+                    await asyncio.create_task(failing_block())
+                await asyncio.create_task(successful_block())
+
+        def sync_caller():
+            with transaction.atomic():
+                async_to_sync(callback)()
+                self.assertEqual(Reporter.objects.count(), 2)
+                raise ValueError("Undo parent")
+
+        with self.assertRaisesMessage(ValueError, "Undo parent"):
+            await sync_to_async(sync_caller)()
         self.assertEqual(await Reporter.objects.acount(), 0)
+
+    async def test_synchronous_parent_reusable_after_async_cancellation(self):
+        """Cancelling an async block releases ownership, not its parent."""
+        ready = asyncio.Event()
+        callbacks = []
+
+        async def cancelled_block():
+            async with transaction.atomic():
+                await Reporter.objects.acreate(first_name="Haddock")
+                await sync_to_async(transaction.on_commit)(
+                    lambda: callbacks.append("cancelled")
+                )
+                ready.set()
+                await asyncio.Event().wait()
+
+        async def successful_block():
+            async with transaction.atomic():
+                self.assertEqual(await Reporter.objects.acount(), 1)
+                await Reporter.objects.acreate(first_name="Calculus")
+                await sync_to_async(transaction.on_commit)(
+                    lambda: callbacks.append("successful")
+                )
+
+        async def callback():
+            async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+                task = tasks.create_task(cancelled_block())
+                await ready.wait()
+                task.cancel()
+            self.assertIs(task.cancelled(), True)
+            await asyncio.create_task(successful_block())
+            self.assertEqual(callbacks, [])
+
+        def sync_caller():
+            with transaction.atomic():
+                Reporter.objects.create(first_name="Tintin")
+                async_to_sync(callback)()
+
+        await sync_to_async(sync_caller)()
+        self.assertEqual(
+            [r.first_name async for r in Reporter.objects.order_by("first_name")],
+            ["Calculus", "Tintin"],
+        )
+        self.assertEqual(callbacks, ["successful"])
+
+
+@skipUnlessDBFeature("uses_savepoints")
+class AsyncAtomicOnCommitTests(WorkerCleanupMixin, TransactionTestCase):
+    """on_commit() callbacks registered in async atomic blocks."""
+
+    available_apps = ["transactions"]
+
+    async def test_on_commit(self):
+        callbacks = []
+        async with transaction.atomic():
+            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
+            self.assertEqual(callbacks, [])
+        self.assertEqual(callbacks, [1])
+
+    async def test_on_commit_discarded_on_rollback(self):
+        callbacks = []
+        with self.assertRaisesMessage(ValueError, "Undo transaction"):
+            async with transaction.atomic():
+                await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
+                self.assertEqual(callbacks, [])
+                raise ValueError("Undo transaction")
+        self.assertEqual(callbacks, [])
+        # A later successful transaction must not run the discarded callback.
+        async with transaction.atomic():
+            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(2))
+        self.assertEqual(callbacks, [2])
+
+    async def test_on_commit_discarded_on_savepoint_rollback(self):
+        callbacks = []
+        async with transaction.atomic():
+            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
+            with self.assertRaisesMessage(ValueError, "Undo savepoint"):
+                async with transaction.atomic():
+                    await sync_to_async(transaction.on_commit)(
+                        lambda: callbacks.append(2)
+                    )
+                    raise ValueError("Undo savepoint")
+            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(3))
+            self.assertEqual(callbacks, [])
+        self.assertEqual(callbacks, [1, 3])
 
     async def test_on_commit_can_open_sync_atomic(self):
         @transaction.atomic
@@ -473,591 +1085,6 @@ class AsyncAtomicTests(TransactionTestCase):
                     await Reporter.objects.acount(), 1 if method == "_commit" else 0
                 )
                 await Reporter.objects.all().adelete()
-
-    async def test_outermost_block_uses_own_thread_and_connection(self):
-        get = sync_to_async(current_thread_and_connection)
-        outer_thread, outer_connection = await get()
-        async with transaction.atomic():
-            block_thread, block_connection = await get()
-            async with transaction.atomic():
-                nested_thread, nested_connection = await get()
-            # Leaving a nested block keeps the outermost block's worker.
-            self.assertEqual(await get(), (block_thread, block_connection))
-        self.assertEqual(await get(), (outer_thread, outer_connection))
-        self.assertIsNot(block_thread, outer_thread)
-        self.assertIsNot(block_connection, outer_connection)
-        self.assertIs(nested_thread, block_thread)
-        self.assertIs(nested_connection, block_connection)
-
-    async def test_child_task_cannot_enter_atomic(self):
-        """Reject child entry without a new worker or savepoint changes."""
-        get_state = sync_to_async(current_transaction_state)
-        callbacks = []
-
-        async def child(**options):
-            async with transaction.atomic(**options):
-                self.fail("A child task must not enter an async atomic block.")
-
-        # Open a parent transaction and savepoint before creating children.
-        async with transaction.atomic():
-            await Reporter.objects.acreate(first_name="Tintin")
-            await sync_to_async(transaction.on_commit)(
-                lambda: callbacks.append("parent")
-            )
-            async with transaction.atomic():
-                parent_state = await get_state()
-                # Rejection must not change parent state or create a worker.
-                with mock.patch(
-                    "django.db.transaction.ThreadPoolExecutor", wraps=ThreadPoolExecutor
-                ) as create_worker:
-                    for options in ({}, {"savepoint": False}, {"durable": True}):
-                        with self.subTest(options=options):
-                            with self.assertRaisesMessage(
-                                transaction.TransactionManagementError,
-                                "Cannot enter an async atomic block in another "
-                                "task's atomic context.",
-                            ):
-                                async with asyncio.timeout(10):
-                                    await asyncio.create_task(child(**options))
-                            self.assertEqual(await get_state(), parent_state)
-                    create_worker.assert_not_called()
-                # The parent must still be able to write and commit.
-                await Reporter.objects.acreate(first_name="Haddock")
-            self.assertEqual(callbacks, [])
-        self.assertEqual(callbacks, ["parent"])
-        self.assertEqual(
-            [r.first_name async for r in Reporter.objects.order_by("first_name")],
-            ["Haddock", "Tintin"],
-        )
-
-    async def test_reuse_atomic_in_child_task_is_rejected(self):
-        """A rejected child does not prevent same-task reuse of the manager."""
-        atomic = transaction.atomic()
-        get_state = sync_to_async(current_transaction_state)
-
-        async def child():
-            async with atomic:
-                self.fail("A child task must not enter an async atomic block.")
-
-        async with atomic:
-            before = await get_state()
-            with self.assertRaisesMessage(
-                transaction.TransactionManagementError,
-                "Cannot enter an async atomic block in another task's atomic context.",
-            ):
-                async with asyncio.timeout(10):
-                    await asyncio.create_task(child())
-            self.assertEqual(await get_state(), before)
-            async with atomic:
-                await Reporter.objects.acreate(first_name="Tintin")
-        self.assertEqual(await Reporter.objects.acount(), 1)
-
-    async def test_child_entry_after_parent_exit_is_rejected(self):
-        """Reject an inherited context even after its worker has stopped."""
-        release = asyncio.Event()
-        get = sync_to_async(current_thread_and_connection)
-
-        async def child():
-            await release.wait()
-            with self.assertRaisesMessage(
-                transaction.TransactionManagementError,
-                "Cannot enter an async atomic block in another task's atomic context.",
-            ):
-                async with transaction.atomic():
-                    self.fail("A child task must not enter an async atomic block.")
-
-        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-            async with transaction.atomic():
-                parent_thread, _ = await get()
-                tasks.create_task(child())
-            await asyncio.to_thread(parent_thread.join, 5)
-            self.assertIs(parent_thread.is_alive(), False)
-            release.set()
-
-    async def test_child_query_after_parent_exit_is_rejected(self):
-        """
-        A task created inside an async atomic block that queries the database
-        after the block exits is rejected, rather than silently running outside
-        the transaction on another connection.
-        """
-        release = asyncio.Event()
-
-        async def child():
-            await release.wait()
-            with self.assertRaisesMessage(
-                RuntimeError, "ThreadSensitiveContext has exited."
-            ):
-                await Reporter.objects.acreate(first_name="Haddock")
-
-        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-            async with transaction.atomic():
-                tasks.create_task(child())
-            release.set()
-        self.assertEqual(await Reporter.objects.acount(), 0)
-
-    async def test_rejected_children_preserve_parent_rollback(self):
-        """Repeated child rejections leave the owner's rollback intact."""
-        callbacks = []
-
-        async def child():
-            with self.assertRaisesMessage(
-                transaction.TransactionManagementError,
-                "Cannot enter an async atomic block in another task's atomic context.",
-            ):
-                async with transaction.atomic():
-                    self.fail("A child task must not enter an async atomic block.")
-
-        with self.assertRaisesMessage(ValueError, "Undo parent"):
-            async with transaction.atomic():
-                await Reporter.objects.acreate(first_name="Tintin")
-                await sync_to_async(transaction.on_commit)(
-                    lambda: callbacks.append("parent")
-                )
-                async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-                    tasks.create_task(child())
-                    tasks.create_task(child())
-                async with transaction.atomic():
-                    await Reporter.objects.acreate(first_name="Haddock")
-                raise ValueError("Undo parent")
-        self.assertEqual(await Reporter.objects.acount(), 0)
-        self.assertEqual(callbacks, [])
-
-    async def test_unhandled_child_rejection_rolls_back_parent(self):
-        """An unhandled child rejection rolls back the parent."""
-        get = sync_to_async(current_thread_and_connection)
-        parent = await get()
-        callbacks = []
-
-        async def child():
-            async with transaction.atomic():
-                self.fail("A child task must not enter an async atomic block.")
-
-        with self.assertRaises(ExceptionGroup) as raised:
-            async with transaction.atomic():
-                worker, _ = await get()
-                await Reporter.objects.acreate(first_name="Tintin")
-                await sync_to_async(transaction.on_commit)(
-                    lambda: callbacks.append("parent")
-                )
-                async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-                    tasks.create_task(child())
-        errors = raised.exception.exceptions
-        self.assertEqual(len(errors), 1)
-        self.assertIsInstance(errors[0], transaction.TransactionManagementError)
-        self.assertEqual(
-            str(errors[0]),
-            "Cannot enter an async atomic block in another task's atomic context.",
-        )
-        self.assertEqual(await Reporter.objects.acount(), 0)
-        self.assertEqual(callbacks, [])
-        self.assertEqual(await get(), parent)
-        await asyncio.to_thread(worker.join, 5)
-        self.assertIs(worker.is_alive(), False)
-
-    async def test_cancellation_rolls_back_transaction(self):
-        """Cancelling the owner rolls back its writes and stops its worker."""
-        ready = asyncio.Event()
-        get = sync_to_async(current_thread_and_connection)
-        callbacks = []
-        workers = []
-        parent = await get()
-
-        async def owner():
-            try:
-                async with transaction.atomic():
-                    workers.append(await get())
-                    await Reporter.objects.acreate(first_name="Tintin")
-                    await sync_to_async(transaction.on_commit)(
-                        lambda: callbacks.append("owner")
-                    )
-                    ready.set()
-                    await asyncio.Event().wait()
-            finally:
-                self.assertEqual(await get(), parent)
-
-        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-            task = tasks.create_task(owner())
-            await ready.wait()
-            task.cancel()
-        self.assertIs(task.cancelled(), True)
-        self.assertEqual(await Reporter.objects.acount(), 0)
-        self.assertEqual(callbacks, [])
-        worker, _ = workers[0]
-        self.assertIsNot(worker, parent[0])
-        await asyncio.to_thread(worker.join, 5)
-        self.assertIs(worker.is_alive(), False)
-
-    async def test_exit_from_another_task_is_rejected(self):
-        """Cross-task exit must not pop or close the parent's transaction."""
-        atomic = transaction.atomic()
-        get = sync_to_async(current_thread_and_connection)
-        async with atomic:
-            parent = await get()
-            with self.assertRaisesMessage(
-                transaction.TransactionManagementError,
-                "An async atomic block must be exited in the task that entered it.",
-            ):
-                await asyncio.create_task(atomic.__aexit__(None, None, None))
-            self.assertEqual(await get(), parent)
-            self.assertIs(
-                await sync_to_async(lambda: connection.in_atomic_block)(), True
-            )
-            await Reporter.objects.acreate(first_name="Tintin")
-        self.assertEqual(await Reporter.objects.acount(), 1)
-
-    async def test_async_bridge_task_cannot_enter_atomic(self):
-        """An async bridge cannot transfer ownership to its new task."""
-        get_state = sync_to_async(current_transaction_state)
-
-        async def callback():
-            async with transaction.atomic():
-                self.fail("A bridge task must not enter an async atomic block.")
-
-        async with transaction.atomic():
-            before = await get_state()
-            with self.assertRaisesMessage(
-                transaction.TransactionManagementError,
-                "Cannot enter an async atomic block in another task's atomic context.",
-            ):
-                async with asyncio.timeout(10):
-                    await sync_to_async(async_to_sync(callback))()
-            self.assertEqual(await get_state(), before)
-            async with transaction.atomic():
-                await Reporter.objects.acreate(first_name="Tintin")
-        self.assertEqual(await Reporter.objects.acount(), 1)
-
-    async def test_async_block_joins_synchronous_transaction(self):
-        """An async bridge can join an existing synchronous transaction."""
-
-        async def callback():
-            async with transaction.atomic():
-                self.assertEqual(await Reporter.objects.acount(), 1)
-                await Reporter.objects.acreate(first_name="Haddock")
-
-        def sync_caller():
-            with transaction.atomic():
-                Reporter.objects.create(first_name="Tintin")
-                async_to_sync(callback)()
-                raise ValueError("Undo both writes")
-
-        with self.assertRaisesMessage(ValueError, "Undo both writes"):
-            await sync_to_async(sync_caller)()
-        self.assertEqual(await Reporter.objects.acount(), 0)
-
-    async def test_synchronous_parent_rejects_overlapping_tasks(self):
-        """Tasks cannot overlap savepoints in an inherited sync transaction."""
-        # Order: A enters, B is rejected, A rolls back, then C succeeds.
-        events = {
-            name: asyncio.Event() for name in ("a_entered", "b_attempted", "a_exited")
-        }
-
-        async def rollback_a():
-            try:
-                with self.assertRaisesMessage(ValueError, "Undo A"):
-                    async with transaction.atomic():
-                        await Reporter.objects.acreate(first_name="Haddock")
-                        async with transaction.atomic():
-                            self.assertEqual(await Reporter.objects.acount(), 2)
-                        events["a_entered"].set()
-                        await events["b_attempted"].wait()
-                        raise ValueError("Undo A")
-            finally:
-                events["a_exited"].set()
-
-        async def overlap_b():
-            await events["a_entered"].wait()
-            try:
-                async with transaction.atomic():
-                    await Reporter.objects.acreate(first_name="Sakharine")
-                    events["b_attempted"].set()
-                    # If entry is wrongly allowed, keep B open until A exits.
-                    # This reproduces the unsafe savepoint order.
-                    await events["a_exited"].wait()
-            except transaction.TransactionManagementError as exc:
-                return str(exc)
-            finally:
-                events["b_attempted"].set()
-
-        async def write_c():
-            async with transaction.atomic():
-                await Reporter.objects.acreate(first_name="Calculus")
-
-        async def run_tasks():
-            async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-                tasks.create_task(rollback_a())
-                rejected_task = tasks.create_task(overlap_b())
-            # A new task can use the parent after rejection and rollback.
-            await asyncio.create_task(write_c())
-            return rejected_task.result()
-
-        def sync_parent():
-            with transaction.atomic():
-                Reporter.objects.create(first_name="Tintin")
-                return async_to_sync(run_tasks)()
-
-        rejection_message = await sync_to_async(sync_parent)()
-        self.assertEqual(
-            [r.first_name async for r in Reporter.objects.order_by("first_name")],
-            ["Calculus", "Tintin"],
-        )
-        self.assertEqual(
-            rejection_message,
-            "Cannot use an atomic block while another task is using "
-            "this connection's transaction. Run atomic blocks sequentially "
-            "when sharing a transaction. In tests, use TransactionTestCase "
-            "for independent concurrent transactions.",
-        )
-
-    async def test_synchronous_parent_reusable_after_async_errors(self):
-        """Failed entry or exit must release task ownership."""
-
-        async def successful_block():
-            async with transaction.atomic():
-                async with transaction.atomic():
-                    await Reporter.objects.acreate(first_name="Calculus")
-
-        async def callback():
-            for method in ("__enter__", "__exit__"):
-                atomic = transaction.atomic()
-                original = getattr(atomic, method)
-
-                def fail(*args):
-                    if method == "__exit__":
-                        original(*args)
-                    raise ValueError("Atomic failed")
-
-                async def failing_block():
-                    with self.assertRaisesMessage(ValueError, "Atomic failed"):
-                        async with atomic:
-                            pass
-
-                with mock.patch.object(atomic, method, side_effect=fail):
-                    await asyncio.create_task(failing_block())
-                await asyncio.create_task(successful_block())
-
-        def sync_caller():
-            with transaction.atomic():
-                async_to_sync(callback)()
-                self.assertEqual(Reporter.objects.count(), 2)
-                raise ValueError("Undo parent")
-
-        with self.assertRaisesMessage(ValueError, "Undo parent"):
-            await sync_to_async(sync_caller)()
-        self.assertEqual(await Reporter.objects.acount(), 0)
-
-    async def test_synchronous_parent_reusable_after_async_cancellation(self):
-        """Cancelling an async block releases ownership, not its parent."""
-        ready = asyncio.Event()
-        callbacks = []
-
-        async def cancelled_block():
-            async with transaction.atomic():
-                await Reporter.objects.acreate(first_name="Haddock")
-                await sync_to_async(transaction.on_commit)(
-                    lambda: callbacks.append("cancelled")
-                )
-                ready.set()
-                await asyncio.Event().wait()
-
-        async def successful_block():
-            async with transaction.atomic():
-                self.assertEqual(await Reporter.objects.acount(), 1)
-                await Reporter.objects.acreate(first_name="Calculus")
-                await sync_to_async(transaction.on_commit)(
-                    lambda: callbacks.append("successful")
-                )
-
-        async def callback():
-            async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-                task = tasks.create_task(cancelled_block())
-                await ready.wait()
-                task.cancel()
-            self.assertIs(task.cancelled(), True)
-            await asyncio.create_task(successful_block())
-            self.assertEqual(callbacks, [])
-
-        def sync_caller():
-            with transaction.atomic():
-                Reporter.objects.create(first_name="Tintin")
-                async_to_sync(callback)()
-
-        await sync_to_async(sync_caller)()
-        self.assertEqual(
-            [r.first_name async for r in Reporter.objects.order_by("first_name")],
-            ["Calculus", "Tintin"],
-        )
-        self.assertEqual(callbacks, ["successful"])
-
-    async def test_child_without_atomic_uses_parent_transaction(self):
-        """Creating a task alone does not isolate its ORM calls."""
-        get = sync_to_async(current_thread_and_connection)
-
-        async def child():
-            self.assertEqual(await get(), parent)
-            await Reporter.objects.acreate(first_name="Haddock")
-
-        with self.assertRaisesMessage(ValueError, "Undo parent"):
-            async with transaction.atomic():
-                parent = await get()
-                async with asyncio.timeout(10):
-                    await asyncio.create_task(child())
-                raise ValueError("Undo parent")
-        self.assertEqual(await Reporter.objects.acount(), 0)
-
-    async def test_worker_not_reused(self):
-        get = sync_to_async(current_thread_and_connection)
-        async with transaction.atomic():
-            first_thread, first_connection = await get()
-        async with transaction.atomic():
-            second_thread, second_connection = await get()
-        self.assertIsNot(first_thread, second_thread)
-        self.assertIsNot(first_connection, second_connection)
-        for thread in (first_thread, second_thread):
-            await asyncio.to_thread(thread.join, 5)
-            self.assertIs(thread.is_alive(), False)
-
-    async def test_worker_closed_on_enter_error(self):
-        get = sync_to_async(current_thread_and_connection)
-        parent = await get()
-        atomic = transaction.atomic()
-        cleanup_threads = []
-        close_all = connections.close_all
-
-        def cleanup():
-            cleanup_threads.append(threading.current_thread())
-            close_all()
-
-        with (
-            mock.patch.object(atomic, "__enter__", side_effect=RuntimeError("Oops")),
-            mock.patch.object(connections, "close_all", side_effect=cleanup),
-        ):
-            with self.assertRaisesMessage(RuntimeError, "Oops"):
-                async with atomic:
-                    self.fail("Atomic entry should fail")
-        self.assertEqual(await get(), parent)
-        self.assertEqual(len(cleanup_threads), 1)
-        thread = cleanup_threads[0]
-        self.assertIsNot(thread, parent[0])
-        await asyncio.to_thread(thread.join, 5)
-        self.assertIs(thread.is_alive(), False)
-
-    async def test_cancellation_does_not_cancel_queued_cleanup(self):
-        """Connection cleanup still runs if its owning task is cancelled."""
-        # Block the worker, queue cleanup, cancel the owner, then release the
-        # worker and check that cleanup still runs.
-        get_thread_and_connection = sync_to_async(current_thread_and_connection)
-        original_thread_and_connection = await get_thread_and_connection()
-        loop = asyncio.get_running_loop()
-        worker_blocked = asyncio.Event()
-        release_worker = threading.Event()
-        cleanup_finished = threading.Event()
-        worker_threads = []
-        original_close_all = connections.close_all
-        executor = ThreadPoolExecutor(max_workers=1)
-        original_submit = executor.submit
-
-        def block_worker():
-            worker_threads.append(threading.current_thread())
-            loop.call_soon_threadsafe(worker_blocked.set)
-            release_worker.wait(10)
-
-        def close_connections():
-            self.assertIs(threading.current_thread(), worker_threads[0])
-            original_close_all()
-            cleanup_finished.set()
-
-        def queue_blocker_before_cleanup(func, *args, **kwargs):
-            if func is connections.close_all:
-                # Hold the worker so cleanup is queued, but has not started.
-                original_submit(block_worker)
-            return original_submit(func, *args, **kwargs)
-
-        async def own_transaction():
-            try:
-                async with transaction.atomic():
-                    pass
-            finally:
-                # The original thread and connection must already be restored.
-                self.assertEqual(
-                    await get_thread_and_connection(), original_thread_and_connection
-                )
-
-        with (
-            mock.patch(
-                "django.db.transaction.ThreadPoolExecutor", return_value=executor
-            ),
-            mock.patch.object(
-                executor, "submit", side_effect=queue_blocker_before_cleanup
-            ),
-            mock.patch.object(connections, "close_all", side_effect=close_connections),
-        ):
-            owner_task = asyncio.create_task(own_transaction())
-            try:
-                await asyncio.wait_for(worker_blocked.wait(), 5)
-                owner_task.cancel()
-                with self.assertRaises(asyncio.CancelledError):
-                    await asyncio.wait_for(owner_task, 5)
-                # The owner has stopped, but cleanup must still be waiting.
-                self.assertIs(cleanup_finished.is_set(), False)
-            finally:
-                release_worker.set()
-                await asyncio.gather(owner_task, return_exceptions=True)
-                executor.shutdown(wait=False)
-                for thread in worker_threads:
-                    await asyncio.to_thread(thread.join, 5)
-                    self.assertIs(thread.is_alive(), False)
-        self.assertIs(cleanup_finished.is_set(), True)
-
-    async def test_error_on_enter(self):
-        async with transaction.atomic():
-            await Reporter.objects.acreate(first_name="Tintin")
-            with self.assertRaisesMessage(RuntimeError, "durable"):
-                async with transaction.atomic(durable=True):
-                    pass
-            # The enclosing block is still usable.
-            await Reporter.objects.acreate(first_name="Haddock")
-        self.assertEqual(await Reporter.objects.acount(), 2)
-
-    async def test_on_commit(self):
-        callbacks = []
-        async with transaction.atomic():
-            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
-            self.assertEqual(callbacks, [])
-        self.assertEqual(callbacks, [1])
-
-    async def test_on_commit_discarded_on_rollback(self):
-        callbacks = []
-        with self.assertRaisesMessage(ValueError, "Undo transaction"):
-            async with transaction.atomic():
-                await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
-                self.assertEqual(callbacks, [])
-                raise ValueError("Undo transaction")
-        self.assertEqual(callbacks, [])
-        # A later successful transaction must not run the discarded callback.
-        async with transaction.atomic():
-            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(2))
-        self.assertEqual(callbacks, [2])
-
-    async def test_on_commit_discarded_on_savepoint_rollback(self):
-        callbacks = []
-        async with transaction.atomic():
-            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(1))
-            with self.assertRaisesMessage(ValueError, "Undo savepoint"):
-                async with transaction.atomic():
-                    await sync_to_async(transaction.on_commit)(
-                        lambda: callbacks.append(2)
-                    )
-                    raise ValueError("Undo savepoint")
-            await sync_to_async(transaction.on_commit)(lambda: callbacks.append(3))
-            self.assertEqual(callbacks, [])
-        self.assertEqual(callbacks, [1, 3])
-
-    async def test_outer_connection_not_in_transaction(self):
-        async with transaction.atomic():
-            self.assertIs(
-                await sync_to_async(lambda: connection.in_atomic_block)(), True
-            )
-        self.assertIs(await sync_to_async(lambda: connection.in_atomic_block)(), False)
 
 
 # The database must allow a transaction on one connection while other
