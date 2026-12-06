@@ -13,6 +13,14 @@ class InvalidTaskBackend(ImproperlyConfigured):
     """The provided Task backend is invalid."""
 
 
+class TaskDoesNotExist(TaskException):
+    """The requested Task does not exist."""
+
+    def __init__(self, func_path):
+        self.func_path = func_path
+        super().__init__(f"Expected {func_path!r} to point to a Task instance.")
+
+
 class TaskResultDoesNotExist(TaskException):
     """The requested TaskResult does not exist."""
 

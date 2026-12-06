@@ -442,6 +442,17 @@ Exceptions
 
     Raised when the requested :class:`.BaseTaskBackend` is invalid.
 
+.. exception:: TaskDoesNotExist
+
+    Raised when a :class:`.Task` cannot be unpickled because the function it
+    references no longer exists or is not a Task.
+
+    .. attribute:: func_path
+
+        The dotted path to the function that could not be found.
+
+    .. versionadded:: 6.2
+
 .. exception:: TaskResultDoesNotExist
 
     Raised by :meth:`~django.tasks.backends.base.BaseTaskBackend.get_result`

@@ -314,7 +314,9 @@ Signals
 Tasks
 ~~~~~
 
-* ...
+* The new :exc:`~django.tasks.exceptions.TaskDoesNotExist` exception is raised
+  when unpickling a :class:`.Task` whose function no longer exists or is not a
+  Task.
 
 Templates
 ~~~~~~~~~
@@ -476,6 +478,13 @@ Requests and responses
   if those nonces are unused in the response body. Previously allowed inline
   scripts or styles without a matching nonce may be blocked or trigger
   violation reports. See :ref:`csp-nonce-generation` for details.
+
+Tasks
+-----
+
+* Unpickling a :class:`~django.tasks.Task` whose function no longer exists or
+  is not a Task now raises
+  :exc:`~django.tasks.exceptions.TaskDoesNotExist` instead of ``ValueError``.
 
 Tests
 -----
