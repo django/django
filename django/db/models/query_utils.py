@@ -312,12 +312,13 @@ class DeferredAttribute:
 
     def fetch_many(self, instances):
         attname = self.field.attname
+        model = instances[0].__class__
         db = instances[0]._state.db
         if to_fetch := [
             i for i in instances if attname not in i.__dict__ and i._is_pk_set()
         ]:
             value_by_pk = (
-                self.field.model._base_manager.using(db)
+                model._base_manager.using(db)
                 .values_list(attname, flat=True)
                 .in_bulk([i.pk for i in to_fetch])
             )

@@ -9,4 +9,8 @@ Django 6.1.5 fixes several bugs in 6.1.4.
 Bugfixes
 ========
 
-* ...
+* Fixed a bug in Django 6.1 where accessing a deferred inherited field with the
+  :attr:`~django.db.models.FETCH_PEERS` fetch mode on a multi-table inheritance
+  model whose primary key differs from an ancestor's primary key loaded wrong
+  values or raised :exc:`~django.core.exceptions.ObjectDoesNotExist`
+  (:ticket:`37581`).
