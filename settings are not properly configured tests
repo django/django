@@ -1,0 +1,13 @@
+[1mdiff --git a/django/core/management/__init__.py b/django/core/management/__init__.py[m
+[1mindex e6fb958961..edf7990dd5 100644[m
+[1m--- a/django/core/management/__init__.py[m
+[1m+++ b/django/core/management/__init__.py[m
+[36m@@ -237,7 +237,7 @@[m [mclass ManagementUtility:[m
+                 usage.append([m
+                     self.style.NOTICE([m
+                         "Note that only Django core commands are listed "[m
+[31m-                        "as settings are not properly configured (error: %s)."[m
+[32m+[m[32m                        "because settings are not properly configured : %s"[m
+                         % self.settings_exception[m
+                     )[m
+                 )[m
