@@ -9,8 +9,8 @@ from django.db.models.signals import post_save, pre_save
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import translation
-from django.utils.translation import gettext
 from django.utils.html import escape
+from django.utils.translation import gettext
 
 from .models import Article, ArticleProxy, Car, Site
 
