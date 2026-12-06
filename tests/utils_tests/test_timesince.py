@@ -163,6 +163,19 @@ class TimesinceTests(TestCase):
         self.assertEqual(timesince(t + self.oneday, now), "0\xa0minutes")
         self.assertEqual(timeuntil(t - self.oneday, now), "0\xa0minutes")
 
+    def test_end_of_february_pivot(self):
+        for year in (2015, 2016):
+            with self.subTest(year=year):
+                start = datetime.date(year, 1, 30)
+                # March 13 is 13 days after the last day of February.
+                end = datetime.date(year, 3, 13)
+                expected = "1\xa0month, 1\xa0week"
+                expected_depth_3 = "1\xa0month, 1\xa0week, 6\xa0days"
+                self.assertEqual(timesince(start, end), expected)
+                self.assertEqual(timesince(start, end, depth=3), expected_depth_3)
+                self.assertEqual(timeuntil(end, start), expected)
+                self.assertEqual(timeuntil(end, start, depth=3), expected_depth_3)
+
     def test_naive_datetime_with_tzinfo_attribute(self):
         class naive(datetime.tzinfo):
             def utcoffset(self, dt):
