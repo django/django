@@ -1,3 +1,4 @@
+import calendar
 import datetime
 
 from django.utils.html import avoid_wrapping
@@ -21,8 +22,6 @@ TIME_CHUNKS = [
     60 * 60,  # hour
     60,  # minute
 ]
-
-MONTHS_DAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
 
 def timesince(d, now=None, reversed=False, time_strings=None, depth=2):
@@ -97,7 +96,7 @@ def timesince(d, now=None, reversed=False, time_strings=None, depth=2):
         pivot = datetime.datetime(
             pivot_year,
             pivot_month,
-            min(MONTHS_DAYS[pivot_month - 1], d.day),
+            min(calendar.monthrange(pivot_year, pivot_month)[1], d.day),
             d.hour,
             d.minute,
             d.second,
