@@ -41,15 +41,15 @@ def format(
     if isinstance(number, float) and "e" in str(number).lower():
         number = Decimal(str(number))
     if isinstance(number, Decimal):
+        if not number.is_finite():
+            return str(number)
+
         if decimal_pos is not None:
             # If the provided number is too small to affect any of the visible
             # decimal places, consider it equal to '0'.
             cutoff = Decimal("0." + "1".rjust(decimal_pos, "0"))
             if abs(number) < cutoff:
                 number = Decimal("0")
-
-        if not number.is_finite():
-            return str(number)
 
         # Format values with more than 200 digits (an arbitrary cutoff) using
         # scientific notation to avoid high memory usage in {:f}'.format().
