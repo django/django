@@ -23,8 +23,7 @@ Django's ``LocaleMiddleware``.
 
 More details about how the caching works:
 
-* Only GET, HEAD, or QUERY requests with status code 200 are cached. QUERY
-  requests whose content exceeds DATA_UPLOAD_MAX_MEMORY_SIZE aren't cached.
+* Only GET, HEAD, or QUERY requests with status code 200 are cached.
 
 * The number of seconds each page is stored for is set by the "max-age" section
   of the response's "Cache-Control" header, falling back to the
@@ -180,16 +179,12 @@ class FetchFromCacheMiddleware(MiddlewareMixin):
 
         if request.method == "QUERY":
             # The request content is part of the cache key for QUERY requests.
-            # Read it now, before the view can consume the stream, and don't
-            # cache requests whose content is too large or was already read.
             try:
                 request.body
             except (RawPostDataException, RequestDataTooBig):
                 request._cache_update_cache = False
                 return None
 
-        # QUERY responses are keyed on their own (the request content is
-        # part of the key), so they don't share GET's cache entries.
         lookup_method = "GET" if request.method in ("GET", "HEAD") else request.method
         cache_key = get_cache_key(
             request, self.key_prefix, lookup_method, cache=self.cache
