@@ -161,6 +161,33 @@ def check_absolute_targets_doc_role(file, lines, options=None):
             yield (paragraph_lno + error_offset, target)
 
 
+_HYPHEN_BULLET_RE = re.compile(r"^( *)- ")
+_STAR_BULLET_RE = re.compile(r"^( *)\* ")
+
+
+@sphinxlint_checker(".rst", rst_only=True)
+def check_bullet_style(file, lines, options=None):
+    """Ensure bullet lists use '*' instead of '-'."""
+    list_indents = set()
+    for lno, line in enumerate(lines, start=1):
+        stripped = line.lstrip(" ")
+        indent = len(line) - len(stripped)
+        if _HYPHEN_BULLET_RE.match(line):
+            prev_is_blank = lno == 1 or not lines[lno - 2].strip()
+            if (
+                prev_is_blank
+                or indent in list_indents
+                or (list_indents and indent > max(list_indents))
+            ):
+                yield lno, "Use '*' instead of '-' for bullet list items"
+                list_indents.add(indent)
+            continue
+        if _STAR_BULLET_RE.match(line):
+            list_indents.add(indent)
+        elif stripped.strip() and list_indents:
+            list_indents = {i for i in list_indents if indent > i}
+
+
 import sphinxlint  # noqa: E402
 
 sphinxlint.check_file = django_check_file
