@@ -3944,6 +3944,125 @@ class OperationTests(OperationTestBase):
         self.assertUniqueConstraintExists(table_name, ("pink", "weight"), value=True)
         self.assertUniqueConstraintExists(table_name, ("pink",), value=False)
 
+    def test_alter_unique_together_preserves_deferred_field_index(self):
+        app_label = "test_aluntodi"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("weight", models.IntegerField(db_index=True)),
+                    ],
+                ),
+                migrations.AlterUniqueTogether(
+                    name="Pony",
+                    unique_together={("weight",)},
+                ),
+                migrations.AlterUniqueTogether(name="Pony", unique_together=set()),
+            ],
+        )
+
+        table_name = f"{app_label}_pony"
+        self.assertIndexExists(table_name, ("weight",))
+        self.assertUniqueConstraintExists(table_name, ("weight",), value=False)
+
+    def test_alter_unique_together_preserves_deferred_meta_index(self):
+        app_label = "test_aluntodmi"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("weight", models.IntegerField()),
+                    ],
+                    options={
+                        "indexes": [
+                            models.Index(fields=["weight"], name="aluntodmi_weight_idx")
+                        ],
+                    },
+                ),
+                migrations.AlterUniqueTogether(
+                    name="Pony",
+                    unique_together={("weight",)},
+                ),
+                migrations.AlterUniqueTogether(name="Pony", unique_together=set()),
+            ],
+        )
+
+        table_name = f"{app_label}_pony"
+        self.assertIndexNameExists(table_name, "aluntodmi_weight_idx")
+        self.assertUniqueConstraintExists(table_name, ("weight",), value=False)
+
+    def test_alter_unique_together_preserves_deferred_foreign_key(self):
+        app_label = "test_aluntodfk"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Stable",
+                    fields=[("id", models.AutoField(primary_key=True))],
+                ),
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "stable",
+                            models.ForeignKey(f"{app_label}.Stable", models.CASCADE),
+                        ),
+                    ],
+                ),
+                migrations.AlterUniqueTogether(
+                    name="Pony",
+                    unique_together={("stable",)},
+                ),
+                migrations.AlterUniqueTogether(name="Pony", unique_together=set()),
+            ],
+        )
+
+        table_name = f"{app_label}_pony"
+        self.assertFKExists(table_name, ["stable_id"], (f"{app_label}_stable", "id"))
+        self.assertIndexExists(table_name, ("stable_id",))
+        self.assertUniqueConstraintExists(table_name, ("stable_id",), value=False)
+
+    @skipUnlessDBFeature("supports_partial_indexes")
+    def test_alter_unique_together_preserves_deferred_named_unique_constraint(self):
+        app_label = "test_aluntoduc"
+        constraint_name = "aluntoduc_weight_uniq"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("weight", models.IntegerField()),
+                    ],
+                    options={
+                        "constraints": [
+                            models.UniqueConstraint(
+                                fields=["weight"],
+                                condition=models.Q(weight__gt=0),
+                                name=constraint_name,
+                            ),
+                        ],
+                    },
+                ),
+                migrations.AlterUniqueTogether("Pony", {("weight",)}),
+                migrations.AlterUniqueTogether("Pony", set()),
+            ],
+        )
+        self.assertConstraintExists(f"{app_label}_pony", constraint_name, value=False)
+        self.assertIndexNameExists(f"{app_label}_pony", constraint_name)
+
     @skipUnlessDBFeature("allows_multiple_constraints_on_same_fields")
     def test_remove_unique_together_on_pk_field(self):
         app_label = "test_rutopkf"

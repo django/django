@@ -11,3 +11,7 @@ Bugfixes
 
 * Fixed invalid encodings in multipart form submissions crashing CSRF-protected
   views rather than generating a bad request response (:ticket:`37555`).
+
+* Fixed a regression in Django 6.1 where adding and removing a
+  ``unique_together`` in the migration that created the model could crash or
+  leave incorrect indexes and constraints (:ticket:`37519`).
