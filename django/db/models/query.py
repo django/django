@@ -777,7 +777,21 @@ class QuerySet(AltersData):
 
         obj = self.model(**kwargs)
         self._for_write = True
-        obj.save(force_insert=True, using=self.db)
+        force_insert = True
+        opts = self.model._meta.concrete_model._meta
+        if len(opts.all_parents) == 1:
+            ((parent, parent_link),) = opts.parents.items()
+            parent_pk = parent._meta.pk
+            if (
+                parent_link is opts.pk
+                and parent_link.target_field is parent_pk
+                and (parent_pk.name in kwargs or parent_pk.attname in kwargs)
+                and obj._is_pk_set(parent._meta)
+                and not obj._is_pk_set(opts)
+            ):
+                # An inherited key without a parent link creates a new parent.
+                force_insert = (parent,)
+        obj.save(force_insert=force_insert, using=self.db)
         obj._state.fetch_mode = self._fetch_mode
         return obj
 

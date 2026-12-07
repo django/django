@@ -20,6 +20,19 @@ class ItalianRestaurant(Restaurant):
     serves_gnocchi = models.BooleanField(default=False)
 
 
+class ImportedFile(models.Model):
+    sha = models.CharField(max_length=40, primary_key=True)
+    name = models.CharField(max_length=100)
+
+
+class FirstFile(ImportedFile):
+    pass
+
+
+class SecondFile(ImportedFile):
+    pass
+
+
 class ParkingLot(Place):
     # An explicit link to the parent (we can control the attribute name).
     parent = models.OneToOneField(

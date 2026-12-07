@@ -7,6 +7,7 @@ from operator import attrgetter
 from unittest import expectedFailure
 
 from django import forms
+from django.db import IntegrityError, transaction
 from django.db.models import FETCH_PEERS
 from django.test import TestCase
 from django.test.utils import ignore_warnings
@@ -20,6 +21,8 @@ from .models import (
     Child,
     Congressman,
     DerivedM,
+    FirstFile,
+    ImportedFile,
     InternalCertificationAudit,
     ItalianRestaurant,
     M2MChild,
@@ -34,6 +37,7 @@ from .models import (
     Profile,
     QualityControl,
     Restaurant,
+    SecondFile,
     SelfRefChild,
     SelfRefParent,
     Senator,
@@ -624,6 +628,29 @@ class ModelInheritanceTest(TestCase):
         )
         restaurant = italian_restaurant.restaurant_ptr
         self.assertEqual(restaurant._state.fetch_mode, FETCH_PEERS)
+
+    def test_create_with_duplicate_inherited_pk(self):
+        first = FirstFile.objects.create(sha="1234", name="original")
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            SecondFile.objects.create(sha=first.pk, name="replacement")
+
+        first.refresh_from_db()
+        self.assertEqual(first.name, "original")
+        self.assertEqual(ImportedFile.objects.get(pk=first.pk).name, "original")
+        self.assertFalse(SecondFile.objects.exists())
+
+    def test_create_with_parent_link_and_inherited_pk(self):
+        for arg in ("importedfile_ptr", "importedfile_ptr_id", "pk"):
+            with self.subTest(arg=arg):
+                first = FirstFile.objects.create(sha=arg, name="original")
+                parent = first.importedfile_ptr
+                link = parent if arg == "importedfile_ptr" else parent.pk
+                second = SecondFile.objects.create(
+                    sha=parent.pk, name=parent.name, **{arg: link}
+                )
+                self.assertEqual(second.pk, first.pk)
+                self.assertEqual(SecondFile.objects.get(pk=second.pk).name, "original")
 
     def test_id_field_update_on_ancestor_change(self):
         place1 = Place.objects.create(name="House of Pasta", address="944 Fullerton")

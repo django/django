@@ -2240,6 +2240,15 @@ database, a call to ``create()`` will fail with an
 :exc:`~django.db.IntegrityError` since primary keys must be unique. Be
 prepared to handle the exception if you are using manual primary keys.
 
+.. versionchanged:: 6.2
+
+    If a model has a single concrete ancestor and its primary key links to
+    that ancestor's primary key, passing the inherited primary key field to
+    ``create()`` with the parent link unset also inserts a parent row. A
+    duplicate parent key raises :exc:`~django.db.IntegrityError`. To attach a
+    child to an existing parent, pass the parent instance through the parent
+    link field.
+
 ``get_or_create()``
 ~~~~~~~~~~~~~~~~~~~
 
