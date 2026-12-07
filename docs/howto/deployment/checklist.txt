@@ -18,11 +18,11 @@ Error reporting needs are also widely different.
 
 The following checklist includes settings that:
 
-- must be set properly for Django to provide the expected level of security;
-- are expected to be different in each environment;
-- enable optional security features;
-- enable performance optimizations;
-- provide error reporting.
+* must be set properly for Django to provide the expected level of security;
+* are expected to be different in each environment;
+* enable optional security features;
+* enable performance optimizations;
+* provide error reporting.
 
 Many of these settings are sensitive and should be treated as confidential. If
 you're releasing the source code for your project, a common practice is to

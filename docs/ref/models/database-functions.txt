@@ -156,9 +156,9 @@ and ``comment.modified``.
     The behavior of ``Greatest`` when one or more expression may be ``null``
     varies between databases:
 
-    - PostgreSQL: ``Greatest`` will return the largest non-null expression,
+    * PostgreSQL: ``Greatest`` will return the largest non-null expression,
       or ``null`` if all expressions are ``null``.
-    - SQLite, Oracle, and MySQL: If any expression is ``null``, ``Greatest``
+    * SQLite, Oracle, and MySQL: If any expression is ``null``, ``Greatest``
       will return ``null``.
 
     The PostgreSQL behavior can be emulated using ``Coalesce`` if you know
@@ -178,9 +178,9 @@ result in a database error.
     The behavior of ``Least`` when one or more expression may be ``null``
     varies between databases:
 
-    - PostgreSQL: ``Least`` will return the smallest non-null expression,
+    * PostgreSQL: ``Least`` will return the smallest non-null expression,
       or ``null`` if all expressions are ``null``.
-    - SQLite, Oracle, and MySQL: If any expression is ``null``, ``Least``
+    * SQLite, Oracle, and MySQL: If any expression is ``null``, ``Least``
       will return ``null``.
 
     The PostgreSQL behavior can be emulated using ``Coalesce`` if you know

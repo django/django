@@ -7,9 +7,9 @@ Principles
 
 The Django Project is managed by a team of volunteers pursuing three goals:
 
-- Driving the development of the Django web framework,
-- Fostering the ecosystem of Django-related software,
-- Leading the Django community in accordance with the values described in the
+* Driving the development of the Django web framework,
+* Fostering the ecosystem of Django-related software,
+* Leading the Django community in accordance with the values described in the
   `Django Code of Conduct`_.
 
 The Django Project isn't a legal entity. The `Django Software Foundation`_, a
@@ -37,21 +37,21 @@ Prerogatives
 
 Mergers hold the following prerogatives:
 
-- Merging any pull request which constitutes a `minor change`_ (small enough
+* Merging any pull request which constitutes a `minor change`_ (small enough
   not to require the use of the `DEP process`_). A Merger must not merge a
   change primarily authored by that Merger, unless the pull request has been
   approved by:
 
-  - another Merger,
-  - a steering council member,
-  - a member of the `triage & review team`_, or
-  - a member of the `security team`_.
+  * another Merger,
+  * a steering council member,
+  * a member of the `triage & review team`_, or
+  * a member of the `security team`_.
 
-- Initiating discussion of a minor change in the appropriate venue, and request
+* Initiating discussion of a minor change in the appropriate venue, and request
   that other Mergers refrain from merging it while discussion proceeds.
-- Requesting a vote of the steering council regarding any minor change if, in
+* Requesting a vote of the steering council regarding any minor change if, in
   the Merger's opinion, discussion has failed to reach a consensus.
-- Requesting a vote of the steering council when a `major change`_ (significant
+* Requesting a vote of the steering council when a `major change`_ (significant
   enough to require the use of the `DEP process`_) reaches one of its
   implementation milestones and is intended to merge.
 
@@ -72,20 +72,20 @@ to make the role of Merger sustainable.
 
 The following restrictions apply to the role of Merger:
 
-- A person must not simultaneously serve as a member of the steering council.
+* A person must not simultaneously serve as a member of the steering council.
   If a Merger is elected to the steering council, they shall cease to be a
   Merger immediately upon taking up membership in the steering council.
-- A person may serve in the roles of Releaser and Merger simultaneously.
+* A person may serve in the roles of Releaser and Merger simultaneously.
 
 The selection process, when a vacancy occurs or when the steering council deems
 it necessary to select additional persons for such a role, occur as follows:
 
-- Any member in good standing of an appropriate discussion venue, or the Django
+* Any member in good standing of an appropriate discussion venue, or the Django
   Software Foundation board acting with the input of the DSF's Fellowship
   committee, may suggest a person for consideration.
-- The steering council considers the suggestions put forth, and then any member
+* The steering council considers the suggestions put forth, and then any member
   of the steering council formally nominates a candidate for the role.
-- The steering council votes on nominees.
+* The steering council votes on nominees.
 
 Mergers may resign their role at any time, but should endeavor to provide some
 advance notice in order to allow the selection of a replacement. Termination of
@@ -95,10 +95,10 @@ vote on their nomination.
 
 Otherwise, a Merger may be removed by:
 
-- Becoming disqualified due to election to the steering council.
-- Becoming disqualified due to actions taken by the Code of Conduct committee
+* Becoming disqualified due to election to the steering council.
+* Becoming disqualified due to actions taken by the Code of Conduct committee
   of the Django Software Foundation.
-- A vote of the steering council.
+* A vote of the steering council.
 
 .. _releasers-team:
 
@@ -136,12 +136,12 @@ A person may serve in the roles of Releaser and Merger simultaneously.
 The selection process, when a vacancy occurs or when the steering council deems
 it necessary to select additional persons for such a role, occur as follows:
 
-- Any member in good standing of an appropriate discussion venue, or the Django
+* Any member in good standing of an appropriate discussion venue, or the Django
   Software Foundation board acting with the input of the DSF's Fellowship
   committee, may suggest a person for consideration.
-- The steering council considers the suggestions put forth, and then any member
+* The steering council considers the suggestions put forth, and then any member
   of the steering council formally nominates a candidate for the role.
-- The steering council votes on nominees.
+* The steering council votes on nominees.
 
 Releasers may resign their role at any time, but should endeavor to provide
 some advance notice in order to allow the selection of a replacement.
@@ -151,9 +151,9 @@ the steering council can vote on their nomination.
 
 Otherwise, a Releaser may be removed by:
 
-- Becoming disqualified due to actions taken by the Code of Conduct committee
+* Becoming disqualified due to actions taken by the Code of Conduct committee
   of the Django Software Foundation.
-- A vote of the steering council.
+* A vote of the steering council.
 
 .. _djangoproject.com: https://www.djangoproject.com/download/
 
@@ -167,10 +167,10 @@ Role
 
 The steering council is a group of experienced contributors who:
 
-- provide oversight of Django's development and release process,
-- assist in setting the direction of feature development and releases,
-- select Mergers and Releasers, and
-- have a tie-breaking vote when other decision-making processes fail.
+* provide oversight of Django's development and release process,
+* assist in setting the direction of feature development and releases,
+* select Mergers and Releasers, and
+* have a tie-breaking vote when other decision-making processes fail.
 
 Their main concern is to maintain the quality and stability of the Django Web
 Framework.
@@ -180,24 +180,24 @@ Prerogatives
 
 The steering council holds the following prerogatives:
 
-- Making a binding decision regarding any question of a technical change to
+* Making a binding decision regarding any question of a technical change to
   Django.
-- Vetoing the merging of any particular piece of code into Django or ordering
+* Vetoing the merging of any particular piece of code into Django or ordering
   the reversion of any particular merge or commit.
-- Announcing calls for proposals and ideas for the future technical direction
+* Announcing calls for proposals and ideas for the future technical direction
   of Django.
-- Selecting and removing mergers and releasers.
-- Participating in the removal of members of the steering council, when deemed
+* Selecting and removing mergers and releasers.
+* Participating in the removal of members of the steering council, when deemed
   appropriate.
-- Calling elections of the steering council outside of those which are
+* Calling elections of the steering council outside of those which are
   automatically triggered, at times when the steering council deems an election
   is appropriate.
-- Participating in modifying Django's governance (see
+* Participating in modifying Django's governance (see
   :ref:`organization-change`).
-- Declining to vote on a matter the steering council feels is unripe for a
+* Declining to vote on a matter the steering council feels is unripe for a
   binding decision, or which the steering council feels is outside the scope of
   its powers.
-- Taking charge of the governance of other technical teams within the Django
+* Taking charge of the governance of other technical teams within the Django
   open-source project, and governing those teams accordingly.
 
 Membership
@@ -206,19 +206,19 @@ Membership
 `The steering council`_ is an elected group of five experienced contributors
 who demonstrate:
 
-- A history of substantive contributions to Django or the Django ecosystem.
+* A history of substantive contributions to Django or the Django ecosystem.
   This history must begin at least 18 months prior to the individual's
   candidacy for the Steering Council, and include substantive contributions in
   at least two of these bullet points:
 
-  - Code contributions to Django projects or major third-party packages in the
+  * Code contributions to Django projects or major third-party packages in the
     Django ecosystem
-  - Reviewing pull requests and/or triaging Django project tickets
-  - Documentation, tutorials or blog posts
-  - Discussions about Django on the Django Forum
-  - Running Django-related events or user groups
+  * Reviewing pull requests and/or triaging Django project tickets
+  * Documentation, tutorials or blog posts
+  * Discussions about Django on the Django Forum
+  * Running Django-related events or user groups
 
-- A history of engagement with the direction and future of Django. This does
+* A history of engagement with the direction and future of Django. This does
   not need to be recent, but candidates who have not engaged in the past three
   years must still demonstrate an understanding of Django's changes and
   direction within those three years.
@@ -265,9 +265,9 @@ process works as follows:
 
 A member of the steering council may be removed by:
 
-- Becoming disqualified due to actions taken by the Code of Conduct committee
+* Becoming disqualified due to actions taken by the Code of Conduct committee
   of the Django Software Foundation.
-- Determining that they did not possess the qualifications of a member of the
+* Determining that they did not possess the qualifications of a member of the
   steering council. This determination must be made jointly by the other
   members of the steering council, and the `DSF Board`_. A valid determination
   of ineligibility requires that all other members of the steering council and

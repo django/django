@@ -141,8 +141,8 @@ filesystem should create a temporary directory for their own use.
 
 This option is enabled by default for Django's own test suite provided:
 
-- the OS supports it (all but Windows)
-- the database backend supports it (all the built-in backends but Oracle)
+* the OS supports it (all but Windows)
+* the database backend supports it (all the built-in backends but Oracle)
 
 Minor features
 --------------

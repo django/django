@@ -93,13 +93,13 @@ database, uses time-zone-aware datetime objects internally and translates them
 to the end user's time zone in templates and forms. Reasons for using this
 feature include:
 
-- Customizing date and time display for users around the world.
+* Customizing date and time display for users around the world.
 
-- Storing datetimes in UTC for database portability and interoperability.
+* Storing datetimes in UTC for database portability and interoperability.
   (This argument doesn't apply to PostgreSQL, because it already stores
   timestamps with time zone information in Django 1.3.)
 
-- Avoiding data corruption problems around DST transitions.
+* Avoiding data corruption problems around DST transitions.
 
 Time zone support is enabled by default in new projects created with
 :cli:`startproject`. If you want to use this feature in an existing
@@ -549,8 +549,8 @@ Two new date format strings
 Two new :tfilter:`date` formats were added for use in template filters,
 template tags and :doc:`/topics/i18n/formatting`:
 
-- ``e`` -- the name of the timezone of the given datetime object
-- ``o`` -- the ISO 8601 year number
+* ``e`` -- the name of the timezone of the given datetime object
+* ``o`` -- the ISO 8601 year number
 
 Please make sure to update your :ref:`custom format files
 <custom-format-files>` if they contain either ``e`` or ``o`` in a format

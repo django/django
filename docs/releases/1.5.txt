@@ -97,9 +97,9 @@ be sure we covered all possible uses of Django.
 Some features of Django aren't available because they depend on third-party
 software that hasn't been ported to Python 3 yet, including:
 
-- the MySQL database backend (depends on MySQLdb)
-- :class:`~django.db.models.ImageField` (depends on PIL)
-- :class:`~django.test.LiveServerTestCase` (depends on Selenium WebDriver)
+* the MySQL database backend (depends on MySQLdb)
+* :class:`~django.db.models.ImageField` (depends on PIL)
+* :class:`~django.test.LiveServerTestCase` (depends on Selenium WebDriver)
 
 Further, Django's more than a web framework; it's an ecosystem of pluggable
 components. At this point, very few third-party applications have been ported
@@ -490,12 +490,12 @@ in some circumstances.
 JSON-related features in Django 1.4 always used ``django.utils.simplejson``.
 This module was actually:
 
-- A system version of ``simplejson``, if one was available (i.e. ``import
+* A system version of ``simplejson``, if one was available (i.e. ``import
   simplejson`` works), if it was more recent than Django's built-in copy or it
   had the C speedups, or
-- The :mod:`json` module from the standard library, if it was available (i.e.
+* The :mod:`json` module from the standard library, if it was available (i.e.
   Python 2.6 or greater), or
-- A built-in copy of version 2.0.7 of ``simplejson``.
+* A built-in copy of version 2.0.7 of ``simplejson``.
 
 In Django 1.5, those features use Python's :mod:`json` module, which is based
 on version 2.0.9 of ``simplejson``.
@@ -504,10 +504,10 @@ There are no known incompatibilities between Django's copy of version 2.0.7 and
 Python's copy of version 2.0.9. However, there are some incompatibilities
 between other versions of ``simplejson``:
 
-- While the ``simplejson`` API is documented as always returning Unicode
+* While the ``simplejson`` API is documented as always returning Unicode
   strings, the optional C implementation can return a bytestring. This was
   fixed in Python 2.7.
-- ``simplejson.JSONEncoder`` gained a ``namedtuple_as_object`` keyword
+* ``simplejson.JSONEncoder`` gained a ``namedtuple_as_object`` keyword
   argument in version 2.2.
 
 More information on these incompatibilities is available in
