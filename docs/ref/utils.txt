@@ -137,13 +137,13 @@ need to distinguish caches by the ``Accept-language`` header.
 
 The functions defined in this module share the following properties:
 
-- They accept strings in ISO 8601 date/time formats (or some close
+* They accept strings in ISO 8601 date/time formats (or some close
   alternatives) and return objects from the corresponding classes in Python's
   :mod:`datetime` module.
-- They raise :exc:`ValueError` if their input is well formatted but isn't a
+* They raise :exc:`ValueError` if their input is well formatted but isn't a
   valid date or time.
-- They return ``None`` if it isn't well formatted at all.
-- They accept up to picosecond resolution in input, but they truncate it to
+* They return ``None`` if it isn't well formatted at all.
+* They accept up to picosecond resolution in input, but they truncate it to
   microseconds, since that's what Python supports.
 
 .. function:: parse_date(value)

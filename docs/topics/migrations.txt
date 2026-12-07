@@ -817,10 +817,10 @@ in their database.
 
 You can then transition the squashed migration to a normal migration by:
 
-- Deleting all the migration files it replaces.
-- Updating all migrations that depend on the deleted migrations to depend on
+* Deleting all the migration files it replaces.
+* Updating all migrations that depend on the deleted migrations to depend on
   the squashed migration instead.
-- Removing the ``replaces`` attribute in the ``Migration`` class of the
+* Removing the ``replaces`` attribute in the ``Migration`` class of the
   squashed migration (this is how Django tells that it is a squashed
   migration).
 
@@ -853,42 +853,42 @@ for basic values, and doesn't specify import paths).
 
 Django can serialize the following:
 
-- ``int``, ``float``, ``bool``, ``str``, ``bytes``, ``None``, ``NoneType``
-- ``list``, ``set``, ``tuple``, ``dict``, ``frozendict``, ``range``
-- ``datetime.date``, ``datetime.time``, and ``datetime.datetime`` instances
+* ``int``, ``float``, ``bool``, ``str``, ``bytes``, ``None``, ``NoneType``
+* ``list``, ``set``, ``tuple``, ``dict``, ``frozendict``, ``range``
+* ``datetime.date``, ``datetime.time``, and ``datetime.datetime`` instances
   (include those that are timezone-aware)
-- :class:`zoneinfo.ZoneInfo` instances
-- ``decimal.Decimal`` instances
-- ``enum.Enum``  and ``enum.Flag`` instances
-- ``uuid.UUID`` instances
-- :func:`functools.partial` and :class:`functools.partialmethod` instances
+* :class:`zoneinfo.ZoneInfo` instances
+* ``decimal.Decimal`` instances
+* ``enum.Enum``  and ``enum.Flag`` instances
+* ``uuid.UUID`` instances
+* :func:`functools.partial` and :class:`functools.partialmethod` instances
   which have serializable ``func``, ``args``, and ``keywords`` values
-- Pure and concrete path objects from :mod:`pathlib`. Concrete paths are
+* Pure and concrete path objects from :mod:`pathlib`. Concrete paths are
   converted to their pure path equivalent, e.g. :class:`pathlib.PosixPath` to
   :class:`pathlib.PurePosixPath`
-- :class:`os.PathLike` instances, e.g. :class:`os.DirEntry`, which are
+* :class:`os.PathLike` instances, e.g. :class:`os.DirEntry`, which are
   converted to ``str`` or ``bytes`` using :func:`os.fspath`
-- ``LazyObject`` instances which wrap a serializable value
-- Enumeration types (e.g. ``TextChoices`` or ``IntegerChoices``) instances
-- Any Django field
-- Any function or method reference (e.g. ``datetime.datetime.today``) (must be
+* ``LazyObject`` instances which wrap a serializable value
+* Enumeration types (e.g. ``TextChoices`` or ``IntegerChoices``) instances
+* Any Django field
+* Any function or method reference (e.g. ``datetime.datetime.today``) (must be
   in module's top-level scope)
 
-  - Functions may be decorated if wrapped properly, i.e. using
+  * Functions may be decorated if wrapped properly, i.e. using
     :func:`functools.wraps`
-  - The :func:`functools.cache` and :func:`functools.lru_cache` decorators are
+  * The :func:`functools.cache` and :func:`functools.lru_cache` decorators are
     explicitly supported
 
-- Unbound methods used from within the class body
-- Any class reference (must be in module's top-level scope)
-- Anything with a custom ``deconstruct()`` method
+* Unbound methods used from within the class body
+* Any class reference (must be in module's top-level scope)
+* Anything with a custom ``deconstruct()`` method
   (:ref:`see below <custom-deconstruct-method>`)
 
 Django cannot serialize:
 
-- Nested classes
-- Arbitrary class instances (e.g. ``MyClass(4.3, 5.7)``)
-- Lambdas
+* Nested classes
+* Arbitrary class instances (e.g. ``MyClass(4.3, 5.7)``)
+* Lambdas
 
 .. _custom-migration-serializers:
 

@@ -89,9 +89,9 @@ as operations on a string of characters, full text search looks at the actual
 words. Depending on the system used, it's likely to use some of the following
 ideas:
 
-- Ignoring "stop words" such as "a", "the", "and".
-- Stemming words, so that "pony" and "ponies" are considered similar.
-- Weighting words based on different criteria such as how frequently they
+* Ignoring "stop words" such as "a", "the", "and".
+* Stemming words, so that "pony" and "ponies" are considered similar.
+* Weighting words based on different criteria such as how frequently they
   appear in the text, or the importance of the fields, such as the title or
   keywords, that they appear in.
 

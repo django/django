@@ -590,9 +590,9 @@ Specifically, a ``Response`` object has the following attributes:
         The values are (type, value, traceback), the same as returned by
         Python's :func:`sys.exc_info`. Their meanings are:
 
-        - *type*: The type of the exception.
-        - *value*: The exception instance.
-        - *traceback*: A traceback object which encapsulates the call stack at
+        * *type*: The type of the exception.
+        * *value*: The exception instance.
+        * *traceback*: A traceback object which encapsulates the call stack at
           the point where the exception originally occurred.
 
         If no exception occurred, then ``exc_info`` will be ``None``.

@@ -352,9 +352,9 @@ you can subclass ``Choices`` and the required concrete data type, e.g.
 
 There are some additional caveats to be aware of:
 
-- Enumeration types do not support :ref:`named groups
+* Enumeration types do not support :ref:`named groups
   <field-choices-named-groups>`.
-- Because an enumeration with a concrete data type requires all values to match
+* Because an enumeration with a concrete data type requires all values to match
   the type, overriding the :ref:`blank label <field-choices-blank-label>`
   cannot be achieved by creating a member with a value of ``None``. Instead,
   set the ``__empty__`` attribute on the class::
