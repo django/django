@@ -478,6 +478,21 @@ class NonAggregateAnnotationTestCase(TestCase):
                 )
             )
 
+    def test_annotation_after_relation(self):
+        qs = Book.objects.annotate(other_name=F("name"))
+        lookup_msg = "Unsupported lookup 'other_name' for ForeignKey"
+        field_msg = "Cannot resolve keyword 'other_name' into field."
+        tests = [
+            ("filter", qs.filter, Q(publisher__other_name="Apress"), lookup_msg),
+            ("exclude", qs.exclude, Q(publisher__other_name="Apress"), lookup_msg),
+            ("order_by", qs.order_by, "publisher__other_name", field_msg),
+            ("values", qs.values, "publisher__other_name", field_msg),
+            ("F()", qs.filter, Q(name=F("publisher__other_name")), field_msg),
+        ]
+        for name, method, arg, msg in tests:
+            with self.subTest(name), self.assertRaisesMessage(FieldError, msg):
+                list(method(arg))
+
     def test_values_wrong_annotation(self):
         expected_message = (
             "Cannot resolve keyword 'annotation_typo' into field. Choices are: %s"
@@ -1701,6 +1716,21 @@ class AliasTests(TestCase):
             with self.subTest(crafted_alias):
                 with self.assertRaisesMessage(ValueError, msg):
                     Book.objects.alias(**{crafted_alias: FilteredRelation("authors")})
+
+    def test_alias_after_relation(self):
+        qs = Book.objects.alias(other_name=F("name"))
+        lookup_msg = "Unsupported lookup 'other_name' for ForeignKey"
+        field_msg = "Cannot resolve keyword 'other_name' into field."
+        tests = [
+            ("filter", qs.filter, Q(publisher__other_name="Apress"), lookup_msg),
+            ("exclude", qs.exclude, Q(publisher__other_name="Apress"), lookup_msg),
+            ("order_by", qs.order_by, "publisher__other_name", field_msg),
+            ("values", qs.values, "publisher__other_name", field_msg),
+            ("F()", qs.filter, Q(name=F("publisher__other_name")), field_msg),
+        ]
+        for name, method, arg, msg in tests:
+            with self.subTest(name), self.assertRaisesMessage(FieldError, msg):
+                list(method(arg))
 
     def test_values_wrong_alias(self):
         expected_message = (

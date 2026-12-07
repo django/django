@@ -1793,7 +1793,7 @@ class Query(BaseExpression):
                     raise FieldDoesNotExist
                 field = opts.get_field(name)
             except FieldDoesNotExist:
-                if name in self.annotations:
+                if pos == 0 and name in self.annotations:
                     field = self.annotations[name].output_field
                 elif name in self._filtered_relations and pos == 0:
                     filtered_relation = self._filtered_relations[name]
