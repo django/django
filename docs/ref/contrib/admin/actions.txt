@@ -415,10 +415,10 @@ as long as the user passes at least one of the checks.
 
 Available values for ``permissions`` and the corresponding method checks are:
 
-- ``'add'``: :meth:`.ModelAdmin.has_add_permission`
-- ``'change'``: :meth:`.ModelAdmin.has_change_permission`
-- ``'delete'``: :meth:`.ModelAdmin.has_delete_permission`
-- ``'view'``: :meth:`.ModelAdmin.has_view_permission`
+* ``'add'``: :meth:`.ModelAdmin.has_add_permission`
+* ``'change'``: :meth:`.ModelAdmin.has_change_permission`
+* ``'delete'``: :meth:`.ModelAdmin.has_delete_permission`
+* ``'view'``: :meth:`.ModelAdmin.has_view_permission`
 
 You can specify any other value as long as you implement a corresponding
 ``has_<value>_permission(self, request)`` method on the ``ModelAdmin``.

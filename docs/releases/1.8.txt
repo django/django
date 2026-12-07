@@ -1742,12 +1742,12 @@ remove usage of these features.
 
 * The following transaction management APIs are removed:
 
-  - ``TransactionMiddleware``
-  - the decorators and context managers ``autocommit``, ``commit_on_success``,
+  * ``TransactionMiddleware``
+  * the decorators and context managers ``autocommit``, ``commit_on_success``,
     and ``commit_manually``, defined in ``django.db.transaction``
-  - the functions ``commit_unless_managed`` and ``rollback_unless_managed``,
+  * the functions ``commit_unless_managed`` and ``rollback_unless_managed``,
     also defined in ``django.db.transaction``
-  - the ``TRANSACTIONS_MANAGED`` setting
+  * the ``TRANSACTIONS_MANAGED`` setting
 
 * The :ttag:`cycle` and :ttag:`firstof` template tags auto-escape their
   arguments.
@@ -1774,11 +1774,11 @@ remove usage of these features.
 
 * The following private APIs are removed:
 
-  - ``django.db.backend``
-  - ``django.db.close_connection()``
-  - ``django.db.backends.creation.BaseDatabaseCreation.set_autocommit()``
-  - ``django.db.transaction.is_managed()``
-  - ``django.db.transaction.managed()``
+  * ``django.db.backend``
+  * ``django.db.close_connection()``
+  * ``django.db.backends.creation.BaseDatabaseCreation.set_autocommit()``
+  * ``django.db.transaction.is_managed()``
+  * ``django.db.transaction.managed()``
 
 * ``django.forms.widgets.RadioInput`` is removed.
 

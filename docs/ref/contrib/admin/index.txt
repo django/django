@@ -2311,29 +2311,29 @@ return the uncompressed versions of the various JavaScript files, including
 adds some of its own (the shared features are actually defined in the
 ``BaseModelAdmin`` superclass). The shared features are:
 
-- :attr:`~InlineModelAdmin.form`
-- :attr:`~ModelAdmin.fieldsets`
-- :attr:`~ModelAdmin.fields`
-- :attr:`~ModelAdmin.formfield_overrides`
-- :attr:`~ModelAdmin.delete_confirmation_max_display`
-- :attr:`~ModelAdmin.exclude`
-- :attr:`~ModelAdmin.filter_horizontal`
-- :attr:`~ModelAdmin.filter_vertical`
-- :attr:`~ModelAdmin.ordering`
-- :attr:`~ModelAdmin.prepopulated_fields`
-- :meth:`~ModelAdmin.get_exclude`
-- :meth:`~ModelAdmin.get_fieldsets`
-- :meth:`~ModelAdmin.get_queryset`
-- :attr:`~ModelAdmin.radio_fields`
-- :attr:`~ModelAdmin.readonly_fields`
-- :attr:`~ModelAdmin.view_on_site`
-- :attr:`~ModelAdmin.empty_value_display`
-- :attr:`~ModelAdmin.autocomplete_fields`
-- :attr:`~InlineModelAdmin.raw_id_fields`
-- :meth:`~ModelAdmin.formfield_for_choice_field`
-- :meth:`~ModelAdmin.formfield_for_foreignkey`
-- :meth:`~ModelAdmin.formfield_for_manytomany`
-- :meth:`~ModelAdmin.has_module_permission`
+* :attr:`~InlineModelAdmin.form`
+* :attr:`~ModelAdmin.fieldsets`
+* :attr:`~ModelAdmin.fields`
+* :attr:`~ModelAdmin.formfield_overrides`
+* :attr:`~ModelAdmin.delete_confirmation_max_display`
+* :attr:`~ModelAdmin.exclude`
+* :attr:`~ModelAdmin.filter_horizontal`
+* :attr:`~ModelAdmin.filter_vertical`
+* :attr:`~ModelAdmin.ordering`
+* :attr:`~ModelAdmin.prepopulated_fields`
+* :meth:`~ModelAdmin.get_exclude`
+* :meth:`~ModelAdmin.get_fieldsets`
+* :meth:`~ModelAdmin.get_queryset`
+* :attr:`~ModelAdmin.radio_fields`
+* :attr:`~ModelAdmin.readonly_fields`
+* :attr:`~ModelAdmin.view_on_site`
+* :attr:`~ModelAdmin.empty_value_display`
+* :attr:`~ModelAdmin.autocomplete_fields`
+* :attr:`~InlineModelAdmin.raw_id_fields`
+* :meth:`~ModelAdmin.formfield_for_choice_field`
+* :meth:`~ModelAdmin.formfield_for_foreignkey`
+* :meth:`~ModelAdmin.formfield_for_manytomany`
+* :meth:`~ModelAdmin.has_module_permission`
 
 The ``InlineModelAdmin`` class adds or customizes:
 
