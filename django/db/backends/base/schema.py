@@ -676,6 +676,8 @@ class BaseDatabaseSchemaEditor:
                     and all(
                         deferred.references_column(table, column) for column in columns
                     )
+                    and isinstance(deferred.parts.get("name"), IndexName)
+                    and deferred.parts["name"].suffix == "_uniq"
                     and deferred.parts["columns"].columns == columns
                 ):
                     self.deferred_sql.remove(deferred)
