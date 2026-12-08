@@ -321,9 +321,20 @@ class DeferredAttribute:
                 .values_list(attname, flat=True)
                 .in_bulk([i.pk for i in to_fetch])
             )
+            missing_by_group = {}
             for instance in to_fetch:
                 if instance.pk in value_by_pk:
                     setattr(instance, attname, value_by_pk[instance.pk])
+                elif peers := instance._state.peers:
+                    # Missing rows must not cause later peers to load the
+                    # same batch again.
+                    _, missing = missing_by_group.setdefault(
+                        id(peers), (peers, set())
+                    )
+                    missing.add(id(instance))
+                    instance._state.peers = ()
+            for peers, missing in missing_by_group.values():
+                peers[:] = [ref for ref in peers if id(ref()) not in missing]
 
 
 class class_or_instance_method:
