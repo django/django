@@ -648,7 +648,8 @@ parameters are considered to be unique pages and are cached separately. A
 ``HEAD`` request may receive a cached ``GET`` response for the same URL when
 the response headers for both methods are the same. A ``QUERY`` response will
 always be cached independently of any ``GET`` or ``HEAD`` response for the same
-URL.
+URL. ``QUERY`` requests whose body exceeds
+:setting:`DATA_UPLOAD_MAX_MEMORY_SIZE` aren't cached.
 
 .. versionchanged:: 6.2
 
