@@ -1,7 +1,9 @@
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
 from django.core.exceptions import ImproperlyConfigured
+from django.middleware.csp import ContentSecurityPolicyMiddleware
 from django.utils.csp import _csp_policy_contains_nonce
+from django.utils.module_loading import import_string
 
 CROSS_ORIGIN_OPENER_POLICY_VALUES = {
     "same-origin",
@@ -183,9 +185,18 @@ def _xframe_middleware():
 
 
 def _csp_middleware():
-    return (
-        "django.middleware.csp.ContentSecurityPolicyMiddleware" in settings.MIDDLEWARE
-    )
+    for middleware in settings.MIDDLEWARE:
+        if middleware == "django.middleware.csp.ContentSecurityPolicyMiddleware":
+            return True
+        try:
+            middleware_class = import_string(middleware)
+        except (AttributeError, ImportError):
+            continue
+        if isinstance(middleware_class, type) and issubclass(
+            middleware_class, ContentSecurityPolicyMiddleware
+        ):
+            return True
+    return False
 
 
 def _csp_context_processor_configured():

@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.checks.messages import Error, Warning
 from django.core.checks.security import base, csrf, sessions
 from django.core.management.utils import get_random_secret_key
+from django.middleware.csp import ContentSecurityPolicyMiddleware
 from django.test import SimpleTestCase
 from django.test.utils import override_settings
 from django.utils.csp import CSP
@@ -704,6 +705,10 @@ class CheckCrossOriginOpenerPolicyTest(SimpleTestCase):
         self.assertEqual(base.check_cross_origin_opener_policy(None), [base.E024])
 
 
+class CustomContentSecurityPolicyMiddleware(ContentSecurityPolicyMiddleware):
+    pass
+
+
 class CheckSecureCSPTests(SimpleTestCase):
     """Tests for the CSP settings check function."""
 
@@ -855,6 +860,17 @@ class CheckSecureCSPTests(SimpleTestCase):
     )
     def test_secure_csp_without_middleware(self):
         self.assertEqual(base.check_csp_middleware(None), [base.W028])
+
+    @override_settings(
+        MIDDLEWARE=[
+            "check_framework.test_security.CustomContentSecurityPolicyMiddleware"
+        ],
+        SECURE_CSP={"default-src": [CSP.SELF]},
+        SECURE_CSP_REPORT_ONLY={},
+    )
+    def test_secure_csp_with_middleware_subclass(self):
+        """A ContentSecurityPolicyMiddleware subclass doesn't trigger W028."""
+        self.assertEqual(base.check_csp_middleware(None), [])
 
     @override_settings(
         MIDDLEWARE=[],
