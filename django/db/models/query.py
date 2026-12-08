@@ -1362,7 +1362,22 @@ class QuerySet(AltersData):
         if id_list is not None:
             filter_key = "{}__in".format(field_name)
             id_list = tuple(id_list)
-            batch_size = connections[self.db].ops.bulk_batch_size([opts.pk], id_list)
+            connection = connections[self.db]
+            batch_size = connection.ops.bulk_batch_size([opts.pk], id_list)
+            max_params = connection.features.max_query_params
+            if max_params is not None and id_list:
+                compiler = qs.query.clone().get_compiler(using=connection.alias)
+                try:
+                    _, params = compiler.as_sql()
+                except exceptions.EmptyResultSet:
+                    params = ()
+                # Reserve parameters already used by the queryset.
+                available_params = max_params - len(params)
+                params_per_id = len(opts.pk_fields) if field_name == "pk" else 1
+                batch_size = min(
+                    batch_size or len(id_list),
+                    max(1, available_params // params_per_id),
+                )
             # If the database has a limit on the number of query parameters
             # (e.g. SQLite), retrieve objects in batches if necessary.
             if batch_size and batch_size < len(id_list):

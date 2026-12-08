@@ -221,6 +221,74 @@ class LookupTests(TestCase):
         with self.assertNumQueries(expected_num_queries):
             self.assertEqual(Author.objects.in_bulk(authors), authors)
 
+    def test_in_bulk_filtered_parameter_limit(self):
+        articles = [self.a1, self.a2, self.a3, self.a4]
+        ids = [article.pk for article in articles]
+        expected = {article.pk: article for article in articles}
+
+        def check_params(execute, sql, params, many, context):
+            self.assertLessEqual(len(params or ()), 4)
+            return execute(sql, params, many, context)
+
+        with (
+            mock.patch.object(type(connection.features), "max_query_params", 4),
+            connection.execute_wrapper(check_params),
+        ):
+            with self.assertNumQueries(1):
+                self.assertEqual(Article.objects.in_bulk(ids), expected)
+
+            with self.assertNumQueries(2):
+                self.assertEqual(
+                    Article.objects.filter(author=self.au1).in_bulk(ids),
+                    expected,
+                )
+
+            with self.assertNumQueries(2):
+                self.assertEqual(
+                    Article.objects.filter(
+                        author=self.au1, headline__startswith="Article"
+                    ).in_bulk(ids),
+                    expected,
+                )
+
+            with self.assertNumQueries(0):
+                self.assertEqual(
+                    Article.objects.filter(author=self.au1).in_bulk([]),
+                    {},
+                )
+
+    def test_in_bulk_parameter_limit_with_annotations(self):
+        articles = [self.a1, self.a2, self.a3, self.a4]
+        ids = [article.pk for article in articles]
+
+        def check_params(execute, sql, params, many, context):
+            self.assertLessEqual(len(params or ()), 4)
+            return execute(sql, params, many, context)
+
+        with (
+            mock.patch.object(type(connection.features), "max_query_params", 4),
+            connection.execute_wrapper(check_params),
+        ):
+            with self.assertNumQueries(2):
+                self.assertEqual(
+                    Article.objects.annotate(marker=Value("test"))
+                    .values_list("marker", flat=True)
+                    .in_bulk(ids),
+                    dict.fromkeys(ids, "test"),
+                )
+
+            with self.assertNumQueries(2):
+                self.assertEqual(
+                    Article.objects.filter(author=self.au1).in_bulk(
+                        [article.slug for article in articles],
+                        field_name="slug",
+                    ),
+                    {article.slug: article for article in articles},
+                )
+
+            with self.assertNumQueries(0):
+                self.assertEqual(Article.objects.none().in_bulk(ids), {})
+
     def test_in_bulk_with_field(self):
         self.assertEqual(
             Article.objects.in_bulk(
