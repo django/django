@@ -793,7 +793,7 @@ class QuerySet(AltersData):
                     if link_value is not None and not isinstance(
                         link_value, DatabaseDefault
                     ):
-                        # A link can attach an ancestor shared by several paths.
+                        # A link can attach an ancestor shared across paths.
                         linked_parents.add(parent)
                         linked_parents.update(parent_opts.all_parents)
                     elif (
