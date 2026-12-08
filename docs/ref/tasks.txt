@@ -86,9 +86,8 @@ The ``task`` decorator
     .. attribute:: Task.run_after
 
         The earliest time the ``Task`` will be executed. This can be a
-        :class:`timedelta <datetime.timedelta>`, which is used relative to the
-        current time, a timezone-aware :class:`datetime <datetime.datetime>`,
-        or ``None`` if not constrained. Defaults to ``None``.
+        timezone-aware :class:`datetime <datetime.datetime>`, or ``None`` if
+        not constrained. Defaults to ``None``.
 
         This attribute can be set using :meth:`~Task.using`.
 
