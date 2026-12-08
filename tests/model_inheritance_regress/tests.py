@@ -19,9 +19,11 @@ from .models import (
     BirthdayParty,
     BusStation,
     Child,
+    CombinedFile,
     Congressman,
     DerivedM,
     FirstFile,
+    GrandChild,
     ImportedFile,
     InternalCertificationAudit,
     ItalianRestaurant,
@@ -639,6 +641,70 @@ class ModelInheritanceTest(TestCase):
         self.assertEqual(first.name, "original")
         self.assertEqual(ImportedFile.objects.get(pk=first.pk).name, "original")
         self.assertFalse(SecondFile.objects.exists())
+
+    def test_create_grandchild_with_duplicate_inherited_pk(self):
+        first = FirstFile.objects.create(sha="1234", name="original")
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            GrandChild.objects.create(sha=first.pk, name="replacement")
+
+        first.refresh_from_db()
+        imported = ImportedFile.objects.get(pk=first.pk)
+        self.assertEqual((first.sha, first.name), ("1234", "original"))
+        self.assertEqual((imported.sha, imported.name), ("1234", "original"))
+        self.assertIs(GrandChild.objects.exists(), False)
+
+    def test_create_grandchild_with_fresh_inherited_pk(self):
+        grandchild = GrandChild.objects.create(sha="1234", name="original")
+
+        self.assertEqual(grandchild.pk, "1234")
+        self.assertEqual(GrandChild.objects.get(pk=grandchild.pk).name, "original")
+
+    def test_create_grandchild_with_parent_link_and_inherited_pk(self):
+        for arg in ("firstfile_ptr", "firstfile_ptr_id", "pk"):
+            with self.subTest(arg=arg):
+                first = FirstFile.objects.create(sha=arg, name="original")
+                link = first if arg == "firstfile_ptr" else first.pk
+                grandchild = GrandChild.objects.create(
+                    sha=first.sha, name=first.name, **{arg: link}
+                )
+                self.assertEqual(grandchild.pk, first.pk)
+                self.assertEqual(GrandChild.objects.get(pk=first.pk).name, "original")
+
+    def test_create_grandchild_with_ancestor_link_and_inherited_pk(self):
+        imported = ImportedFile.objects.create(sha="1234", name="original")
+
+        grandchild = GrandChild.objects.create(
+            importedfile_ptr_id=imported.pk, sha=imported.pk, name=imported.name
+        )
+
+        self.assertEqual(grandchild.pk, imported.pk)
+        self.assertEqual(GrandChild.objects.get(pk=imported.pk).name, "original")
+
+    def test_create_with_parent_link_on_one_inheritance_path(self):
+        imported = ImportedFile.objects.create(sha="1234", name="original")
+
+        combined = CombinedFile.objects.create(
+            importedfile_ptr_two=imported, sha=imported.pk, name=imported.name
+        )
+
+        self.assertEqual(combined.pk, imported.pk)
+        combined.refresh_from_db()
+        self.assertEqual(combined.firstfile_ptr.pk, imported.pk)
+        self.assertEqual(combined.importedfile_ptr_two, imported)
+        self.assertEqual(combined.name, "original")
+
+    def test_create_with_duplicate_unlinked_parent_on_other_inheritance_path(self):
+        first = FirstFile.objects.create(sha="1234", name="original")
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            CombinedFile.objects.create(
+                importedfile_ptr_two_id=first.pk, sha=first.sha, name="replacement"
+            )
+
+        first.refresh_from_db()
+        self.assertEqual(first.name, "original")
+        self.assertIs(CombinedFile.objects.exists(), False)
 
     def test_create_with_parent_link_and_inherited_pk(self):
         for arg in ("importedfile_ptr", "importedfile_ptr_id", "pk"):

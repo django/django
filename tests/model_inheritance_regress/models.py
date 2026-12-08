@@ -29,8 +29,18 @@ class FirstFile(ImportedFile):
     pass
 
 
+class GrandChild(FirstFile):
+    pass
+
+
 class SecondFile(ImportedFile):
     pass
+
+
+class CombinedFile(FirstFile, ImportedFile):
+    importedfile_ptr_two = models.OneToOneField(
+        ImportedFile, models.CASCADE, parent_link=True
+    )
 
 
 class ParkingLot(Place):
