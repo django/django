@@ -291,7 +291,7 @@ class ForwardManyToOneDescriptor:
         is_cached = self.is_cached
         missing_instances = []
         for instance in instances:
-            if is_cached(instance) or not instance._state.peers:
+            if is_cached(instance):
                 continue
             try:
                 self.field.get_local_related_value(instance)
@@ -582,7 +582,7 @@ class ReverseOneToOneDescriptor:
         is_cached = self.is_cached
         missing_instances = []
         for instance in instances:
-            if is_cached(instance) or not instance._state.peers:
+            if is_cached(instance):
                 continue
             try:
                 self.related.field.get_foreign_related_value(instance)

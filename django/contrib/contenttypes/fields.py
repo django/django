@@ -293,7 +293,7 @@ class GenericForeignKeyDescriptor:
         fk_attname = self.field.model._meta.get_field(self.field.fk_field).attname
         missing_instances = []
         for instance in instances:
-            if is_cached(instance) or not instance._state.peers:
+            if is_cached(instance):
                 continue
             try:
                 getattr(instance, ct_attname)

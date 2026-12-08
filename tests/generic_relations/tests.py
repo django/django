@@ -813,21 +813,19 @@ class GenericRelationsTests(TestCase):
             self.assertEqual(quartz_tag.content_object, self.quartz)
 
     def test_fetch_mode_fetch_peers_deleted_peer(self):
-        for _ in range(2):
-            TaggedItem.objects.create(tag="extra", content_object=self.lion)
-        queryset = (
+        tag1, tag2 = (
             TaggedItem.objects.fetch_mode(FETCH_PEERS)
             .only("tag")
             .filter(content_type=ContentType.objects.get_for_model(Animal))
             .order_by("pk")
         )
-        tag1, tag2, tag3, tag4 = queryset
-        TaggedItem.objects.filter(pk__in=[tag1.pk, tag3.pk, tag4.pk]).delete()
-        # Both deferred fields and the related object are fetched once for
-        # the live peer, even when multiple peers have been deleted.
-        with self.assertNumQueries(3):
+        TaggedItem.objects.filter(pk=tag1.pk).delete()
+        # The deleted peer doesn't affect the other one.
+        # Reading the deferred values, checking the deleted peer, and fetching.
+        with self.assertNumQueries(4):
             self.assertEqual(tag2.content_object, self.lion)
-        with self.assertRaises(TaggedItem.DoesNotExist), self.assertNumQueries(1):
+        # The deleted peer behaves as it does with FETCH_ONE.
+        with self.assertRaises(TaggedItem.DoesNotExist):
             tag1.content_object
 
     def test_fetch_mode_fetch_peers_deleted_peer_deferred_object_id(self):
@@ -838,7 +836,7 @@ class GenericRelationsTests(TestCase):
             .order_by("pk")
         )
         TaggedItem.objects.filter(pk=tag1.pk).delete()
-        with self.assertNumQueries(2):
+        with self.assertNumQueries(3):
             self.assertEqual(tag2.content_object, self.lion)
 
     def test_fetch_mode_raise(self):

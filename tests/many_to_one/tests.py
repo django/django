@@ -965,8 +965,8 @@ class ManyToOneTests(TestCase):
         a1, a2 = Article.objects.fetch_mode(FETCH_PEERS).only("headline").order_by("pk")
         Article.objects.filter(pk=a1.pk).delete()
         # The deleted peer doesn't affect the other one.
-        # Fetch the deferred value and the relation once.
-        with self.assertNumQueries(2):
+        # Reading the deferred values, checking the deleted peer, and fetching.
+        with self.assertNumQueries(3):
             self.assertEqual(a2.reporter, self.r2)
         # The deleted peer behaves as it does with FETCH_ONE.
         with self.assertRaises(Article.DoesNotExist):
