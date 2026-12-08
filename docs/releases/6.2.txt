@@ -461,6 +461,11 @@ Models
   ``ValidationError`` instead of being silently accepted, and surrounding
   whitespace is stripped.
 
+* To facilitate the deprecation of
+  :meth:`~django.db.models.query.QuerySet.extra`, using the same alias in
+  ``extra()`` and :meth:`~django.db.models.query.QuerySet.annotate` raises a
+  :class:`~django.core.exceptions.FieldError`.
+
 Requests and responses
 ----------------------
 

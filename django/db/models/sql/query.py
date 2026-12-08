@@ -1220,6 +1220,13 @@ class Query(BaseExpression):
             self.append_annotation_mask([alias])
         else:
             self.set_annotation_mask(set(self.annotation_select).difference({alias}))
+        # RemovedInDjango2029Warning: When the deprecation ends remove this
+        # error.
+        if isinstance(self.annotations.get(alias), _ExtraRawSQL):
+            raise FieldError(
+                f"Bad argument to annotate(): {alias!r} was already "
+                f"registered via extra()."
+            )
         self.annotations[alias] = annotation
         if select and self.selected:
             self.selected[alias] = alias
@@ -2473,7 +2480,14 @@ class Query(BaseExpression):
                 annotations[name] = (entry, entry_params)
             annotate_repr_members = []
             for name, (entry, entry_params) in annotations.items():
-                self.annotations[name] = _ExtraRawSQL(entry, entry_params)
+                existing_anno = self.annotations.get(name)
+                if existing_anno is None or isinstance(existing_anno, _ExtraRawSQL):
+                    self.annotations[name] = _ExtraRawSQL(entry, entry_params)
+                else:
+                    raise FieldError(
+                        f"Bad argument to extra(): {name!r} was already "
+                        f"registered via annotate()."
+                    )
                 annotate_repr_members.append(f"{name}=RawSQL({entry!r}, <params>)")
             annotate_repr = ", ".join(annotate_repr_members)
             warnings.warn(

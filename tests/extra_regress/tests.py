@@ -1,6 +1,8 @@
 import datetime
 
 from django.contrib.auth.models import User
+from django.core.exceptions import FieldError
+from django.db.models import Value
 from django.db.models.sql.query import Query
 from django.test import SimpleTestCase, TestCase, ignore_warnings
 from django.utils.deprecation import RemovedInDjango2029Warning
@@ -472,6 +474,23 @@ class ExtraRegressTests(TestCase):
         self.assertSequenceEqual(
             qs.order_by("-second_extra").values_list("first"), [("a",), ("a",)]
         )
+
+    def test_extra_then_annotate_raises_for_same_alias(self):
+        msg = "Bad argument to annotate(): 'clash' was already registered via extra()."
+        with self.assertRaisesMessage(FieldError, msg):
+            TestObject.objects.extra(select={"clash": "a"}).annotate(clash=Value("a"))
+
+    def test_annotate_then_extra_raises_for_same_alias(self):
+        msg = "Bad argument to extra(): 'clash' was already registered via annotate()."
+        with self.assertRaisesMessage(FieldError, msg):
+            TestObject.objects.annotate(clash=Value("a")).extra(select={"clash": "a"})
+
+    def test_extra_then_extra_does_not_raise_for_same_alias(self):
+        t1 = TestObject.objects.create(first="a", second="b", third="c")
+        qs = TestObject.objects.extra(select={"overwrite": "first"}).extra(
+            select={"overwrite": "second"}
+        )
+        self.assertCountEqual(qs.values_list(), [("b", t1.pk, "a", "b", "c")])
 
 
 class ExtraDeprecationTests(SimpleTestCase):
