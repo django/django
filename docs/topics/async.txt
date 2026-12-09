@@ -164,15 +164,26 @@ Asynchronous model methods that use the database are also supported::
         book = await Book.objects.acreate(...)
         await book.tags.aset(tags)
 
-Use ``async with transaction.atomic()`` for transactions with asynchronous ORM
-methods. Nested blocks in the same task use savepoints. A task that inherits
-another task's async atomic context cannot enter an async atomic block;
-attempting to do so raises
-:exc:`~django.db.transaction.TransactionManagementError`. See :ref:`async-atomic`
-for task ownership and nesting rules.
+Transactions are supported using :func:`~django.db.transaction.atomic` as an
+asynchronous context manager, or as a decorator on a coroutine function::
 
-Existing synchronous transaction code can still be wrapped in a single function
-and called using :func:`sync_to_async`.
+    from django.db import transaction
+
+
+    async def make_book_with_tags(tags, *args, **kwargs):
+        async with transaction.atomic():
+            book = await Book.objects.acreate(...)
+            await book.tags.aset(tags)
+
+Each transaction uses its own database connection, which keeps it separate
+from queries made concurrently by other tasks. See :ref:`async-transactions`
+for details and guidance.
+
+.. versionchanged:: 6.2
+
+    Support for asynchronous transactions was added. In older versions, code
+    that needed a transaction had to be written as a synchronous function and
+    called using :func:`sync_to_async`.
 
 :ref:`Persistent database connections <persistent-database-connections>`, set
 via the :setting:`CONN_MAX_AGE` setting, should also be disabled in async mode.

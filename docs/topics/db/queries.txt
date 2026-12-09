@@ -1034,17 +1034,21 @@ this, see the advice on prefetching in :ref:`topics-db-queries-related`.
 Transactions
 ------------
 
-Use ``async with transaction.atomic()`` for asynchronous queries and updates
-inside a transaction. Nested blocks in the same task use savepoints. A task
-that inherits another task's async atomic context cannot enter an async atomic
-block; attempting to do so raises
-:exc:`~django.db.transaction.TransactionManagementError`. Creating a task alone
-does not isolate its ORM calls from the parent's transaction. See
-:ref:`async-atomic` for task ownership and child-task lifetime requirements.
+Transactions are supported with asynchronous queries and updates, using
+:func:`~django.db.transaction.atomic` as an asynchronous context manager::
 
-The synchronous ``with transaction.atomic()`` form cannot be used directly in
-async code, but it can still be wrapped inside ``sync_to_async``.
-See :doc:`/topics/async`.
+    from django.db import transaction
+
+    async with transaction.atomic():
+        joe = await Author.objects.acreate(name="Joe")
+        entry = await Entry.objects.aget(pk=1)
+        await entry.authors.aadd(joe)
+
+See :ref:`async-transactions` for details and guidance.
+
+.. versionchanged:: 6.2
+
+    Support for transactions with asynchronous queries was added.
 
 .. _querying-jsonfield:
 
