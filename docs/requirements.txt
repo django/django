@@ -3,5 +3,5 @@ Sphinx>=8.2.0
 pydata-sphinx-theme
 sphinxcontrib-spelling
 blacken-docs
-sphinx-lint
+sphinx-lint>=1.1.0
 epubcheck

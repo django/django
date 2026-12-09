@@ -5,6 +5,7 @@ from os.path import abspath, dirname, splitext
 from unittest import mock
 
 from _utils import find_sphinx_sources
+from sphinxlint import utils as sphinxlint_utils
 from sphinxlint.checkers import (
     _ROLE_BODY,
     _is_long_interpreted_text,
@@ -65,9 +66,16 @@ def check_line_too_long_django(file, lines, options=None):
             line
         )
 
-    # Ignore additional blocks from line length checks.
-    with mock.patch(
-        "sphinxlint.utils.is_multiline_non_rst_block", is_multiline_block_to_exclude
+    # Ignore additional blocks from line length checks, bypassing the cache so
+    # the patched detector runs without caching its customized results.
+    with (
+        mock.patch(
+            "sphinxlint.utils.is_multiline_non_rst_block", is_multiline_block_to_exclude
+        ),
+        mock.patch(
+            "sphinxlint.utils._hide_non_rst_blocks",
+            sphinxlint_utils._hide_non_rst_blocks.__wrapped__,
+        ),
     ):
         lines = hide_non_rst_blocks(lines)
 
