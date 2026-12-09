@@ -1796,6 +1796,9 @@ of the preferred value or not supplied at all. It is also used by
 request/response cycle (e.g. in management commands and standalone scripts) to
 generate correct URLs when ``FORCE_SCRIPT_NAME`` is provided.
 
+The value must be a URL path prefix, such as ``/app/``, without a URL
+scheme or host. A value containing a scheme or host raises ``ValueError``.
+
 .. setting:: FORM_RENDERER
 
 ``FORM_RENDERER``
