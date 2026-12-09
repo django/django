@@ -28,6 +28,7 @@ from django.urls import (
     URLResolver,
     get_callable,
     get_resolver,
+    get_script_prefix,
     get_urlconf,
     include,
     path,
@@ -35,6 +36,7 @@ from django.urls import (
     resolve,
     reverse,
     reverse_lazy,
+    set_script_prefix,
 )
 from django.urls.resolvers import RegexPattern
 
@@ -1877,3 +1879,30 @@ class ReverseResolvedTests(SimpleTestCase):
             reverse(match.url_name, args=match.args, kwargs=match.captured_kwargs),
             "/resolved-overridden/12/url/",
         )
+
+
+class ScriptPrefixValidationTests(SimpleTestCase):
+    def test_valid_prefixes(self):
+        with override_script_prefix("/"):
+            for prefix, expected in (
+                ("", "/"),
+                ("/", "/"),
+                ("/app", "/app/"),
+                ("/app/", "/app/"),
+            ):
+                with self.subTest(prefix=prefix):
+                    set_script_prefix(prefix)
+                    self.assertEqual(get_script_prefix(), expected)
+
+    def test_invalid_prefixes(self):
+        with override_script_prefix("/original/"):
+            for prefix in (
+                "https://example.com/app/",
+                "http://example.com/",
+                "//example.com/",
+                "https:app/",
+            ):
+                with self.subTest(prefix=prefix):
+                    with self.assertRaises(ValueError):
+                        set_script_prefix(prefix)
+                    self.assertEqual(get_script_prefix(), "/original/")
