@@ -1692,6 +1692,10 @@ spaces.
 Accepts a single text field or expression and returns the MD5 hash of the
 string.
 
+.. note::
+
+    ``MD5`` is not supported on MySQL 9.6 and later.
+
 It can also be registered as a transform as described in :class:`Length`.
 
 Usage example:
@@ -1833,6 +1837,10 @@ spaces.
 
 Accepts a single text field or expression and returns the particular hash of
 the string.
+
+.. note::
+
+    ``SHA1`` is not supported on MySQL 9.6 and later.
 
 They can also be registered as transforms as described in :class:`Length`.
 
