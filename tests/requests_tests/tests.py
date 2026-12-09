@@ -394,22 +394,23 @@ class RequestsTests(SimpleTestCase):
 
     def test_non_utf8_charset_POST_bad_request(self):
         payload = FakePayload(urlencode({"key": "España".encode("latin-1")}))
-        request = WSGIRequest(
-            {
-                "REQUEST_METHOD": "POST",
-                "CONTENT_LENGTH": len(payload),
-                "CONTENT_TYPE": "application/x-www-form-urlencoded; charset=iso-8859-1",
-                "wsgi.input": payload,
-            }
-        )
+        environ = {
+            "REQUEST_METHOD": "POST",
+            "CONTENT_LENGTH": len(payload),
+            "CONTENT_TYPE": "application/x-www-form-urlencoded; charset=iso-8859-1",
+            "wsgi.input": payload,
+        }
         msg = (
             "HTTP requests with the 'application/x-www-form-urlencoded' content type "
             "must be UTF-8 encoded."
         )
-        with self.assertRaisesMessage(BadRequest, msg):
-            request.POST
-        with self.assertRaisesMessage(BadRequest, msg):
-            request.FILES
+        for attribute in ["POST", "FILES"]:
+            with self.subTest(attribute=attribute):
+                request = WSGIRequest(environ)
+                with self.assertRaisesMessage(BadRequest, msg):
+                    getattr(request, attribute)
+                self.assertEqual(request.POST, {})
+                self.assertEqual(request.FILES, {})
 
     def test_utf8_charset_POST(self):
         for charset in ["utf-8", "UTF-8"]:
