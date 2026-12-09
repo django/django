@@ -1250,6 +1250,15 @@ class LookupTests(TestCase):
         with self.assertNumQueries(0):
             self.assertSequenceEqual(Article.objects.filter(id__in=[None]), [])
 
+    def test_in_negated_nullable_fk(self):
+        no_author_article = Article.objects.create(pub_date=datetime(2005, 7, 26))
+        articles = Article.objects.exclude(author__name__in=[self.au1.name])
+        self.assertIn(no_author_article, articles)
+
+    def test_in_exclude_lhs_not_nullable(self):
+        articles = Article.objects.exclude(pub_date__in=[datetime(2005, 7, 26)])
+        self.assertNotIn("IS NOT NULL", str(articles.query))
+
     def test_in_ignore_none_with_unhashable_items(self):
         class UnhashableInt(int):
             __hash__ = None
