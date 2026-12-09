@@ -196,7 +196,13 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* Auto-created through tables for ``ManyToManyField`` no longer declare a
+  redundant single-column index on the first foreign key column, as it is
+  covered by the leftmost prefix of the table's unique constraint. Existing
+  tables keep this index, because the migrations framework does not detect
+  the change. To remove the index from an existing table, add a
+  :class:`~django.db.migrations.operations.RunSQL` operation that drops it.
+  You can find the index name with ``dbshell``.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~
