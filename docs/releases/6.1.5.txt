@@ -9,4 +9,5 @@ Django 6.1.5 fixes several bugs in 6.1.4.
 Bugfixes
 ========
 
-* ...
+* Fixed invalid encodings in multipart form submissions crashing CSRF-protected
+  views rather than generating a bad request response (:ticket:`37555`).
