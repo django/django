@@ -1115,6 +1115,42 @@ class SchemaTests(TransactionTestCase):
         )
 
     @isolate_apps("schema")
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_alter_generated_field_null_noop(self):
+        """
+        No queries are performed when changing GeneratedField.null as it
+        doesn't affect the generated column definition.
+        """
+
+        class GeneratedFieldNullModel(Model):
+            number = IntegerField(default=1)
+            generated = GeneratedField(
+                expression=F("number") + 1,
+                db_persist=True,
+                output_field=IntegerField(),
+            )
+
+            class Meta:
+                app_label = "schema"
+
+        self.isolated_local_models = [GeneratedFieldNullModel]
+        with connection.schema_editor() as editor:
+            editor.create_model(GeneratedFieldNullModel)
+
+        old_field = GeneratedFieldNullModel._meta.get_field("generated")
+        new_field = GeneratedField(
+            expression=F("number") + 1,
+            db_persist=True,
+            null=True,
+            output_field=IntegerField(),
+        )
+        new_field.contribute_to_class(GeneratedFieldNullModel, "generated")
+        with connection.schema_editor() as editor, self.assertNumQueries(0):
+            editor.alter_field(
+                GeneratedFieldNullModel, old_field, new_field, strict=True
+            )
+
+    @isolate_apps("schema")
     @skipUnlessDBFeature(
         "supports_comments",
         "supports_stored_generated_columns",
