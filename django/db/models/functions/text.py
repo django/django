@@ -17,13 +17,8 @@ class MySQLSHA2Mixin:
 
 class MySQLHashMixin:
     def as_mysql(self, compiler, connection, **extra_context):
-        if (
-            not connection.mysql_is_mariadb
-            and connection.mysql_version >= (9, 6)
-        ):
-            raise NotSupportedError(
-                f"{self.function} is not supported on MySQL 9.6+."
-            )
+        if not connection.mysql_is_mariadb and connection.mysql_version >= (9, 6):
+            raise NotSupportedError(f"{self.function} is not supported on MySQL 9.6+.")
 
         return super().as_sql(
             compiler,
@@ -314,6 +309,7 @@ class RPad(LPad):
 class RTrim(Transform):
     function = "RTRIM"
     lookup_name = "rtrim"
+
 
 class SHA1(
     MySQLHashMixin,
