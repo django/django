@@ -5,7 +5,7 @@ class TaskException(Exception):
     """Base class for task-related exceptions. Do not raise directly."""
 
 
-class InvalidTask(ValueError, TaskException):
+class InvalidTask(TaskException):
     """The provided Task is invalid."""
 
 
@@ -13,7 +13,7 @@ class InvalidTaskBackend(ImproperlyConfigured):
     """The provided Task backend is invalid."""
 
 
-class TaskDoesNotExist(ValueError, TaskException):
+class TaskDoesNotExist(TaskException):
     """The requested Task does not exist."""
 
     def __init__(self, func_path, *args):

@@ -295,12 +295,6 @@ class TaskTestCase(SimpleTestCase):
         with self.assertRaisesMessage(InvalidTask, msg):
             Task._reconstruct(kwargs)
 
-    def test_unpickle_non_task_object_compat_value_error(self):
-        kwargs = {"func": "builtins.any"}
-        msg = "Task function not found."
-        with self.assertRaisesMessage(ValueError, msg):
-            Task._reconstruct(kwargs)
-
     def test_pickle_task_result(self):
         result = test_tasks.noop_task.enqueue()
         pickled_result = pickle.dumps(result)
