@@ -2707,6 +2707,130 @@ class SchemaTests(TransactionTestCase):
     def test_m2m_create_inherited(self):
         self._test_m2m_create(InheritedManyToManyField)
 
+    def _test_m2m_create_skips_redundant_source_fk_index(self, M2MFieldClass):
+        class LocalBookWithM2M(Model):
+            tags = M2MFieldClass("TagM2MTest", related_name="books")
+
+            class Meta:
+                app_label = "schema"
+                apps = new_apps
+
+        self.local_models = [LocalBookWithM2M]
+
+        with connection.schema_editor() as editor:
+            editor.create_model(TagM2MTest)
+            editor.create_model(LocalBookWithM2M)
+
+        through = LocalBookWithM2M._meta.get_field("tags").remote_field.through
+        through_table = through._meta.db_table
+
+        self.assertNotIn("localbookwithm2m_id", self.get_indexes(through_table))
+        self.assertIn("tagm2mtest_id", self.get_indexes(through_table))
+
+        constraints = self.get_constraints(through_table).values()
+        unique_columns = [
+            constraint["columns"] for constraint in constraints if constraint["unique"]
+        ]
+        self.assertIn(["localbookwithm2m_id", "tagm2mtest_id"], unique_columns)
+
+    @skipUnlessDBFeature("supports_unique_constraint_prefix_lookups")
+    def test_m2m_create_skips_redundant_source_fk_index(self):
+        self._test_m2m_create_skips_redundant_source_fk_index(ManyToManyField)
+
+    @skipUnlessDBFeature("supports_unique_constraint_prefix_lookups")
+    def test_m2m_create_skips_redundant_source_fk_index_custom(self):
+        self._test_m2m_create_skips_redundant_source_fk_index(CustomManyToManyField)
+
+    @skipUnlessDBFeature("supports_unique_constraint_prefix_lookups")
+    def test_m2m_create_skips_redundant_source_fk_index_inherited(self):
+        self._test_m2m_create_skips_redundant_source_fk_index(InheritedManyToManyField)
+
+    @isolate_apps("schema")
+    def test_m2m_create_keeps_source_fk_index_without_prefix_lookups(self):
+        class LocalBookWithM2M(Model):
+            # MySQL doesn't create explicit indexes for foreign keys with
+            # constraints.
+            tags = ManyToManyField("schema.LocalTag", db_constraint=False)
+
+            class Meta:
+                app_label = "schema"
+
+        class LocalTag(Model):
+            class Meta:
+                app_label = "schema"
+
+        self.isolated_local_models = [LocalBookWithM2M, LocalTag]
+        with (
+            mock.patch.object(
+                connection.features, "supports_unique_constraint_prefix_lookups", False
+            ),
+            connection.schema_editor() as editor,
+        ):
+            editor.create_model(LocalTag)
+            editor.create_model(LocalBookWithM2M)
+
+        through_table = LocalBookWithM2M.tags.through._meta.db_table
+        self.assertIn("localbookwithm2m_id", self.get_indexes(through_table))
+
+    @isolate_apps("schema")
+    @skipUnlessDBFeature("supports_unique_constraint_prefix_lookups")
+    def test_m2m_alter_skips_redundant_source_fk_index(self):
+        class LocalBookWithM2M(Model):
+            tags = ManyToManyField("schema.LocalTag", db_table="schema_book_tags")
+
+            class Meta:
+                app_label = "schema"
+
+        class LocalTag(Model):
+            class Meta:
+                app_label = "schema"
+
+        self.isolated_local_models = [LocalBookWithM2M, LocalTag]
+        with connection.schema_editor() as editor:
+            editor.create_model(LocalTag)
+            editor.create_model(LocalBookWithM2M)
+
+        # Keeping the same table makes SQLite remake it.
+        old_field = LocalBookWithM2M._meta.get_field("tags")
+        new_field = ManyToManyField(
+            LocalTag, db_table="schema_book_tags", db_constraint=False
+        )
+        new_field.contribute_to_class(LocalBookWithM2M, "labels")
+        with connection.schema_editor() as editor:
+            editor.alter_field(LocalBookWithM2M, old_field, new_field, strict=True)
+        # The model is used for teardown.
+        LocalBookWithM2M._meta.local_many_to_many.remove(old_field)
+
+        self.assertNotIn("localbookwithm2m_id", self.get_indexes("schema_book_tags"))
+        self.assertIn("localtag_id", self.get_indexes("schema_book_tags"))
+
+    @isolate_apps("schema")
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_m2m_create_char_pk_source_fk_keeps_only_like_index(self):
+        class LocalBookWithM2M(Model):
+            isbn = CharField(max_length=13, primary_key=True)
+            tags = ManyToManyField("schema.LocalTag")
+
+            class Meta:
+                app_label = "schema"
+
+        class LocalTag(Model):
+            class Meta:
+                app_label = "schema"
+
+        self.isolated_local_models = [LocalBookWithM2M, LocalTag]
+        with connection.schema_editor() as editor:
+            editor.create_model(LocalTag)
+            editor.create_model(LocalBookWithM2M)
+
+        constraints = self.get_constraints(LocalBookWithM2M.tags.through._meta.db_table)
+        opclasses = [
+            self.get_constraint_opclasses(name)
+            for name, details in constraints.items()
+            if details["index"] and details["columns"] == ["localbookwithm2m_id"]
+        ]
+        self.assertEqual(opclasses, [["varchar_pattern_ops"]])
+
     def _test_m2m_create_through(self, M2MFieldClass):
         """
         Tests M2M fields on models during creation with through models
