@@ -366,7 +366,12 @@ Validators
 
 Backwards incompatible changes in 6.2
 =====================================
+URL script prefixes
+-------------------
 
+Values containing a URL scheme or host now raise ``ValueError``
+when passed to ``django.urls.set_script_prefix()`` or used as
+:setting:`FORCE_SCRIPT_NAME`. Use a URL path prefix instead.
 .. _multiline-template-tags-compatibility:
 
 Multiline template tag parsing
