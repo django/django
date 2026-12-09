@@ -1,6 +1,8 @@
 import io
+from unittest import mock
 
 from django.conf import settings
+from django.core import signals
 from django.core.cache import cache
 from django.http import BadHeaderError, HttpResponse
 from django.http.response import HttpResponseBase
@@ -17,6 +19,16 @@ class HttpResponseBaseTests(SimpleTestCase):
 
         r.close()
         self.assertIs(r.closed, True)
+
+    def test_close_request_finished(self):
+        with mock.patch.object(signals.request_finished, "send") as send:
+            r = HttpResponseBase()
+            r.close(request_finished=False)
+            self.assertIs(r.closed, True)
+            send.assert_not_called()
+
+            HttpResponseBase().close()
+            send.assert_called_once()
 
     def test_write(self):
         r = HttpResponseBase()

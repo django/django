@@ -183,6 +183,9 @@ def get_conditional_response(request, etag=None, last_modified=None, response=No
     # 13.2.2.
     # Step 1: Test the If-Match precondition.
     if if_match_etags and not _if_match_passes(etag, if_match_etags):
+        if response is not None:
+            # Close the original request to release resources.
+            response.close(request_finished=False)
         return _precondition_failed(request)
 
     # Step 2: Test the If-Unmodified-Since precondition.
@@ -191,10 +194,16 @@ def get_conditional_response(request, etag=None, last_modified=None, response=No
         and if_unmodified_since
         and not _if_unmodified_since_passes(last_modified, if_unmodified_since)
     ):
+        if response is not None:
+            # Close the original request to release resources.
+            response.close(request_finished=False)
         return _precondition_failed(request)
 
     # Step 3: Test the If-None-Match precondition.
     if if_none_match_etags and not _if_none_match_passes(etag, if_none_match_etags):
+        if response is not None:
+            # Close the original request to release resources.
+            response.close(request_finished=False)
         if request.method in ("GET", "HEAD", "QUERY"):
             return _not_modified(request, response)
         else:
@@ -207,6 +216,9 @@ def get_conditional_response(request, etag=None, last_modified=None, response=No
         and not _if_modified_since_passes(last_modified, if_modified_since)
         and request.method in ("GET", "HEAD", "QUERY")
     ):
+        if response is not None:
+            # Close the original request to release resources.
+            response.close(request_finished=False)
         return _not_modified(request, response)
 
     # Step 5: Test the If-Range precondition (not supported).
