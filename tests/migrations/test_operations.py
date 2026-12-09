@@ -3,9 +3,11 @@ from decimal import Decimal
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db import IntegrityError, connection, migrations, models, transaction
+from django.db.migrations.autodetector import MigrationAutodetector
 from django.db.migrations.migration import Migration
 from django.db.migrations.operations.base import Operation
 from django.db.migrations.operations.fields import FieldOperation
+from django.db.migrations.questioner import MigrationQuestioner
 from django.db.migrations.state import ModelState, ProjectState
 from django.db.models import F
 from django.db.models.expressions import Value
@@ -6746,6 +6748,197 @@ class OperationTests(OperationTestBase):
         )
         with self.assertRaisesMessage(ValueError, msg):
             self.apply_operations(app_label, project_state, operations)
+
+    def _apply_autodetected_changes(
+        self, app_label, before_fields, after_fields, questioner=None
+    ):
+        """
+        Create a Pony table from before_fields, run the autodetector against
+        after_fields, and apply the generated migration to the database.
+        Return the resulting project state.
+        """
+        before_state = ProjectState()
+        before_state.add_model(ModelState(app_label, "Pony", before_fields()))
+        after_state = ProjectState()
+        after_state.add_model(ModelState(app_label, "Pony", after_fields()))
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            [migrations.CreateModel("Pony", before_fields())],
+        )
+        changes = MigrationAutodetector(
+            before_state, after_state, questioner
+        )._detect_changes()
+        self.assertEqual(len(changes[app_label]), 1)
+        migration = changes[app_label][0]
+        with connection.schema_editor() as editor:
+            migration.apply(project_state, editor)
+        return project_state
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_autodetected_generated_field_expression_change(self):
+        app_label = "test_agfec"
+
+        def before_fields():
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                (
+                    "double_pink",
+                    models.GeneratedField(
+                        expression=F("pink") + F("pink"),
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                    ),
+                ),
+            ]
+
+        def after_fields():
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                (
+                    "double_pink",
+                    models.GeneratedField(
+                        expression=F("pink") + F("pink") + F("pink"),
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                    ),
+                ),
+            ]
+
+        project_state = self._apply_autodetected_changes(
+            app_label, before_fields, after_fields
+        )
+        self.assertColumnExists(f"{app_label}_pony", "double_pink")
+        Pony = project_state.apps.get_model(app_label, "Pony")
+        obj = Pony.objects.create(pink=2)
+        self.assertEqual(obj.double_pink, 6)
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_autodetected_field_to_generated_field(self):
+        app_label = "test_agfftg"
+
+        def before_fields():
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                ("double_pink", models.IntegerField(default=0)),
+            ]
+
+        def after_fields():
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                (
+                    "double_pink",
+                    models.GeneratedField(
+                        expression=F("pink") + F("pink"),
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                    ),
+                ),
+            ]
+
+        project_state = self._apply_autodetected_changes(
+            app_label, before_fields, after_fields
+        )
+        self.assertColumnExists(f"{app_label}_pony", "double_pink")
+        Pony = project_state.apps.get_model(app_label, "Pony")
+        obj = Pony.objects.create(pink=2)
+        self.assertEqual(obj.double_pink, 4)
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_autodetected_rename_field_used_in_generated_field(self):
+        app_label = "test_agfrgf"
+
+        def fields(name, generated_name):
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                (name, models.IntegerField(default=3)),
+                (
+                    "triple",
+                    models.GeneratedField(
+                        expression=F(generated_name) * 3,
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                    ),
+                ),
+            ]
+
+        project_state = self._apply_autodetected_changes(
+            app_label,
+            lambda: fields("pink", "pink"),
+            lambda: fields("colour", "colour"),
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertColumnExists(f"{app_label}_pony", "colour")
+        self.assertColumnNotExists(f"{app_label}_pony", "pink")
+        self.assertColumnExists(f"{app_label}_pony", "triple")
+        Pony = project_state.apps.get_model(app_label, "Pony")
+        obj = Pony.objects.create(colour=2)
+        self.assertEqual(obj.triple, 6)
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_autodetected_generated_field_non_db_attrs_change(self):
+        # Changes that don't affect the column must not break the migration.
+
+        def fields(**kwargs):
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                (
+                    "double_pink",
+                    models.GeneratedField(
+                        expression=F("pink") + F("pink"),
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                        **kwargs,
+                    ),
+                ),
+            ]
+
+        test_cases = ({"null": True}, {"help_text": "Pink plus pink."})
+        for i, kwargs in enumerate(test_cases):
+            app_label = f"test_agfnac{i}"
+            with self.subTest(**kwargs):
+                project_state = self._apply_autodetected_changes(
+                    app_label, lambda: fields(), lambda: fields(**kwargs)
+                )
+                self.assertColumnExists(f"{app_label}_pony", "double_pink")
+                Pony = project_state.apps.get_model(app_label, "Pony")
+                obj = Pony.objects.create(pink=2)
+                self.assertEqual(obj.double_pink, 4)
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_autodetected_generated_field_db_column_change(self):
+        app_label = "test_agfdbc"
+
+        def fields(**kwargs):
+            return [
+                ("id", models.AutoField(primary_key=True)),
+                ("pink", models.IntegerField(default=3)),
+                (
+                    "double_pink",
+                    models.GeneratedField(
+                        expression=F("pink") + F("pink"),
+                        output_field=models.IntegerField(),
+                        db_persist=True,
+                        **kwargs,
+                    ),
+                ),
+            ]
+
+        project_state = self._apply_autodetected_changes(
+            app_label,
+            lambda: fields(),
+            lambda: fields(db_column="double_pink_col"),
+        )
+        self.assertColumnExists(f"{app_label}_pony", "double_pink_col")
+        self.assertColumnNotExists(f"{app_label}_pony", "double_pink")
+        Pony = project_state.apps.get_model(app_label, "Pony")
+        obj = Pony.objects.create(pink=2)
+        self.assertEqual(obj.double_pink, 4)
 
     def _test_add_generated_field(self, db_persist):
         app_label = "test_agf"

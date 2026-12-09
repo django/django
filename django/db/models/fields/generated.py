@@ -12,6 +12,7 @@ __all__ = ["GeneratedField"]
 class GeneratedField(Field):
     generated = True
     db_returning = True
+    non_db_attrs = (*Field.non_db_attrs, "null")
 
     _query = None
     output_field = None

@@ -1331,6 +1331,14 @@ materialized view.
     the model (in the same database table). Generated fields cannot reference
     other generated fields. Database backends can impose further restrictions.
 
+.. note::
+
+    Changing a generated field's definition (for example its ``expression``,
+    ``output_field``, or ``db_persist``) generates a migration that drops and
+    re-adds the column, so its values are recomputed by the database. When a
+    regular field is changed into a generated field, or the reverse, the
+    existing column values are not preserved.
+
 .. attribute:: GeneratedField.output_field
 
     A model field instance to define the field's data type.

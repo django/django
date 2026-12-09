@@ -28,6 +28,7 @@ class OperationDependency(
         REMOVE_ORDER_WRT = 3
         ALTER_FOO_TOGETHER = 4
         REMOVE_INDEX_OR_CONSTRAINT = 5
+        RENAME = 6
 
     @functools.cached_property
     def model_name_lower(self):
@@ -532,6 +533,16 @@ class MigrationAutodetector:
                     (operations.RemoveIndex, operations.RemoveConstraint),
                 )
                 and operation.model_name_lower == dependency.model_name_lower
+            )
+        # Field is renamed.
+        elif (
+            dependency.field_name is not None
+            and dependency.type == OperationDependency.Type.RENAME
+        ):
+            return (
+                isinstance(operation, operations.RenameField)
+                and operation.model_name_lower == dependency.model_name_lower
+                and operation.new_name_lower == dependency.field_name_lower
             )
         # Unknown dependency. Raise an error.
         else:
@@ -1119,6 +1130,11 @@ class MigrationAutodetector:
                     old_name=rem_field_name,
                     new_name=field_name,
                 ),
+                # Some databases don't allow renaming a column used by a
+                # generated column.
+                dependencies=self._get_generated_field_dependencies_for_removed_field(
+                    app_label, model_name, rem_field_name
+                ),
             )
             self.old_field_keys.remove((rem_app_label, rem_model_name, rem_field_name))
             self.old_field_keys.add((app_label, model_name, field_name))
@@ -1149,7 +1165,9 @@ class MigrationAutodetector:
                 )
             )
         if field.generated:
-            dependencies.extend(self._get_dependencies_for_generated_field(field))
+            dependencies.extend(
+                self._get_dependencies_for_generated_field(app_label, model_name, field)
+            )
         # You can't just add NOT NULL fields with no default or fields
         # which don't allow empty strings as default.
         time_fields = (models.DateField, models.DateTimeField, models.TimeField)
@@ -1333,7 +1351,12 @@ class MigrationAutodetector:
                 is_managed = self.to_state.models[app_label, model_name].options.get(
                     "managed", True
                 )
-                if (both_m2m or neither_m2m) and not target_changed:
+                generated_changed = self._is_generated_field_changed(
+                    old_field, new_field, old_field_dec, new_field_dec
+                )
+                if (both_m2m or neither_m2m) and not (
+                    target_changed or generated_changed
+                ):
                     # Either both fields are m2m or neither is
                     preserve_default = True
                     if (
@@ -1364,9 +1387,33 @@ class MigrationAutodetector:
                         dependencies=dependencies,
                     )
                 else:
-                    # We cannot alter between m2m and concrete fields
+                    # We cannot alter between m2m and concrete fields or
+                    # change the definition of a generated field.
                     self._generate_removed_field(app_label, model_name, field_name)
                     self._generate_added_field(app_label, model_name, field_name)
+
+    def _is_generated_field_changed(
+        self, old_field, new_field, old_field_dec, new_field_dec
+    ):
+        """
+        Return True if a generated column is created, dropped, or redefined.
+
+        Schema editors cannot alter generated columns, they must be removed and
+        re-added instead.
+        """
+        if not (old_field.generated or new_field.generated):
+            return False
+        if old_field.generated != new_field.generated:
+            return True
+        # Both fields are generated, ignore changes that don't affect the SQL.
+        ignored_attrs = {*old_field.non_db_attrs, *new_field.non_db_attrs}
+        old_kwargs = {
+            k: v for k, v in old_field_dec[2].items() if k not in ignored_attrs
+        }
+        new_kwargs = {
+            k: v for k, v in new_field_dec[2].items() if k not in ignored_attrs
+        }
+        return old_kwargs != new_kwargs
 
     def create_altered_indexes(self):
         option_name = operations.AddIndex.option_name
@@ -1675,26 +1722,38 @@ class MigrationAutodetector:
             )
         return dependencies
 
-    def _get_dependencies_for_generated_field(self, field):
+    def _get_dependencies_for_generated_field(self, app_label, model_name, field):
         dependencies = []
         referenced_base_fields = [
             name
             for name, *lookups in models.Model._get_expr_references(field.expression)
         ]
         newly_added_fields = sorted(self.new_field_keys - self.old_field_keys)
-        for app_label, model_name, added_field_name in newly_added_fields:
-            added_field = self.to_state.models[app_label, model_name].get_field(
-                added_field_name
-            )
+        for added_app_label, added_model_name, added_field_name in newly_added_fields:
+            added_field = self.to_state.models[
+                added_app_label, added_model_name
+            ].get_field(added_field_name)
             if (
                 added_field.remote_field and added_field.remote_field.model
             ) or added_field.name in referenced_base_fields:
                 dependencies.append(
                     OperationDependency(
-                        app_label,
-                        model_name,
+                        added_app_label,
+                        added_model_name,
                         added_field.name,
                         OperationDependency.Type.CREATE,
+                    )
+                )
+        # Generated fields referencing renamed fields are re-added after the
+        # rename.
+        for referenced_name in referenced_base_fields:
+            if (app_label, model_name, referenced_name) in self.renamed_fields:
+                dependencies.append(
+                    OperationDependency(
+                        app_label,
+                        model_name,
+                        referenced_name,
+                        OperationDependency.Type.RENAME,
                     )
                 )
         return dependencies
@@ -1703,7 +1762,8 @@ class MigrationAutodetector:
         self, app_label, model_name, field_name
     ):
         dependencies = []
-        model_state = self.from_state.models[app_label, model_name]
+        old_model_name = self.renamed_models.get((app_label, model_name), model_name)
+        model_state = self.from_state.models[app_label, old_model_name]
         generated_fields = (f for f in model_state.fields.values() if f.generated)
         for field in generated_fields:
             if any(
