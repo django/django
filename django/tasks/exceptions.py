@@ -14,9 +14,9 @@ class InvalidTaskBackend(ImproperlyConfigured):
 
 
 class TaskDoesNotExist(ValueError, TaskException):
-    """The requested TaskResult does not exist."""
+    """The requested Task does not exist."""
 
-    def __init__(self, func_path, *args: object):
+    def __init__(self, func_path, *args):
         super().__init__(f"Expected {func_path!r} to point to a Task instance.")
 
 
