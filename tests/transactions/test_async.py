@@ -41,7 +41,7 @@ class WorkerCleanupMixin:
         if connection.vendor == "sqlite" and connection.is_in_memory_db():
             with ignore_warnings(
                 category=ResourceWarning,
-                message=r"unclosed database in <sqlite3\.Connection object at ",
+                message="unclosed database in <sqlite3.Connection object at ",
             ):
                 gc.collect()
 
