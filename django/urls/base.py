@@ -121,6 +121,9 @@ def set_script_prefix(prefix):
     """
     Set the script prefix for the current thread.
     """
+    parts = urlsplit(prefix)
+    if parts.scheme or parts.netloc:
+        raise ValueError("The script prefix must not include a URL scheme or host.")
     if not prefix.endswith("/"):
         prefix += "/"
     _prefixes.value = prefix
