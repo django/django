@@ -484,19 +484,31 @@ See also the :func:`~django.shortcuts.render` shortcut which calls
 :func:`render_to_string` and feeds the result into an
 :class:`~django.http.HttpResponse` suitable for returning from a view.
 
-Finally, you can use configured engines directly:
+Finally, you can use the configured template backends directly:
+
+.. currentmodule:: django.template
 
 .. data:: engines
 
-    Template engines are available in ``django.template.engines``::
+    The template backends configured in the :setting:`TEMPLATES` setting are
+    available in ``django.template.engines``::
 
         from django.template import engines
 
-        django_engine = engines["django"]
-        template = django_engine.from_string("Hello {{ name }}!")
+        django_backend = engines["django"]
+        template = django_backend.from_string("Hello {{ name }}!")
 
-    The lookup key — ``'django'`` in this example — is the engine's
+    The lookup key — ``'django'`` in this example — is the backend's
     :setting:`NAME <TEMPLATES-NAME>`.
+
+    Despite its name, ``engines`` doesn't contain
+    :class:`django.template.Engine` instances. Each item is an instance of the
+    class set in :setting:`BACKEND <TEMPLATES-BACKEND>` and implements the
+    backend-agnostic API described above, so the templates it provides are
+    rendered with a :class:`dict`. For a
+    :class:`~django.template.backends.django.DjangoTemplates` backend, the
+    underlying :class:`~django.template.Engine` is available as its ``engine``
+    attribute.
 
 .. module:: django.template.backends
 

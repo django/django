@@ -143,12 +143,17 @@ overridden by what's passed by
 .. staticmethod:: Engine.get_default()
 
     Returns the underlying :class:`Engine` from the first configured
-    :class:`~django.template.backends.django.DjangoTemplates` engine. Raises
-    :exc:`~django.core.exceptions.ImproperlyConfigured` if no engines are
+    :class:`~django.template.backends.django.DjangoTemplates` backend. Raises
+    :exc:`~django.core.exceptions.ImproperlyConfigured` if no such backend is
     configured.
 
     It's required for preserving APIs that rely on a globally available,
     implicitly configured engine. Any other use is strongly discouraged.
+
+    As this is an :class:`Engine` rather than the backend wrapping it, the
+    templates it provides are :class:`Template` instances, which must be
+    rendered with a :class:`Context` rather than a :class:`dict`. To use the
+    backend itself, see :data:`django.template.engines`.
 
 .. method:: Engine.from_string(template_code)
 

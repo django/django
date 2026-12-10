@@ -102,8 +102,8 @@ class Engine:
     @functools.lru_cache
     def get_default():
         """
-        Return the first DjangoTemplates backend that's configured, or raise
-        ImproperlyConfigured if none are configured.
+        Return the Engine of the first DjangoTemplates backend that's
+        configured, or raise ImproperlyConfigured if none are configured.
 
         This is required for preserving historical APIs that rely on a
         globally available, implicitly configured engine such as:
