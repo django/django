@@ -270,10 +270,9 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
         )
         ma = AdvisorAdmin(Advisor, admin.site)
         f = ma.formfield_for_dbfield(Advisor._meta.get_field("companies"), request=None)
-        self.assertEqual(
-            f.help_text,
-            "Hold down “Control”, or “Command” on a Mac, to select more than one.",
-        )
+        # FilteredSelectMultiple doesn't need the "hold down Control/Command"
+        # hint, since selecting an option never requires a modifier key.
+        self.assertEqual(f.help_text, "")
 
     def test_m2m_widgets_no_allow_multiple_selected(self):
         class NoAllowMultipleSelectedWidget(forms.SelectMultiple):
