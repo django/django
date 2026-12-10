@@ -113,6 +113,10 @@ class VariableDoesNotExist(Exception):
         return self.msg % self.params
 
 
+class DifferentTemplateEngineError(TemplateSyntaxError):
+    pass
+
+
 class Origin:
     def __init__(self, name, template_name=None, loader=None):
         self.name = name

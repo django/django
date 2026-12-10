@@ -1,3 +1,5 @@
+from django.template import DifferentTemplateEngineError
+from django.template.utils import EngineHandler
 from django.template import (
     Context,
     Engine,
@@ -286,6 +288,32 @@ class IncludeTests(SimpleTestCase):
         outer_tmpl = engine.from_string("{% include tmpl %}")
         output = outer_tmpl.render(ctx)
         self.assertEqual(output, "This worked!")
+
+    def test_include_different_engine(self):
+        msg = "Templates must come from the same engine."
+        engine1 = Engine()
+        engine2 = Engine()
+        inner_tmpl = engine1.from_string("Inner")
+        outer_tmpl = engine2.from_string("{% include tmpl %}")
+        with self.assertRaisesMessage(DifferentTemplateEngineError, msg):
+            outer_tmpl.render(Context({"tmpl": inner_tmpl}))
+
+        backends = EngineHandler(
+            [
+                {
+                    "BACKEND": "django.template.backends.django.DjangoTemplates",
+                    "NAME": "one",
+                },
+                {
+                    "BACKEND": "django.template.backends.django.DjangoTemplates",
+                    "NAME": "two",
+                },
+            ]
+        )
+        backend_inner = backends["one"].from_string("Inner")
+        backend_outer = backends["two"].from_string("{% include tmpl %}")
+        with self.assertRaisesMessage(DifferentTemplateEngineError, msg):
+            backend_outer.render({"tmpl": backend_inner})
 
     def test_include_template_iterable(self):
         engine = Engine.get_default()

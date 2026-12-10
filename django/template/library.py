@@ -6,7 +6,7 @@ from inspect import unwrap
 from django.utils.html import conditional_escape
 from django.utils.inspect import getfullargspec
 
-from .base import Node, Template, token_kwargs
+from .base import DifferentTemplateEngineError, Node, Template, token_kwargs
 from .exceptions import TemplateSyntaxError
 
 
@@ -392,6 +392,10 @@ class InclusionNode(TagHelperNode):
                 t = context.template.engine.select_template(self.filename)
             else:
                 t = context.template.engine.get_template(self.filename)
+            if isinstance(t, Template) and context.template.engine != t.engine:
+                raise DifferentTemplateEngineError(
+                    "Templates must come from the same engine."
+                )
             context.render_context[self] = t
         new_context = context.new(_dict)
         # Copy across the CSRF token, if present, because inclusion tags are

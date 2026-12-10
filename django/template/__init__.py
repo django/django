@@ -52,7 +52,10 @@ __all__ = ("Engine", "engines")
 # Django Template Language
 
 # Public exceptions
-from .base import VariableDoesNotExist  # NOQA isort:skip
+from .base import (  # NOQA isort:skip
+    DifferentTemplateEngineError,
+    VariableDoesNotExist,
+)
 from .context import Context, ContextPopException, RequestContext  # NOQA isort:skip
 from .exceptions import TemplateDoesNotExist, TemplateSyntaxError  # NOQA isort:skip
 

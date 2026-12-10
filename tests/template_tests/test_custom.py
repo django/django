@@ -1,6 +1,11 @@
 import os
 
-from django.template import Context, Engine, TemplateSyntaxError
+from django.template import (
+    Context,
+    DifferentTemplateEngineError,
+    Engine,
+    TemplateSyntaxError,
+)
 from django.template.base import Node
 from django.template.library import InvalidTemplateLibrary, Library
 from django.test import SimpleTestCase
@@ -785,9 +790,18 @@ class InclusionTagTests(TagTestCase):
             ),
         ]
 
+        inclusion.engine.template_libraries["inclusion"] = inclusion.register
         for entry in templates:
-            t = self.engine.from_string(entry[0])
+            t = inclusion.engine.from_string(entry[0])
             self.assertEqual(t.render(c), entry[1])
+
+    def test_inclusion_tag_different_engine(self):
+        t = self.engine.from_string(
+            "{% load inclusion %}{% inclusion_no_params_from_template %}"
+        )
+        msg = "Templates must come from the same engine."
+        with self.assertRaisesMessage(DifferentTemplateEngineError, msg):
+            t.render(Context())
 
     def test_inclusion_tag_registration(self):
         # The decorators preserve the decorated function's docstring, name,

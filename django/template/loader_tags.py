@@ -3,7 +3,15 @@ from collections import defaultdict
 
 from django.utils.safestring import mark_safe
 
-from .base import Node, Template, TemplateSyntaxError, TextNode, Variable, token_kwargs
+from .base import (
+    DifferentTemplateEngineError,
+    Node,
+    Template,
+    TemplateSyntaxError,
+    TextNode,
+    Variable,
+    token_kwargs,
+)
 from .library import Library
 
 register = Library()
@@ -125,9 +133,17 @@ class ExtendsNode(Node):
             raise TemplateSyntaxError(error_msg)
         if isinstance(parent, Template):
             # parent is a django.template.Template
+            if context.template.engine != parent.engine:
+                raise DifferentTemplateEngineError(
+                    "Templates must come from the same engine."
+                )
             return parent
         if isinstance(getattr(parent, "template", None), Template):
             # parent is a django.template.backends.django.Template
+            if context.template.engine != parent.template.engine:
+                raise DifferentTemplateEngineError(
+                    "Templates must come from the same engine."
+                )
             return parent.template
         return self.find_template(parent, context)
 
@@ -200,8 +216,15 @@ class IncludeNode(Node):
                 template = context.template.engine.select_template(template_name)
                 cache[template_name] = template
         # Use the base.Template of a backends.django.Template.
-        elif hasattr(template, "template"):
+        elif isinstance(getattr(template, "template", None), Template):
             template = template.template
+        if (
+            isinstance(template, Template)
+            and context.template.engine != template.engine
+        ):
+            raise DifferentTemplateEngineError(
+                "Templates must come from the same engine."
+            )
         values = {
             name: var.resolve(context) for name, var in self.extra_context.items()
         }

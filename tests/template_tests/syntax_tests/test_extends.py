@@ -1,5 +1,12 @@
-from django.template import NodeList, TemplateSyntaxError
+from django.template import (
+    Context,
+    DifferentTemplateEngineError,
+    Engine,
+    NodeList,
+    TemplateSyntaxError,
+)
 from django.template.base import Node
+from django.template.utils import EngineHandler
 from django.template.loader_tags import ExtendsNode
 from django.test import SimpleTestCase
 
@@ -462,3 +469,35 @@ class ExtendsNodeTests(SimpleTestCase):
             template_dirs=[],
         )
         self.assertEqual(repr(extends_node), "<ExtendsNode: extends None>")
+
+    def test_extends_different_engine(self):
+        msg = "Templates must come from the same engine."
+        engine1 = Engine()
+        engine2 = Engine()
+        parent = engine1.from_string("{% block content %}parent{% endblock %}")
+        child = engine2.from_string(
+            "{% extends parent %}{% block content %}child{% endblock %}"
+        )
+        with self.assertRaisesMessage(DifferentTemplateEngineError, msg):
+            child.render(Context({"parent": parent}))
+
+        backends = EngineHandler(
+            [
+                {
+                    "BACKEND": "django.template.backends.django.DjangoTemplates",
+                    "NAME": "one",
+                },
+                {
+                    "BACKEND": "django.template.backends.django.DjangoTemplates",
+                    "NAME": "two",
+                },
+            ]
+        )
+        backend_parent = backends["one"].from_string(
+            "{% block content %}parent{% endblock %}"
+        )
+        backend_child = backends["two"].from_string(
+            "{% extends parent %}{% block content %}child{% endblock %}"
+        )
+        with self.assertRaisesMessage(DifferentTemplateEngineError, msg):
+            backend_child.render({"parent": backend_parent})
