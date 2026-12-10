@@ -5,7 +5,6 @@ Contributing to Django
 As an open source project, Django welcomes contributions of many forms.
 
 Examples of contributions include:
-
 * Code patches
 * Documentation improvements
 * Bug reports and patch reviews
