@@ -3,10 +3,10 @@ from . import Tags, register
 
 @register(Tags.templates)
 def check_templates(app_configs, **kwargs):
-    """Check all registered template engines."""
-    from django.template import engines
+    """Check all registered template backends."""
+    from django.template import template_backends
 
     errors = []
-    for engine in engines.all():
-        errors.extend(engine.check())
+    for backend in template_backends.all():
+        errors.extend(backend.check())
     return errors

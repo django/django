@@ -1,10 +1,12 @@
 import functools
+import warnings
 from collections import Counter
 from pathlib import Path
 
 from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.deprecation import RemovedInDjango2029Warning
 from django.utils.module_loading import import_string
 
 
@@ -12,14 +14,14 @@ class InvalidTemplateEngineError(ImproperlyConfigured):
     pass
 
 
-class EngineHandler:
+class TemplateBackendHandler:
     def __init__(self, templates=None):
         """
-        templates is an optional list of template engine definitions
+        templates is an optional list of template backend definitions
         (structured like settings.TEMPLATES).
         """
         self._templates = templates
-        self._engines = {}
+        self._backends = {}
 
     @functools.cached_property
     def templates(self):
@@ -65,7 +67,7 @@ class EngineHandler:
 
     def __getitem__(self, alias):
         try:
-            return self._engines[alias]
+            return self._backends[alias]
         except KeyError:
             try:
                 params = self.templates[alias]
@@ -76,21 +78,33 @@ class EngineHandler:
                 )
 
             # If importing or initializing the backend raises an exception,
-            # self._engines[alias] isn't set and this code may get executed
+            # self._backends[alias] isn't set and this code may get executed
             # again, so we must preserve the original params. See #24265.
             params = params.copy()
-            backend = params.pop("BACKEND")
-            engine_cls = import_string(backend)
-            engine = engine_cls(params)
+            backend_cls = import_string(params.pop("BACKEND"))
+            backend = backend_cls(params)
 
-            self._engines[alias] = engine
-            return engine
+            self._backends[alias] = backend
+            return backend
 
     def __iter__(self):
         return iter(self.templates)
 
     def all(self):
         return [self[alias] for alias in self]
+
+
+# RemovedInDjango2029Warning.
+def __getattr__(name):
+    if name == "EngineHandler":
+        warnings.warn(
+            "django.template.utils.EngineHandler is deprecated in favor of "
+            "django.template.utils.TemplateBackendHandler.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        return TemplateBackendHandler
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @functools.lru_cache

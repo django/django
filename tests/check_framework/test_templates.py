@@ -3,7 +3,7 @@ from itertools import chain
 
 from django.core.checks import Error, Warning
 from django.core.checks.templates import check_templates
-from django.template import engines
+from django.template import template_backends
 from django.template.backends.base import BaseEngine
 from django.test import SimpleTestCase
 from django.test.utils import override_settings
@@ -64,7 +64,7 @@ class CheckTemplateStringIfInvalidTest(SimpleTestCase):
 
     @override_settings(TEMPLATES=TEMPLATES_STRING_IF_INVALID)
     def test_string_if_invalid_not_string(self):
-        _engines = engines.all()
+        _engines = template_backends.all()
         errors = [
             self._get_error_for_engine(_engines[0]),
             self._get_error_for_engine(_engines[1]),
@@ -75,7 +75,7 @@ class CheckTemplateStringIfInvalidTest(SimpleTestCase):
         TEMPLATES = deepcopy(self.TEMPLATES_STRING_IF_INVALID)
         TEMPLATES[0]["OPTIONS"]["string_if_invalid"] = "test"
         with self.settings(TEMPLATES=TEMPLATES):
-            _engines = engines.all()
+            _engines = template_backends.all()
             errors = [self._get_error_for_engine(_engines[1])]
             self.assertEqual(self._check_engines(_engines), errors)
 
@@ -84,13 +84,13 @@ class CheckTemplateStringIfInvalidTest(SimpleTestCase):
         TEMPLATES[0]["OPTIONS"]["string_if_invalid"] = "test"
         TEMPLATES[1]["OPTIONS"]["string_if_invalid"] = "test"
         with self.settings(TEMPLATES=TEMPLATES):
-            self.assertEqual(self._check_engines(engines.all()), [])
+            self.assertEqual(self._check_engines(template_backends.all()), [])
 
     def test_string_if_invalid_not_specified(self):
         TEMPLATES = deepcopy(self.TEMPLATES_STRING_IF_INVALID)
         del TEMPLATES[1]["OPTIONS"]["string_if_invalid"]
         with self.settings(TEMPLATES=TEMPLATES):
-            _engines = engines.all()
+            _engines = template_backends.all()
             errors = [self._get_error_for_engine(_engines[0])]
             self.assertEqual(self._check_engines(_engines), errors)
 
@@ -128,7 +128,7 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
         ]
     )
     def test_template_tags_with_same_name(self):
-        _engines = engines.all()
+        _engines = template_backends.all()
         modules = (
             "'check_framework.template_test_apps.same_tags_app_1.templatetags"
             ".same_tags', 'check_framework.template_test_apps.same_tags_app_2"
@@ -153,7 +153,7 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
                 ),
             ]
         ):
-            self.assertEqual(self._check_engines(engines.all()), [])
+            self.assertEqual(self._check_engines(template_backends.all()), [])
 
     @override_settings(
         INSTALLED_APPS=["check_framework.template_test_apps.same_tags_app_1"]
@@ -166,7 +166,7 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
                 ),
             ]
         ):
-            self.assertEqual(self._check_engines(engines.all()), [])
+            self.assertEqual(self._check_engines(template_backends.all()), [])
 
     @override_settings(
         INSTALLED_APPS=["check_framework.template_test_apps.same_tags_app_1"]
@@ -184,7 +184,7 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
                 ),
             ]
         ):
-            _engines = engines.all()
+            _engines = template_backends.all()
             errors = [self._get_error_for_engine(_engines[0], modules)]
             self.assertEqual(self._check_engines(_engines), errors)
 
@@ -203,7 +203,7 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
                 ),
             ]
         ):
-            self.assertEqual(self._check_engines(engines.all()), [])
+            self.assertEqual(self._check_engines(template_backends.all()), [])
 
     @override_settings(
         INSTALLED_APPS=[
@@ -212,4 +212,4 @@ class CheckTemplateTagLibrariesWithSameName(SimpleTestCase):
         ]
     )
     def test_template_tags_with_different_name(self):
-        self.assertEqual(self._check_engines(engines.all()), [])
+        self.assertEqual(self._check_engines(template_backends.all()), [])

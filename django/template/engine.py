@@ -117,12 +117,12 @@ class Engine:
         # Since Engine is imported in django.template and since
         # DjangoTemplates is a wrapper around this Engine class,
         # local imports are required to avoid import loops.
-        from django.template import engines
+        from django.template import template_backends
         from django.template.backends.django import DjangoTemplates
 
-        for engine in engines.all():
-            if isinstance(engine, DjangoTemplates):
-                return engine.engine
+        for backend in template_backends.all():
+            if isinstance(backend, DjangoTemplates):
+                return backend.engine
         raise ImproperlyConfigured("No DjangoTemplates backend is configured.")
 
     @functools.cached_property

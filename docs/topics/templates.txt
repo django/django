@@ -488,27 +488,31 @@ Finally, you can use the configured template backends directly:
 
 .. currentmodule:: django.template
 
-.. data:: engines
+.. data:: template_backends
 
     The template backends configured in the :setting:`TEMPLATES` setting are
-    available in ``django.template.engines``::
+    available in ``django.template.template_backends``::
 
-        from django.template import engines
+        from django.template import template_backends
 
-        django_backend = engines["django"]
+        django_backend = template_backends["django"]
         template = django_backend.from_string("Hello {{ name }}!")
 
     The lookup key — ``'django'`` in this example — is the backend's
     :setting:`NAME <TEMPLATES-NAME>`.
 
-    Despite its name, ``engines`` doesn't contain
-    :class:`django.template.Engine` instances. Each item is an instance of the
-    class set in :setting:`BACKEND <TEMPLATES-BACKEND>` and implements the
-    backend-agnostic API described above, so the templates it provides are
-    rendered with a :class:`dict`. For a
+    Each item is an instance of the class set in
+    :setting:`BACKEND <TEMPLATES-BACKEND>` and implements the backend-agnostic
+    API described above, so the templates it provides are rendered with a
+    :class:`dict`. For a
     :class:`~django.template.backends.django.DjangoTemplates` backend, the
     underlying :class:`~django.template.Engine` is available as its ``engine``
     attribute.
+
+    .. deprecated:: 6.2
+
+        The ``django.template.engines`` alias is deprecated. Use
+        ``django.template.template_backends`` instead.
 
 .. module:: django.template.backends
 

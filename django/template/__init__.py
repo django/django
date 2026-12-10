@@ -41,12 +41,16 @@ Shared:
 
 # Multiple Template Engines
 
+import warnings
+
+from django.utils.deprecation import RemovedInDjango2029Warning
+
 from .engine import Engine
-from .utils import EngineHandler
+from .utils import TemplateBackendHandler
 
-engines = EngineHandler()
+template_backends = TemplateBackendHandler()
 
-__all__ = ("Engine", "engines")
+__all__ = ("Engine", "template_backends")
 
 
 # Django Template Language
@@ -73,3 +77,16 @@ from .library import Library  # NOQA isort:skip
 from . import autoreload  # NOQA isort:skip
 
 __all__ += ("Template", "Context", "RequestContext")
+
+
+# RemovedInDjango2029Warning.
+def __getattr__(name):
+    if name == "engines":
+        warnings.warn(
+            "django.template.engines is deprecated in favor of "
+            "django.template.template_backends.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        return template_backends
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

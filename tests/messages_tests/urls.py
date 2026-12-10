@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import messages
 from django.contrib.messages.views import SuccessMessageMixin
 from django.http import HttpResponse, HttpResponseRedirect
-from django.template import engines
+from django.template import template_backends
 from django.template.response import TemplateResponse
 from django.urls import path, re_path, reverse
 from django.views.decorators.cache import never_cache
@@ -44,13 +44,13 @@ def add_template_response(request, message_type):
 
 @never_cache
 def show(request):
-    template = engines["django"].from_string(TEMPLATE)
+    template = template_backends["django"].from_string(TEMPLATE)
     return HttpResponse(template.render(request=request))
 
 
 @never_cache
 def show_template_response(request):
-    template = engines["django"].from_string(TEMPLATE)
+    template = template_backends["django"].from_string(TEMPLATE)
     return TemplateResponse(request, template)
 
 

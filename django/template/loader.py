@@ -1,4 +1,4 @@
-from . import engines
+from . import template_backends
 from .exceptions import TemplateDoesNotExist
 
 
@@ -63,4 +63,4 @@ def render_to_string(template_name, context=None, request=None, using=None):
 
 
 def _engine_list(using=None):
-    return engines.all() if using is None else [engines[using]]
+    return template_backends.all() if using is None else [template_backends[using]]

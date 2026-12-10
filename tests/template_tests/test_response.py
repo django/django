@@ -2,7 +2,7 @@ import pickle
 import time
 from datetime import datetime
 
-from django.template import engines
+from django.template import template_backends
 from django.template.response import (
     ContentNotRenderedError,
     SimpleTemplateResponse,
@@ -37,7 +37,7 @@ def custom_urlconf_middleware(get_response):
 
 class SimpleTemplateResponseTest(SimpleTestCase):
     def _response(self, template="foo", *args, **kwargs):
-        template = engines["django"].from_string(template)
+        template = template_backends["django"].from_string(template)
         return SimpleTemplateResponse(template, *args, **kwargs)
 
     def test_template_resolving(self):
@@ -67,7 +67,7 @@ class SimpleTemplateResponseTest(SimpleTestCase):
         self.assertEqual(response.content, b"foo")
 
         # rebaking doesn't change the rendered content
-        template = engines["django"].from_string("bar{{ baz }}")
+        template = template_backends["django"].from_string("bar{{ baz }}")
         response.template_name = template
         response.render()
         self.assertEqual(response.content, b"foo")
@@ -262,7 +262,7 @@ class TemplateResponseTest(SimpleTestCase):
 
     def _response(self, template="foo", *args, **kwargs):
         self._request = self.factory.get("/")
-        template = engines["django"].from_string(template)
+        template = template_backends["django"].from_string(template)
         return TemplateResponse(self._request, template, *args, **kwargs)
 
     def test_render(self):

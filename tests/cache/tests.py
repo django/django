@@ -43,7 +43,7 @@ from django.middleware.cache import (
     UpdateCacheMiddleware,
 )
 from django.middleware.csrf import CsrfViewMiddleware
-from django.template import engines
+from django.template import template_backends
 from django.template.context_processors import csrf
 from django.template.response import TemplateResponse
 from django.test import (
@@ -3420,7 +3420,7 @@ class TestWithTemplateResponse(SimpleTestCase):
         )
         for initial_vary, newheaders, resulting_vary in headers:
             with self.subTest(initial_vary=initial_vary, newheaders=newheaders):
-                template = engines["django"].from_string("This is a test")
+                template = template_backends["django"].from_string("This is a test")
                 response = TemplateResponse(HttpRequest(), template)
                 if initial_vary is not None:
                     response.headers["Vary"] = initial_vary
@@ -3429,7 +3429,7 @@ class TestWithTemplateResponse(SimpleTestCase):
 
     def test_get_cache_key(self):
         request = self.factory.get(self.path)
-        template = engines["django"].from_string("This is a test")
+        template = template_backends["django"].from_string("This is a test")
         response = TemplateResponse(HttpRequest(), template)
         key_prefix = "localprefix"
         # Expect None if no headers have been set yet.
@@ -3452,7 +3452,7 @@ class TestWithTemplateResponse(SimpleTestCase):
 
     def test_get_cache_key_with_query(self):
         request = self.factory.get(self.path, {"test": 1})
-        template = engines["django"].from_string("This is a test")
+        template = template_backends["django"].from_string("This is a test")
         response = TemplateResponse(HttpRequest(), template)
         # Expect None if no headers have been set yet.
         self.assertIsNone(get_cache_key(request))

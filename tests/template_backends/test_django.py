@@ -2,9 +2,10 @@ from pathlib import Path
 
 from template_tests.test_response import test_processor_name
 
-from django.template import Context, EngineHandler, RequestContext
+from django.template import Context, RequestContext
 from django.template.backends.django import DjangoTemplates
 from django.template.library import InvalidTemplateLibrary
+from django.template.utils import TemplateBackendHandler
 from django.test import RequestFactory, override_settings
 
 from .test_dummy import TemplateStringsTests
@@ -153,9 +154,9 @@ class DjangoTemplatesTests(TemplateStringsTests):
                 "OPTIONS": {"autoescape": False},
             }
         ]
-        engines = EngineHandler(templates=templates)
+        backends = TemplateBackendHandler(templates=templates)
         self.assertEqual(
-            engines["django"]
+            backends["django"]
             .from_string("Hello, {{ name }}")
             .render({"name": "Bob & Jim"}),
             "Hello, Bob & Jim",
@@ -167,9 +168,9 @@ class DjangoTemplatesTests(TemplateStringsTests):
                 "BACKEND": "django.template.backends.django.DjangoTemplates",
             }
         ]
-        engines = EngineHandler(templates=templates)
+        backends = TemplateBackendHandler(templates=templates)
         self.assertEqual(
-            engines["django"]
+            backends["django"]
             .from_string("Hello, {{ name }}")
             .render({"name": "Bob & Jim"}),
             "Hello, Bob &amp; Jim",

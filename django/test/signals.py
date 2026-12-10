@@ -97,14 +97,14 @@ def reset_template_engines(*, setting, **kwargs):
         "DEBUG",
         "INSTALLED_APPS",
     }:
-        from django.template import engines
+        from django.template import template_backends
 
         try:
-            del engines.templates
+            del template_backends.templates
         except AttributeError:
             pass
-        engines._templates = None
-        engines._engines = {}
+        template_backends._templates = None
+        template_backends._backends = {}
         from django.template.engine import Engine
 
         Engine.get_default.cache_clear()

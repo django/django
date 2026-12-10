@@ -10,7 +10,7 @@ from django.template import (
     Template,
     TemplateDoesNotExist,
     TemplateSyntaxError,
-    engines,
+    template_backends,
 )
 from django.template.backends.django import DjangoTemplates
 from django.template.loader import render_to_string
@@ -19,7 +19,7 @@ from django.urls import path, reverse
 
 from .utils import setup
 
-engine = engines["django"]
+engine = template_backends["django"]
 
 
 class PartialTagsTests(TestCase):

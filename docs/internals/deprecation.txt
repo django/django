@@ -48,6 +48,10 @@ details on these changes.
 * Support for passing positional arguments to ``QuerySet.extra()`` will be
   removed.
 
+* The ``django.template.engines`` and ``django.template.utils.EngineHandler``
+  aliases will be removed. Use ``django.template.template_backends`` and
+  ``django.template.utils.TemplateBackendHandler`` instead.
+
 .. _deprecation-removed-in-2028:
 
 2028

@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from django.dispatch import receiver
-from django.template import engines
+from django.template import template_backends
 from django.template.backends.django import DjangoTemplates
 from django.utils._os import to_path
 from django.utils.autoreload import autoreload_started, file_changed, is_django_path
@@ -13,7 +13,7 @@ def get_template_directories():
     # Collect the directories, filtering out Django templates.
     cwd = Path.cwd()
     items = set()
-    for backend in engines.all():
+    for backend in template_backends.all():
         if not isinstance(backend, DjangoTemplates):
             continue
 
@@ -33,7 +33,7 @@ def get_template_directories():
 def reset_loaders():
     from django.forms.renderers import get_default_renderer
 
-    for backend in engines.all():
+    for backend in template_backends.all():
         if not isinstance(backend, DjangoTemplates):
             continue
         for loader in backend.engine.template_loaders:

@@ -1,7 +1,7 @@
 from inspect import iscoroutinefunction, markcoroutinefunction
 
 from django.http import Http404, HttpResponse
-from django.template import engines
+from django.template import template_backends
 from django.template.response import TemplateResponse
 from django.utils.decorators import (
     async_only_middleware,
@@ -62,7 +62,7 @@ class ProcessViewNoneMiddleware(BaseMiddleware):
 
 class ProcessViewTemplateResponseMiddleware(BaseMiddleware):
     def process_view(self, request, view_func, view_args, view_kwargs):
-        template = engines["django"].from_string(
+        template = template_backends["django"].from_string(
             "Processed view {{ view }}{% for m in mw %}\n{{ m }}{% endfor %}"
         )
         return TemplateResponse(

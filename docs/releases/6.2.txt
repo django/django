@@ -652,3 +652,9 @@ Miscellaneous
 
 * Passing table names as command-line arguments to :cli:`createcachetable` is
   deprecated. Configure cache tables in the :setting:`CACHES` setting instead.
+
+* ``django.template.engines`` is renamed to
+  :data:`django.template.template_backends`, as it holds the configured
+  template backends rather than :class:`~django.template.Engine` instances.
+  The undocumented ``django.template.utils.EngineHandler`` class is likewise
+  renamed to ``TemplateBackendHandler``. The old names are deprecated.

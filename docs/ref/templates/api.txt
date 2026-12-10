@@ -153,7 +153,7 @@ overridden by what's passed by
     As this is an :class:`Engine` rather than the backend wrapping it, the
     templates it provides are :class:`Template` instances, which must be
     rendered with a :class:`Context` rather than a :class:`dict`. To use the
-    backend itself, see :data:`django.template.engines`.
+    backend itself, see :data:`django.template.template_backends`.
 
 .. method:: Engine.from_string(template_code)
 

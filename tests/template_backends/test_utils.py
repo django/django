@@ -1,6 +1,8 @@
 from django.core.exceptions import ImproperlyConfigured
-from django.template import engines
+from django.template import template_backends
+from django.template.utils import TemplateBackendHandler
 from django.test import SimpleTestCase, override_settings
+from django.utils.deprecation import RemovedInDjango2029Warning
 
 
 class TemplateUtilsTests(SimpleTestCase):
@@ -11,9 +13,9 @@ class TemplateUtilsTests(SimpleTestCase):
         (#24265).
         """
         with self.assertRaisesMessage(ImportError, "No module named 'raise"):
-            engines.all()
+            template_backends.all()
         with self.assertRaisesMessage(ImportError, "No module named 'raise"):
-            engines.all()
+            template_backends.all()
 
     @override_settings(
         TEMPLATES=[
@@ -32,9 +34,9 @@ class TemplateUtilsTests(SimpleTestCase):
         """
         msg = "app_dirs must not be set when loaders is defined."
         with self.assertRaisesMessage(ImproperlyConfigured, msg):
-            engines.all()
+            template_backends.all()
         with self.assertRaisesMessage(ImproperlyConfigured, msg):
-            engines.all()
+            template_backends.all()
 
     @override_settings(
         TEMPLATES=[
@@ -52,4 +54,27 @@ class TemplateUtilsTests(SimpleTestCase):
             "a unique NAME for each engine in settings.TEMPLATES."
         )
         with self.assertRaisesMessage(ImproperlyConfigured, msg):
-            engines.all()
+            template_backends.all()
+
+
+# RemovedInDjango2029Warning.
+class DeprecatedNamesTests(SimpleTestCase):
+    def test_engines_deprecation_warning(self):
+        msg = (
+            "django.template.engines is deprecated in favor of "
+            "django.template.template_backends."
+        )
+        with self.assertWarnsMessage(RemovedInDjango2029Warning, msg) as ctx:
+            from django.template import engines
+        self.assertIs(engines, template_backends)
+        self.assertEqual(ctx.filename, __file__)
+
+    def test_engine_handler_deprecation_warning(self):
+        msg = (
+            "django.template.utils.EngineHandler is deprecated in favor of "
+            "django.template.utils.TemplateBackendHandler."
+        )
+        with self.assertWarnsMessage(RemovedInDjango2029Warning, msg) as ctx:
+            from django.template.utils import EngineHandler
+        self.assertIs(EngineHandler, TemplateBackendHandler)
+        self.assertEqual(ctx.filename, __file__)
