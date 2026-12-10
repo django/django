@@ -237,8 +237,7 @@ class ManagementUtility:
                 usage.append(
                     self.style.NOTICE(
                         "Settings are not properly configured, so only Django core "
-                        "commands are listed:\n%s"
-                        % self.settings_exception
+                        "commands are listed:\n%s" % self.settings_exception
                     )
                 )
 
