@@ -50,6 +50,8 @@ class CompositeAttribute:
 
 
 class CompositeFieldBase(Field):
+    is_composite = True
+
     def get_fields(self):
         for name, field in zip(self.field_names, self.fields, strict=True):
             path = tuple(name.split(LOOKUP_SEP))

@@ -1529,6 +1529,11 @@ class ExpressionsTests(TestCase):
         )
 
 
+class CompositeFieldExpressionTests(SimpleTestCase):
+    def test_expression_without_output_field(self):
+        self.assertIs(Value(None).is_composite, False)
+
+
 @isolate_apps("expressions")
 class SimpleExpressionTests(SimpleTestCase):
     def test_equal(self):
