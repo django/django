@@ -19,7 +19,7 @@ from django.db.models.fields.related import (
 from django.forms.utils import flatatt
 from django.template.defaultfilters import capfirst, linebreaksbr
 from django.urls import NoReverseMatch, reverse
-from django.utils.html import conditional_escape, format_html
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
@@ -289,7 +289,11 @@ class AdminReadonlyField:
                         result_repr = linebreaksbr(value)
             else:
                 if isinstance(f.remote_field, ManyToManyRel) and value is not None:
-                    result_repr = ", ".join(map(str, value.all()))
+                    result_repr = format_html_join(
+                        "",
+                        '<span class="readonly-m2m-item">{}</span>',
+                        ((obj,) for obj in value.all()),
+                    )
                 elif (
                     isinstance(f.remote_field, (ForeignObjectRel, OneToOneField))
                     and value is not None

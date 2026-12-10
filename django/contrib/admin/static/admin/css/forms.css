@@ -128,6 +128,10 @@ fieldset .inline-heading,
     overflow-wrap: break-word;
 }
 
+.readonly-m2m-item {
+    display: block;
+}
+
 .aligned ul label {
     display: inline;
     float: none;

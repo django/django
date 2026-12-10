@@ -124,7 +124,9 @@ Minor features
 :mod:`django.contrib.admin`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* ...
+* Many-to-many fields in :attr:`~django.contrib.admin.ModelAdmin.readonly_fields`
+  now render each item in a ``<span class="readonly-m2m-item">`` element,
+  displayed on its own line.
 
 :mod:`django.contrib.admindocs`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
