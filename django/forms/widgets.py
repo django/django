@@ -916,13 +916,13 @@ class NullBooleanSelect(Select):
     A Select Widget intended to be used with NullBooleanField.
     """
 
-    def __init__(self, attrs=None):
+    def __init__(self, attrs=None, option_attrs=None):
         choices = (
             ("unknown", _("Unknown")),
             ("true", _("Yes")),
             ("false", _("No")),
         )
-        super().__init__(attrs, choices)
+        super().__init__(attrs, choices, option_attrs)
 
     def format_value(self, value):
         try:

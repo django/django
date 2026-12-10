@@ -37,10 +37,12 @@ class FilteredSelectMultiple(forms.SelectMultiple):
             "admin/js/SelectFilter2.js",
         ]
 
-    def __init__(self, verbose_name, is_stacked, attrs=None, choices=()):
+    def __init__(
+        self, verbose_name, is_stacked, attrs=None, choices=(), option_attrs=None
+    ):
         self.verbose_name = verbose_name
         self.is_stacked = is_stacked
-        super().__init__(attrs, choices)
+        super().__init__(attrs, choices, option_attrs)
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)

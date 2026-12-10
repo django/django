@@ -150,3 +150,16 @@ class NullBooleanSelectTest(WidgetTest):
             '<option value="false">No</option></select></div>',
             form.render(),
         )
+
+    def test_option_attrs(self):
+        widget = NullBooleanSelect(option_attrs={"option-attr": "test"})
+        self.check_html(
+            widget,
+            "is_cool",
+            True,
+            html=("""<select name="is_cool">
+            <option value="unknown" option-attr="test">Unknown</option>
+            <option value="true" selected option-attr="test">Yes</option>
+            <option value="false" option-attr="test">No</option>
+            </select>"""),
+        )
