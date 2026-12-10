@@ -252,9 +252,11 @@ class Settings:
 
         try:
             mod = importlib.import_module(self.SETTINGS_MODULE)
-        except ImportError as exc:
-            # If settings cannot be imported, treat as a configuration error.
-            if exc.name == self.SETTINGS_MODULE:
+        except ModuleNotFoundError as exc:
+            # If the settings module or one of its parent packages cannot be
+            # found, treat as a configuration error. Other missing modules,
+            # such as from an import inside the settings module, are re-raised.
+            if exc.name and f"{self.SETTINGS_MODULE}.".startswith(f"{exc.name}."):
                 msg = f"No module named {self.SETTINGS_MODULE!r}."
                 raise ImproperlyConfigured(msg) from exc
             raise

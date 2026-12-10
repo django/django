@@ -340,15 +340,55 @@ class SettingsTests(SimpleTestCase):
             settings._setup()
 
     def test_unable_to_import_settings_module(self):
-        msg = "No module named 'fake_settings_module'."
-        with self.assertRaisesMessage(ImproperlyConfigured, msg):
-            Settings("fake_settings_module")
+        for settings_module in [
+            "fake_settings_module",
+            "fake_settings_package.settings",
+            "settings_tests.fake_settings_package.settings",
+        ]:
+            msg = f"No module named {settings_module!r}."
+            with (
+                self.subTest(settings_module=settings_module),
+                self.assertRaisesMessage(ImproperlyConfigured, msg),
+            ):
+                Settings(settings_module)
 
     def test_unable_to_import_a_random_module(self):
         exc = ModuleNotFoundError("No module named 'fake_module'", name="fake_module")
         with mock.patch("importlib.import_module", side_effect=exc):
             with self.assertRaisesMessage(ImportError, "No module named 'fake_module'"):
                 Settings("fake_settings_module")
+
+    def test_import_error_from_existing_settings_module(self):
+        tests = [
+            # A name that cannot be imported from the settings module or one of
+            # its parent packages, e.g. due to a circular import.
+            (
+                "fake_settings_module",
+                ImportError(
+                    "cannot import name 'x' from 'fake_settings_module'",
+                    name="fake_settings_module",
+                ),
+            ),
+            (
+                "fake_settings_package.settings",
+                ImportError(
+                    "cannot import name 'x' from 'fake_settings_package'",
+                    name="fake_settings_package",
+                ),
+            ),
+            # A missing module whose name is a prefix of a parent package's.
+            (
+                "fake_settings_package.settings",
+                ModuleNotFoundError("No module named 'fake'", name="fake"),
+            ),
+        ]
+        for settings_module, exc in tests:
+            with (
+                self.subTest(settings_module=settings_module, exc=exc),
+                mock.patch("importlib.import_module", side_effect=exc),
+                self.assertRaisesMessage(type(exc), str(exc)),
+            ):
+                Settings(settings_module)
 
 
 class TestComplexSettingOverride(SimpleTestCase):

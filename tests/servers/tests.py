@@ -22,6 +22,8 @@ from .models import Person
 
 TEST_ROOT = os.path.dirname(__file__)
 TEST_SETTINGS = {
+    # Show server tracebacks for unhandled exceptions.
+    "DEBUG": True,
     "MEDIA_URL": "media/",
     "MEDIA_ROOT": os.path.join(TEST_ROOT, "media"),
     "STATIC_URL": "static/",
