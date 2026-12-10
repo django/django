@@ -574,6 +574,19 @@ class Expression(BaseExpression, Combinable):
         return hash(self.identity)
 
 
+class CompositeFieldExpression(Expression):
+    def _resolve_output_field(self):
+        from django.db.models.fields.composite import CompositeField
+
+        fields = []
+        for index, source in enumerate(self.get_source_expressions()):
+            field = source.output_field.clone()
+            field.name = str(index)
+            field.db_column = None
+            fields.append(field)
+        return CompositeField(*fields)
+
+
 # Type inference for CombinedExpression.output_field.
 # Missing items will result in FieldError, by design.
 #
@@ -1399,7 +1412,7 @@ class Col(Expression):
         ) + self.target.get_db_converters(connection)
 
 
-class ColPairs(Expression):
+class ColPairs(CompositeFieldExpression):
     def __init__(self, alias, targets, sources, output_field):
         super().__init__(output_field=output_field)
         self.alias = alias
@@ -1865,6 +1878,13 @@ class Subquery(BaseExpression, Combinable):
                 self.output_field
             except AttributeError:
                 return resolved.query
+            if (
+                resolved.query.output_field.is_composite
+                and not self.output_field.is_composite
+            ):
+                raise ValueError(
+                    "A multi-column Subquery cannot use a scalar output_field."
+                )
             if self.output_field and type(self.output_field) is not type(
                 resolved.query.output_field
             ):
