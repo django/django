@@ -91,6 +91,27 @@ class ASGITest(SimpleTestCase):
         # Allow response.close() to finish.
         await communicator.wait()
 
+    async def test_asgi_cookie_partitioned_counterpart(self):
+        application = get_asgi_application()
+        scope = self.async_request_factory._base_scope(path="/cookie-counterpart/")
+        communicator = ApplicationCommunicator(application, scope)
+        await communicator.send_input({"type": "http.request"})
+        response_start = await communicator.receive_output()
+        self.assertEqual(
+            [
+                value
+                for name, value in response_start["headers"]
+                if name == b"Set-Cookie"
+            ],
+            [
+                b'key=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; '
+                b"Partitioned; Path=/; Secure",
+                b"key=value; Path=/",
+            ],
+        )
+        # Allow response.close() to finish.
+        await communicator.wait()
+
     # Python's file API is not async compatible. A third-party library such
     # as https://github.com/Tinche/aiofiles allows passing the file to
     # FileResponse as an async iterator. With a sync iterator

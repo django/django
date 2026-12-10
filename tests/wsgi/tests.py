@@ -62,6 +62,31 @@ class WSGITest(SimpleTestCase):
         application(environ, start_response)
         self.assertIn(("Set-Cookie", "key=value; Path=/"), response_data["headers"])
 
+    def test_wsgi_cookie_partitioned_counterpart(self):
+        """
+        The cookie expiring a counterpart is sent before the cookie itself, as
+        browsers that ignore the Partitioned attribute see them as the same
+        cookie.
+        """
+        response_data = {}
+
+        def start_response(status, headers):
+            response_data["headers"] = headers
+
+        application = get_wsgi_application()
+        environ = self.request_factory._base_environ(
+            PATH_INFO="/cookie-counterpart/", REQUEST_METHOD="GET"
+        )
+        application(environ, start_response)
+        self.assertEqual(
+            [value for name, value in response_data["headers"] if name == "Set-Cookie"],
+            [
+                'key=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; '
+                "Partitioned; Path=/; Secure",
+                "key=value; Path=/",
+            ],
+        )
+
     def test_file_wrapper(self):
         """
         FileResponse uses wsgi.file_wrapper.

@@ -387,6 +387,10 @@ third-party ``<iframe>``. Browsers require partitioned cookies to also be
 marked ``Secure``, so this setting must be used together with
 :setting:`CSRF_COOKIE_SECURE` set to ``True``.
 
+Browsers store partitioned and unpartitioned cookies separately. When the value
+of this setting is changed, a CSRF cookie stored with the previous value is
+expired the next time the CSRF cookie is set.
+
 .. setting:: CSRF_COOKIE_SAMESITE
 
 ``CSRF_COOKIE_SAMESITE``
@@ -2088,6 +2092,10 @@ such as a third-party ``<iframe>``. Browsers require partitioned cookies to
 also be marked ``Secure``, so this setting must be used together with
 :setting:`LANGUAGE_COOKIE_SECURE` set to ``True``.
 
+Browsers store partitioned and unpartitioned cookies separately. When the value
+of this setting is changed, a language cookie stored with the previous value is
+expired the next time the language cookie is set.
+
 .. setting:: LANGUAGE_COOKIE_SAMESITE
 
 ``LANGUAGE_COOKIE_SAMESITE``
@@ -3764,6 +3772,10 @@ This is useful for Django applications that need to maintain sessions when
 embedded as third-party content in an ``<iframe>``. Browsers require
 partitioned cookies to also be marked ``Secure``, so this setting must be
 used together with :setting:`SESSION_COOKIE_SECURE` set to ``True``.
+
+Browsers store partitioned and unpartitioned cookies separately. When the value
+of this setting is changed, a session cookie stored with the previous value is
+expired the next time the session cookie is set.
 
 .. setting:: SESSION_COOKIE_SAMESITE
 

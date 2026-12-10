@@ -54,6 +54,31 @@ class SetLanguageTests(TestCase):
         self.assertEqual(language_cookie["secure"], "")
         self.assertEqual(language_cookie["partitioned"], "")
 
+    def test_setlang_cookie_partitioned_counterpart(self):
+        """
+        A language cookie stored before LANGUAGE_COOKIE_PARTITIONED changed is
+        expired when the language is set again.
+        """
+        lang_code = self._get_inactive_language_code()
+        post_data = {"language": lang_code, "next": "/"}
+        response = self.client.post("/i18n/setlang/", post_data)
+        self.assertEqual(
+            response._cookie_morsels(),
+            [response.cookies[settings.LANGUAGE_COOKIE_NAME]],
+        )
+        for partitioned in (True, False):
+            with (
+                self.subTest(partitioned=partitioned),
+                self.settings(LANGUAGE_COOKIE_PARTITIONED=partitioned),
+            ):
+                response = self.client.post("/i18n/setlang/", post_data)
+                counterpart, cookie = response._cookie_morsels()
+                self.assertIs(cookie, response.cookies[settings.LANGUAGE_COOKIE_NAME])
+                self.assertEqual(counterpart.key, settings.LANGUAGE_COOKIE_NAME)
+                self.assertEqual(counterpart.value, "")
+                self.assertEqual(counterpart["max-age"], 0)
+                self.assertEqual(counterpart["partitioned"], (not partitioned) or "")
+
     def test_setlang_unsafe_next(self):
         """
         The set_language view only redirects to the 'next' argument if it is

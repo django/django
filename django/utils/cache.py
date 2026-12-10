@@ -161,6 +161,7 @@ def _not_modified(request, response=None):
         # the response was 304 (Not Modified) or 200 (OK).
         # https://curl.haxx.se/rfc/cookie_spec.html
         new_response.cookies = response.cookies
+        new_response._counterpart_cookies = response._counterpart_cookies
     return new_response
 
 

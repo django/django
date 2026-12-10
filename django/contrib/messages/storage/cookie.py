@@ -128,6 +128,15 @@ class CookieStorage(BaseStorage):
                 samesite=settings.SESSION_COOKIE_SAMESITE,
                 partitioned=settings.SESSION_COOKIE_PARTITIONED,
             )
+        if self.cookie_name in self.request.COOKIES:
+            # The browser may hold a cookie set before the value of
+            # SESSION_COOKIE_PARTITIONED changed.
+            response._delete_cookie_counterpart(
+                self.cookie_name,
+                domain=settings.SESSION_COOKIE_DOMAIN,
+                samesite=settings.SESSION_COOKIE_SAMESITE,
+                partitioned=settings.SESSION_COOKIE_PARTITIONED,
+            )
 
     def _store(self, messages, response, remove_oldest=True, *args, **kwargs):
         """

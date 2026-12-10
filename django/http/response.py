@@ -118,6 +118,10 @@ class HttpResponseBase:
     """
 
     status_code = 200
+    # Set-Cookie morsels expiring the counterpart of a cookie stored with the
+    # opposite Partitioned attribute. Kept apart from ``cookies`` as it can
+    # only hold a single morsel per cookie name.
+    _counterpart_cookies = ()
 
     def __init__(
         self, content_type=None, status=None, reason=None, charset=None, headers=None
@@ -324,6 +328,35 @@ class HttpResponseBase:
             samesite=samesite,
             partitioned=partitioned,
         )
+
+    def _delete_cookie_counterpart(
+        self, key, path="/", domain=None, samesite=None, partitioned=False
+    ):
+        """
+        Expire the cookie stored with the opposite Partitioned attribute.
+
+        Browsers store partitioned and unpartitioned cookies of the same name
+        separately and send both, in an order that differs between browsers.
+        A cookie left behind after its Partitioned attribute changed could
+        therefore shadow the current one.
+        """
+        counterpart = HttpResponseBase()
+        counterpart.delete_cookie(
+            key,
+            path=path,
+            domain=domain,
+            samesite=samesite,
+            partitioned=not partitioned,
+        )
+        self._counterpart_cookies = [
+            *(morsel for morsel in self._counterpart_cookies if morsel.key != key),
+            counterpart.cookies[key],
+        ]
+
+    def _cookie_morsels(self):
+        # Counterparts go first so that a browser that ignores the Partitioned
+        # attribute doesn't end up deleting the cookie that was just set.
+        return [*self._counterpart_cookies, *self.cookies.values()]
 
     # Common methods used by subclasses
 

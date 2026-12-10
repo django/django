@@ -268,6 +268,16 @@ class CsrfViewMiddleware(MiddlewareMixin):
                 samesite=settings.CSRF_COOKIE_SAMESITE,
                 partitioned=settings.CSRF_COOKIE_PARTITIONED,
             )
+            if settings.CSRF_COOKIE_NAME in request.COOKIES:
+                # The browser may hold a cookie set before the value of
+                # CSRF_COOKIE_PARTITIONED changed.
+                response._delete_cookie_counterpart(
+                    settings.CSRF_COOKIE_NAME,
+                    path=settings.CSRF_COOKIE_PATH,
+                    domain=settings.CSRF_COOKIE_DOMAIN,
+                    samesite=settings.CSRF_COOKIE_SAMESITE,
+                    partitioned=settings.CSRF_COOKIE_PARTITIONED,
+                )
             # Set the Vary header since content varies with the CSRF cookie.
             patch_vary_headers(response, ("Cookie",))
 
