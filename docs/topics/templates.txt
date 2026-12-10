@@ -511,7 +511,8 @@ Finally, you can use the configured template backends directly:
 
     .. deprecated:: 6.2
 
-        The ``django.template.engines`` alias is deprecated. Use
+        The ``django.template.engines`` and
+        ``django.template.loader.engines`` aliases are deprecated. Use
         ``django.template.template_backends`` instead.
 
 .. module:: django.template.backends

@@ -657,4 +657,5 @@ Miscellaneous
   :data:`django.template.template_backends`, as it holds the configured
   template backends rather than :class:`~django.template.Engine` instances.
   The undocumented ``django.template.utils.EngineHandler`` class is likewise
-  renamed to ``TemplateBackendHandler``. The old names are deprecated.
+  renamed to ``TemplateBackendHandler``. The old names, including the
+  ``django.template.loader.engines`` alias, are deprecated.

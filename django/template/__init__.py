@@ -89,4 +89,12 @@ def __getattr__(name):
             stacklevel=2,
         )
         return template_backends
+    if name == "EngineHandler":
+        warnings.warn(
+            "django.template.EngineHandler is deprecated in favor of "
+            "django.template.utils.TemplateBackendHandler.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        return TemplateBackendHandler
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,3 +1,7 @@
+import warnings
+
+from django.utils.deprecation import RemovedInDjango2029Warning
+
 from . import template_backends
 from .exceptions import TemplateDoesNotExist
 
@@ -64,3 +68,16 @@ def render_to_string(template_name, context=None, request=None, using=None):
 
 def _engine_list(using=None):
     return template_backends.all() if using is None else [template_backends[using]]
+
+
+# RemovedInDjango2029Warning.
+def __getattr__(name):
+    if name == "engines":
+        warnings.warn(
+            "django.template.loader.engines is deprecated in favor of "
+            "django.template.template_backends.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        return template_backends
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

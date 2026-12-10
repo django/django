@@ -23,6 +23,28 @@ class TemplateBackendHandler:
         self._templates = templates
         self._backends = {}
 
+    # RemovedInDjango2029Warning.
+    @property
+    def _engines(self):
+        warnings.warn(
+            "TemplateBackendHandler._engines is deprecated in favor of "
+            "TemplateBackendHandler._backends.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        return self._backends
+
+    # RemovedInDjango2029Warning.
+    @_engines.setter
+    def _engines(self, value):
+        warnings.warn(
+            "TemplateBackendHandler._engines is deprecated in favor of "
+            "TemplateBackendHandler._backends.",
+            RemovedInDjango2029Warning,
+            stacklevel=2,
+        )
+        self._backends = value
+
     @functools.cached_property
     def templates(self):
         if self._templates is None:
