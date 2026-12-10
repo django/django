@@ -160,6 +160,22 @@ class TestNumberFormat(SimpleTestCase):
                     nformat(Decimal(value), ".", decimal_pos), expected_value
                 )
 
+    def test_non_finite_decimal_numbers(self):
+        for value in ("NaN", "-NaN", "sNaN", "Infinity", "-Infinity"):
+            for decimal_pos in (None, 0, 2):
+                with self.subTest(value=value, decimal_pos=decimal_pos):
+                    self.assertEqual(
+                        nformat(
+                            Decimal(value),
+                            ".",
+                            decimal_pos=decimal_pos,
+                            grouping=3,
+                            thousand_sep=",",
+                            force_grouping=True,
+                        ),
+                        value,
+                    )
+
     def test_decimal_subclass(self):
         class EuroDecimal(Decimal):
             """
