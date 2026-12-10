@@ -85,7 +85,7 @@ def check_line_too_long_django(file, lines, options=None):
         if len(line) - 1 > options.max_line_length:
 
             # Sphinxlint default exceptions.
-            if line.lstrip()[0] in "+|":
+            if line.lstrip()[:1] in "+|":
                 continue  # ignore wide tables
             if _is_long_interpreted_text(line):
                 continue  # ignore long interpreted text
