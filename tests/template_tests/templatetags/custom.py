@@ -20,6 +20,12 @@ def make_data_div(value):
     return '<div data-name="%s"></div>' % value
 
 
+@register.filter(needs_use_l10n=True)
+def show_use_l10n(value, use_l10n=None):
+    """A filter that returns the use_l10n value it received."""
+    return "%s: %s" % (value, use_l10n)
+
+
 @register.simple_block_tag
 def div(content, id="test"):
     return format_html("<div id='{}'>{}</div>", id, content)
