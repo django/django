@@ -1102,6 +1102,35 @@ class BaseDatabaseSchemaEditor:
                 # db_index=True or with Index(['field'], name='foo')
                 # is to look at its name (refs #28053).
                 self.execute(self._delete_index_sql(model, index_name))
+            # Indexes of a field created earlier in this schema editor (e.g.
+            # CreateModel or AddField in the same migration) aren't in the
+            # database yet, so discard their deferred statements instead. As
+            # above, only indexes with names generated for the field are
+            # removed.
+            if self.deferred_sql:
+                table = model._meta.db_table
+                column = old_field.column
+                suffixes = {
+                    statement.parts["name"].suffix
+                    for statement in self._field_indexes_sql(model, old_field)
+                    if isinstance(statement, Statement)
+                    and isinstance(statement.parts.get("name"), IndexName)
+                }
+                for sql in list(self.deferred_sql):
+                    name = sql.parts.get("name") if isinstance(sql, Statement) else None
+                    # Render the name last, as a generated name doesn't change
+                    # once rendered (e.g. on a later RenameField).
+                    if (
+                        isinstance(name, IndexName)
+                        and name.table == table
+                        and name.columns == [column]
+                        and name.suffix in suffixes
+                        and str(name)
+                        == self.quote_name(
+                            self._create_index_name(table, [column], name.suffix)
+                        )
+                    ):
+                        self.deferred_sql.remove(sql)
         # Change check constraints?
         old_db_check = self._field_db_check(old_field, old_db_params)
         new_db_check = self._field_db_check(new_field, new_db_params)

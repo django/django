@@ -4450,6 +4450,189 @@ class OperationTests(OperationTestBase):
         # Ensure the index is still there
         self.assertIndexExists("test_alflin_pony", ["pink"])
 
+    def _get_column_index_names(self, table, column):
+        """Return the names of the non-unique indexes on the column."""
+        with connection.cursor() as cursor:
+            constraints = connection.introspection.get_constraints(cursor, table)
+        return sorted(
+            name
+            for name, details in constraints.items()
+            if details["columns"] == [column]
+            and details["index"]
+            and not details["unique"]
+            and not details["primary_key"]
+        )
+
+    def _get_field_index_names(self, table, column):
+        """
+        Return the names of the indexes created for a field with
+        db_index=True: the index itself and, on PostgreSQL, the "_like" index
+        for varchar and text columns.
+        """
+        with connection.schema_editor() as editor:
+            index_name = editor._create_index_name(table, [column])
+            like_index_name = editor._create_index_name(table, [column], "_like")
+        return index_name, like_index_name
+
+    def test_alter_field_add_unique_deferred_index(self):
+        """
+        AlterField discards the deferred indexes of a field created earlier in
+        the same migration when the field becomes unique (#28646).
+        """
+        app_label = "test_alflaudi"
+        table_name = f"{app_label}_pony"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("slug", models.SlugField()),
+                    ],
+                ),
+                migrations.AlterField("Pony", "slug", models.SlugField(unique=True)),
+            ],
+        )
+        self.assertUniqueConstraintExists(table_name, ["slug"])
+        _, like_index_name = self._get_field_index_names(table_name, "slug")
+        self.assertEqual(
+            self._get_column_index_names(table_name, "slug"),
+            [like_index_name] if connection.vendor == "postgresql" else [],
+        )
+
+    def test_add_field_alter_field_add_unique_deferred_index(self):
+        """
+        AlterField discards the deferred indexes of a field added earlier in
+        the same migration when the field becomes unique.
+        """
+        app_label = "test_adfaflaudi"
+        table_name = f"{app_label}_pony"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony", fields=[("id", models.AutoField(primary_key=True))]
+                ),
+                migrations.AddField("Pony", "slug", models.SlugField(default="a")),
+                migrations.AlterField("Pony", "slug", models.SlugField(unique=True)),
+            ],
+        )
+        self.assertUniqueConstraintExists(table_name, ["slug"])
+        _, like_index_name = self._get_field_index_names(table_name, "slug")
+        self.assertEqual(
+            self._get_column_index_names(table_name, "slug"),
+            [like_index_name] if connection.vendor == "postgresql" else [],
+        )
+
+    def test_alter_field_remove_db_index_deferred_index(self):
+        """
+        AlterField discards the deferred indexes of a field created earlier in
+        the same migration when db_index is removed.
+        """
+        app_label = "test_alflrdidi"
+        table_name = f"{app_label}_pony"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("name", models.CharField(max_length=20, db_index=True)),
+                    ],
+                ),
+                migrations.AlterField("Pony", "name", models.CharField(max_length=20)),
+            ],
+        )
+        self.assertEqual(self._get_column_index_names(table_name, "name"), [])
+
+    def test_alter_field_rename_field_deferred_index(self):
+        """
+        AlterField discards the deferred indexes of a field renamed earlier in
+        the same migration, after another field's deferred indexes were
+        discarded.
+        """
+        app_label = "test_alflrfdi"
+        table_name = f"{app_label}_pony"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("slug", models.SlugField()),
+                        ("name", models.CharField(max_length=20, db_index=True)),
+                    ],
+                ),
+                migrations.AlterField("Pony", "name", models.CharField(max_length=20)),
+                migrations.RenameField("Pony", "slug", "code"),
+                migrations.AlterField("Pony", "code", models.SlugField(unique=True)),
+            ],
+        )
+        self.assertEqual(self._get_column_index_names(table_name, "name"), [])
+        self.assertUniqueConstraintExists(table_name, ["code"])
+        _, like_index_name = self._get_field_index_names(table_name, "code")
+        self.assertEqual(
+            self._get_column_index_names(table_name, "code"),
+            [like_index_name] if connection.vendor == "postgresql" else [],
+        )
+
+    def test_alter_field_change_primary_key_deferred_index(self):
+        """
+        Moving the primary key to a field created earlier in the same migration
+        discards that field's deferred indexes.
+        """
+        app_label = "test_alflcpkdi"
+        table_name = f"{app_label}_pony"
+        self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Pony",
+                    fields=[
+                        ("field1", models.SlugField(max_length=20, primary_key=True)),
+                        ("field2", models.SlugField(max_length=20)),
+                    ],
+                ),
+                migrations.AlterField(
+                    "Pony",
+                    "field1",
+                    models.SlugField(max_length=20, primary_key=False),
+                ),
+                migrations.AlterField(
+                    "Pony",
+                    "field2",
+                    models.SlugField(max_length=20, primary_key=True),
+                ),
+            ],
+        )
+        with connection.cursor() as cursor:
+            self.assertEqual(
+                connection.introspection.get_primary_key_columns(cursor, table_name),
+                ["field2"],
+            )
+        index_name, like_index_name = self._get_field_index_names(table_name, "field1")
+        self.assertEqual(
+            self._get_column_index_names(table_name, "field1"),
+            (
+                sorted([index_name, like_index_name])
+                if connection.vendor == "postgresql"
+                else [index_name]
+            ),
+        )
+        _, like_index_name = self._get_field_index_names(table_name, "field2")
+        self.assertEqual(
+            self._get_column_index_names(table_name, "field2"),
+            [like_index_name] if connection.vendor == "postgresql" else [],
+        )
+
     def test_alter_index_together(self):
         """
         Tests the AlterIndexTogether operation.
