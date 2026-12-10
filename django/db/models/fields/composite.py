@@ -2,7 +2,9 @@ import json
 from functools import cached_property
 
 from django.core import checks
+from django.core.exceptions import FieldError
 from django.db.models import NOT_PROVIDED, Field
+from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import ColPairs
 from django.db.models.fields.tuple_lookups import (
     TupleExact,
@@ -47,7 +49,30 @@ class CompositeAttribute:
             setattr(instance, attname, value)
 
 
-class CompositePrimaryKey(Field):
+class CompositeFieldBase(Field):
+    def get_fields(self):
+        for name, field in zip(self.field_names, self.fields, strict=True):
+            path = tuple(name.split(LOOKUP_SEP))
+            yield path, field
+
+    def get_field(self, name):
+        path = tuple(name.split(LOOKUP_SEP))
+        for field_path, field in self.get_fields():
+            if field_path == path:
+                return field
+        raise FieldError(f"{name!r} not found")
+
+
+CompositeFieldBase.register_lookup(TupleExact)
+CompositeFieldBase.register_lookup(TupleGreaterThan)
+CompositeFieldBase.register_lookup(TupleGreaterThanOrEqual)
+CompositeFieldBase.register_lookup(TupleLessThan)
+CompositeFieldBase.register_lookup(TupleLessThanOrEqual)
+CompositeFieldBase.register_lookup(TupleIn)
+CompositeFieldBase.register_lookup(TupleIsNull)
+
+
+class CompositePrimaryKey(CompositeFieldBase):
     descriptor_class = CompositeAttribute
 
     def __init__(self, *args, **kwargs):
@@ -154,15 +179,6 @@ class CompositePrimaryKey(Field):
                 for field, val in zip(self.fields, vals, strict=True)
             ]
         return value
-
-
-CompositePrimaryKey.register_lookup(TupleExact)
-CompositePrimaryKey.register_lookup(TupleGreaterThan)
-CompositePrimaryKey.register_lookup(TupleGreaterThanOrEqual)
-CompositePrimaryKey.register_lookup(TupleLessThan)
-CompositePrimaryKey.register_lookup(TupleLessThanOrEqual)
-CompositePrimaryKey.register_lookup(TupleIn)
-CompositePrimaryKey.register_lookup(TupleIsNull)
 
 
 def unnest(fields):
