@@ -365,14 +365,22 @@ Requires core.js and SelectBox.js.
                 }
             });
             selector_div.addEventListener("dblclick", function (e) {
-                if (e.target.tagName === "OPTION") {
-                    if (e.target.closest("select").id === field_id + "_to") {
-                        SelectBox.move(field_id + "_to", field_id + "_from");
-                    } else {
-                        SelectBox.move(field_id + "_from", field_id + "_to");
-                    }
-                    SelectFilter.refresh_icons(field_id);
+                const li = e.target.closest(".selector-list-option");
+                if (!li) {
+                    return;
                 }
+                const list = li.closest(".selector-list");
+                const source_id = list.dataset.selectId;
+                const source_box = document.getElementById(source_id);
+                for (const option of source_box.options) {
+                    option.selected = option.value === li.dataset.value;
+                }
+                if (source_id === field_id + "_to") {
+                    SelectBox.move(field_id + "_to", field_id + "_from");
+                } else {
+                    SelectBox.move(field_id + "_from", field_id + "_to");
+                }
+                SelectFilter.refresh_icons(field_id);
             });
             from_box.closest("form").addEventListener("submit", function () {
                 SelectBox.filter(field_id + "_to", "");

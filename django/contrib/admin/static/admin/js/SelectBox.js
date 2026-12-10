@@ -20,6 +20,90 @@
             if (cache.some((item) => item.group)) {
                 SelectBox.sort(id);
             }
+            SelectBox.init_list(id);
+        },
+        // The <select multiple> element is kept as the source of truth for
+        // selection state and form submission, but its native option list
+        // isn't rendered reliably across browsers/devices (e.g. iOS/iPadOS
+        // WebKit replaces it with a compact summary control that hides the
+        // choices). A plain, always-visible list of the same options is
+        // rendered alongside it instead, and kept in sync on every redisplay.
+        init_list: function (id) {
+            const box = document.getElementById(id);
+            box.tabIndex = -1;
+            const list = document.createElement("ul");
+            list.id = id + "_list";
+            list.className = "selector-list";
+            list.dataset.selectId = id;
+            list.setAttribute("role", "listbox");
+            list.setAttribute("aria-multiselectable", "true");
+            const labelledby = box.getAttribute("aria-labelledby");
+            if (labelledby) {
+                list.setAttribute("aria-labelledby", labelledby);
+            }
+            box.insertAdjacentElement("afterend", list);
+            list.addEventListener("click", function (e) {
+                const li = e.target.closest(".selector-list-option");
+                if (!li) {
+                    return;
+                }
+                const option = Array.from(box.options).find(
+                    (opt) => opt.value === li.dataset.value,
+                );
+                if (!option) {
+                    return;
+                }
+                option.selected = !option.selected;
+                li.classList.toggle("selected", option.selected);
+                li.setAttribute(
+                    "aria-selected",
+                    option.selected ? "true" : "false",
+                );
+                box.dispatchEvent(new Event("change", { bubbles: true }));
+            });
+            list.addEventListener("keydown", function (e) {
+                if (e.key !== "Enter" && e.key !== " ") {
+                    return;
+                }
+                const li = e.target.closest(".selector-list-option");
+                if (!li) {
+                    return;
+                }
+                e.preventDefault();
+                li.click();
+            });
+            SelectBox.redisplay_list(id);
+        },
+        redisplay_list: function (id) {
+            const list = document.getElementById(id + "_list");
+            if (!list) {
+                return;
+            }
+            const box = document.getElementById(id);
+            list.innerHTML = "";
+            for (const node of box.querySelectorAll("option, optgroup")) {
+                const li = document.createElement("li");
+                if (node.tagName === "OPTGROUP") {
+                    li.className = "selector-list-optgroup";
+                    li.textContent = node.label;
+                    li.setAttribute("role", "presentation");
+                } else {
+                    li.className = "selector-list-option";
+                    li.textContent = node.text;
+                    li.title = node.text;
+                    li.dataset.value = node.value;
+                    li.tabIndex = 0;
+                    li.setAttribute("role", "option");
+                    li.setAttribute(
+                        "aria-selected",
+                        node.selected ? "true" : "false",
+                    );
+                    if (node.selected) {
+                        li.classList.add("selected");
+                    }
+                }
+                list.appendChild(li);
+            }
         },
         redisplay: function (id) {
             // Repopulate HTML select box from cache
@@ -53,6 +137,7 @@
                 }
             }
             box.scrollTop = scroll_value_from_top;
+            SelectBox.redisplay_list(id);
         },
         filter: function (id, text) {
             // Redisplay the HTML select box, displaying only the choices containing ALL

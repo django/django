@@ -389,7 +389,12 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
             isinstance(form_field.widget, SelectMultiple)
             and form_field.widget.allow_multiple_selected
             and not isinstance(
-                form_field.widget, (CheckboxSelectMultiple, AutocompleteSelectMultiple)
+                form_field.widget,
+                (
+                    CheckboxSelectMultiple,
+                    AutocompleteSelectMultiple,
+                    widgets.FilteredSelectMultiple,
+                ),
             )
         ):
             msg = _(

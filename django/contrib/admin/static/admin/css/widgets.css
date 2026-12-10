@@ -6,11 +6,74 @@
     gap: 0 10px;
 }
 
-.selector select {
+.selector select,
+.selector-list {
     height: 17.2em;
     flex: 1 0 auto;
     overflow: scroll;
     width: 100%;
+}
+
+/*
+The native <select multiple> isn't rendered reliably as an inline, scrollable
+list of options across all browsers/devices (for example iOS/iPadOS replace
+it with a compact "N items" summary control that doesn't show the choices).
+It's kept in the DOM, out of the tab order, as the source of truth for
+selection state and form submission, while .selector-list (built and kept in
+sync by SelectBox.js) is what's actually shown and interacted with.
+*/
+.selector select.filtered {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.selector-list {
+    margin: 0 0 10px;
+    padding: 0;
+    list-style: none;
+    box-sizing: border-box;
+    border: 1px solid var(--border-color);
+    border-radius: 0 0 4px 4px;
+    background: var(--body-bg);
+}
+
+.selector-list-option {
+    padding: 8px 10px;
+    min-height: 2.75rem;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--hairline-color);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.selector-list-option:last-child {
+    border-bottom: none;
+}
+
+.selector-list-option:hover,
+.selector-list-option:focus {
+    background: var(--darkened-bg);
+}
+
+.selector-list-option.selected {
+    background: var(--primary);
+    color: var(--header-link-color);
+}
+
+.selector-list-optgroup {
+    padding: 8px 10px;
+    font-weight: bold;
+    color: var(--body-quiet-color);
+    background: var(--darkened-bg);
 }
 
 .selector-available,
@@ -115,7 +178,8 @@
     margin: 0 0 10px;
     border-radius: 0 0 4px 4px;
 }
-.selector .selector-chosen--with-filtered select {
+.selector .selector-chosen--with-filtered select,
+.selector .selector-chosen--with-filtered .selector-list {
     margin: 0;
     border-radius: 0;
     height: 14em;
@@ -129,6 +193,7 @@
 
 .selector-add,
 .selector-remove {
+    position: relative;
     width: 24px;
     height: 24px;
     display: block;
@@ -137,6 +202,18 @@
     cursor: default;
     opacity: 0.55;
     border: none;
+}
+
+/*
+Grow the tappable area beyond the 24x24 icon, without resizing the icon
+itself (it's one frame of a sprite image) or affecting layout/sizing of the
+surrounding .selector-chooser.
+*/
+.selector-add::after,
+.selector-remove::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
 }
 
 :enabled.selector-add,
@@ -171,9 +248,12 @@
 
 .selector-chooseall,
 .selector-clearall {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
     text-align: left;
-    padding: 4px 5px;
+    padding: 8px 10px;
+    min-height: 2.75rem;
+    box-sizing: border-box;
     margin: 0 auto;
     overflow: hidden;
     color: var(--button-fg);
@@ -219,7 +299,8 @@
     display: block;
 }
 
-.stacked select {
+.stacked select,
+.stacked .selector-list {
     width: 480px;
     height: 10.1em;
 }
