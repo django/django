@@ -240,6 +240,8 @@ Clearing messages
 
 .. function:: clear_messages(request)
 
+.. versionadded:: 6.2
+
 To explicitly remove all messages from the message storage on a request, call::
 
     from django.contrib import messages

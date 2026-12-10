@@ -157,3 +157,20 @@ class FallbackTests(BaseTests, SimpleTestCase):
         self.assertEqual(cookie_storing, 0)
         session_storing = self.stored_session_messages_count(storage, response)
         self.assertEqual(session_storing, 1)
+
+    def test_clear_session_fallback(self):
+        storage = self.get_storage()
+        response = self.get_response()
+        random.seed(42)
+        storage.add(constants.INFO, get_random_string(5000))
+        storage.update(response)
+        self.assertEqual(self.stored_session_messages_count(storage, response), 1)
+
+        request = self.get_request()
+        request.COOKIES = {k: v.value for k, v in response.cookies.items()}
+        request.session = storage.request.session
+        storage = self.storage_class(request)
+        storage.clear()
+        response = self.get_response()
+        storage.update(response)
+        self.assertEqual(self.stored_session_messages_count(storage, response), 0)

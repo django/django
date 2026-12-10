@@ -144,17 +144,28 @@ class BaseTests:
         self.assertEqual(storing, 1)
 
     def test_clear(self):
-        storage = self.get_existing_storage()
-        storage.add(constants.INFO, "Test message 3")
-        self.assertGreater(len(storage), 0)
+        storage = self.get_storage()
+        storage.add(constants.INFO, "Test message 1")
+        response = self.get_response()
+        storage.update(response)
+        self.assertEqual(self.stored_messages_count(storage, response), 1)
+
+        # Load stored messages into a fresh storage instance, add another
+        # queued message, and clear both.
+        request = self.get_request()
+        request.COOKIES = {k: v.value for k, v in response.cookies.items()}
+        if hasattr(storage.request, "session"):
+            request.session = storage.request.session
+        storage = self.storage_class(request)
+        storage.add(constants.INFO, "Test message 2")
+        self.assertEqual(len(storage), 2)
         storage.clear()
         self.assertEqual(len(storage), 0)
         self.assertTrue(storage.used)
         self.assertFalse(storage.added_new)
         response = self.get_response()
         storage.update(response)
-        storing = self.stored_messages_count(storage, response)
-        self.assertEqual(storing, 0)
+        self.assertEqual(self.stored_messages_count(storage, response), 0)
 
     @override_settings(MESSAGE_LEVEL=constants.DEBUG)
     def test_full_request_response_cycle(self):
