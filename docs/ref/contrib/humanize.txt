@@ -107,6 +107,10 @@ minutes or hours ago it was -- falling back to the :tfilter:`timesince`
 format if the value is more than a day old. In case the datetime value is in
 the future the return value will automatically use an appropriate phrase.
 
+**Argument:** An optional integer ``depth`` specifying the maximum number of
+adjacent time units to return for values at least a day in the past or future.
+Defaults to ``2``.
+
 Examples (when 'now' is 17 Feb 2007 16:30:00):
 
 * ``17 Feb 2007 16:30:00`` becomes ``now``.
@@ -128,6 +132,21 @@ Examples (when 'now' is 17 Feb 2007 16:30:00):
 * ``17 Feb 2007 18:31:29`` becomes ``2 hours from now``.
 * ``18 Feb 2007 16:31:29`` becomes ``1 day from now``.
 * ``26 Feb 2007 18:31:29`` becomes ``1 week, 2 days from now``.
+
+For a value 1 week, 2 days, 3 hours, and 4 minutes in the past:
+
+* ``{{ value|naturaltime:1 }}`` returns ``1 week ago``.
+* ``{{ value|naturaltime:2 }}`` returns ``1 week, 2 days ago``.
+* ``{{ value|naturaltime:3 }}`` returns ``1 week, 2 days, 3 hours ago``.
+* ``{{ value|naturaltime:4 }}`` returns
+  ``1 week, 2 days, 3 hours, 4 minutes ago``.
+
+Note that fewer units may be returned than the specified ``depth``. After the
+first unit, the filter stops at the first zero-valued unit.
+
+.. versionchanged:: 6.2
+
+    The ``depth`` argument was added.
 
 .. templatefilter:: ordinal
 

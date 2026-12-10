@@ -40,6 +40,14 @@ details on these changes.
   :cli:`createcachetable` will be removed. Configure cache tables in the
   :setting:`CACHES` setting instead.
 
+* Support for passing ``select``, ``select_params``, ``where``, ``params``,
+  and ``order_by`` parameters to the
+  :meth:`~django.db.models.query.QuerySet.extra` method will be removed.
+  ``tables`` remains the only parameter the method still supports.
+
+* Support for passing positional arguments to ``QuerySet.extra()`` will be
+  removed.
+
 .. _deprecation-removed-in-2028:
 
 2028

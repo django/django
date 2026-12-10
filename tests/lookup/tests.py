@@ -30,9 +30,12 @@ from django.db.models.lookups import (
     LessThan,
     LessThanOrEqual,
 )
-from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
-from django.test.utils import ignore_warnings, isolate_apps, register_lookup
-from django.utils.deprecation import RemovedInDjango2028Warning
+from django.test import TestCase, ignore_warnings, skipIfDBFeature, skipUnlessDBFeature
+from django.test.utils import isolate_apps, register_lookup
+from django.utils.deprecation import (
+    RemovedInDjango2028Warning,
+    RemovedInDjango2029Warning,
+)
 
 from .models import (
     Article,
@@ -404,6 +407,8 @@ class LookupTests(TestCase):
             },
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_in_bulk_values_extra_select_all_fields(self):
         arts = (
             Article.objects.extra(select={"marker": "1"}).values().in_bulk([self.a1.pk])
@@ -732,6 +737,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_extra(self):
         # The values() method works with "extra" fields specified in
         # extra(select).
@@ -859,6 +866,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_nonexistent_field(self):
         # However, an exception FieldDoesNotExist will be thrown if you specify
         # a nonexistent field name in values() (a field that is neither in the
@@ -971,6 +980,8 @@ class LookupTests(TestCase):
             ],
         )
 
+    # Entire test can be removed once deprecation period ends.
+    @ignore_warnings(category=RemovedInDjango2029Warning)
     def test_values_list_extra(self):
         self.assertSequenceEqual(
             Article.objects.extra(select={"id_plus_one": "id+1"})
@@ -1235,9 +1246,56 @@ class LookupTests(TestCase):
         sql = ctx.captured_queries[0]["sql"]
         self.assertIn("IN (%s)" % self.a1.pk, sql)
 
-    def test_in_ignore_solo_none(self):
-        with self.assertNumQueries(0):
-            self.assertSequenceEqual(Article.objects.filter(id__in=[None]), [])
+    def test_in_append_or_isnull(self):
+        a8 = Article.objects.create(
+            headline="Article 8", pub_date=datetime(2026, 9, 24), slug="a8"
+        )
+        # make sure we get "{lhs_sql} IS NULL" when testing against a list
+        # of values containing only None
+        with self.assertNumQueries(1):
+            self.assertSequenceEqual(
+                Article.objects.filter(author__in=[None]),
+                [a8],
+            )
+        # make sure "OR {lhs_sql} IS NULL" is appended to the SQL clause when
+        # the rhs contains None but also other values
+        self.assertQuerySetEqual(
+            Article.objects.filter(author__in=[None, self.au1]),
+            Article.objects.filter(Q(author=self.au1) | Q(author=None)),
+        )
+
+    def test_in_append_or_isnull_join(self):
+        a9 = Article.objects.create(
+            headline="Article 9", pub_date=datetime(2026, 9, 24), slug="a9"
+        )
+        # make sure we get "{lhs_sql} IS NULL" when testing against a list
+        # of values containing only None
+        with self.assertNumQueries(1):
+            self.assertSequenceEqual(
+                Article.objects.filter(author__name__in=[None]),
+                [a9],
+            )
+        # make sure "OR {lhs_sql} IS NULL" is appended to the SQL clause when
+        # the rhs contains None but also other values
+        self.assertQuerySetEqual(
+            Article.objects.filter(author__name__in=[None, self.au1.name]),
+            Article.objects.filter(
+                Q(author__name=None) | Q(author__name=self.au1.name)
+            ),
+        )
+
+    def test_in_negated_none(self):
+        articles = Article.objects.exclude(author__name__in=[None])
+        self.assertIn("INNER JOIN", str(articles.query))
+
+    def test_in_negated_nullable_fk(self):
+        no_author_article = Article.objects.create(pub_date=datetime(2005, 7, 26))
+        articles = Article.objects.exclude(author__name__in=[self.au1.name])
+        self.assertIn(no_author_article, articles)
+
+    def test_in_exclude_lhs_not_nullable(self):
+        articles = Article.objects.exclude(pub_date__in=[datetime(2005, 7, 26)])
+        self.assertNotIn("IS NOT NULL", str(articles.query))
 
     def test_in_ignore_none_with_unhashable_items(self):
         class UnhashableInt(int):
