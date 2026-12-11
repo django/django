@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.checks.messages import Error, Warning
 from django.core.checks.security import base, csrf, sessions
 from django.core.management.utils import get_random_secret_key
+from django.middleware.csp import ContentSecurityPolicyMiddleware
 from django.test import SimpleTestCase
 from django.test.utils import override_settings
 from django.utils.csp import CSP
@@ -704,6 +705,10 @@ class CheckCrossOriginOpenerPolicyTest(SimpleTestCase):
         self.assertEqual(base.check_cross_origin_opener_policy(None), [base.E024])
 
 
+class CustomContentSecurityPolicyMiddleware(ContentSecurityPolicyMiddleware):
+    pass
+
+
 class CheckSecureCSPTests(SimpleTestCase):
     """Tests for the CSP settings check function."""
 
@@ -847,3 +852,62 @@ class CheckSecureCSPTests(SimpleTestCase):
             with self.subTest(settings_overrides=settings_overrides):
                 with self.settings(**settings_overrides):
                     self.assertEqual(base.check_csp_nonce_context_processor(None), [])
+
+    @override_settings(
+        MIDDLEWARE=[],
+        SECURE_CSP={"default-src": [CSP.SELF]},
+        SECURE_CSP_REPORT_ONLY={},
+    )
+    def test_secure_csp_without_middleware(self):
+        self.assertEqual(base.check_csp_middleware(None), [base.W028])
+
+    @override_settings(
+        MIDDLEWARE=[
+            "check_framework.test_security.CustomContentSecurityPolicyMiddleware"
+        ],
+        SECURE_CSP={"default-src": [CSP.SELF]},
+        SECURE_CSP_REPORT_ONLY={},
+    )
+    def test_secure_csp_with_middleware_subclass(self):
+        """A ContentSecurityPolicyMiddleware subclass doesn't trigger W028."""
+        self.assertEqual(base.check_csp_middleware(None), [])
+
+    @override_settings(
+        MIDDLEWARE=[],
+        SECURE_CSP={},
+        SECURE_CSP_REPORT_ONLY={"default-src": [CSP.SELF]},
+    )
+    def test_secure_csp_report_only_without_middleware(self):
+        self.assertEqual(base.check_csp_middleware(None), [base.W028])
+
+    def test_csp_middleware_allowed_values(self):
+        tests = [
+            {
+                "MIDDLEWARE": ["django.middleware.csp.ContentSecurityPolicyMiddleware"],
+                "SECURE_CSP": {"default-src": [CSP.SELF]},
+                "SECURE_CSP_REPORT_ONLY": {"default-src": [CSP.SELF]},
+            },
+            {
+                "MIDDLEWARE": [],
+                "SECURE_CSP": {},
+                "SECURE_CSP_REPORT_ONLY": {},
+            },
+            {
+                "MIDDLEWARE": [],
+                "SECURE_CSP": None,
+                "SECURE_CSP_REPORT_ONLY": None,
+            },
+        ]
+        for settings_overrides in tests:
+            with self.subTest(settings_overrides=settings_overrides):
+                with self.settings(**settings_overrides):
+                    self.assertEqual(base.check_csp_middleware(None), [])
+
+    def test_csp_middleware_non_dict_values(self):
+        """Non-dict CSP settings are reported by E026, not W028."""
+        for value in ("not-a-dict", [1, 2, 3, 4]):
+            with self.subTest(value=value):
+                with self.settings(MIDDLEWARE=[], SECURE_CSP=value):
+                    self.assertEqual(base.check_csp_middleware(None), [])
+                with self.settings(MIDDLEWARE=[], SECURE_CSP_REPORT_ONLY=value):
+                    self.assertEqual(base.check_csp_middleware(None), [])

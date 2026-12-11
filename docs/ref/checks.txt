@@ -627,6 +627,10 @@ configured:
 * **security.W027**: Your Content Security Policy includes ``CSP.NONCE`` and
   :class:`~django.middleware.csp.ContentSecurityPolicyMiddleware` is enabled,
   but ``django.template.context_processors.csp`` is not configured.
+* **security.W028**: You do not have
+  :class:`~django.middleware.csp.ContentSecurityPolicyMiddleware` in your
+  ``MIDDLEWARE``, so the ``SECURE_CSP`` and ``SECURE_CSP_REPORT_ONLY``
+  settings will have no effect.
 
 Signals
 -------
