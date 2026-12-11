@@ -217,6 +217,50 @@ class AppsTests(SimpleTestCase):
         self.assertEqual(apps.get_models.cache_info().currsize, 0)
 
     @override_settings(INSTALLED_APPS=SOME_INSTALLED_APPS)
+    def test_caches_are_shared_across_apps_instances(self):
+        default_global_apps = apps
+        second_apps = Apps(installed_apps=())
+
+        # The two cached methods are different
+        self.assertIsNot(default_global_apps.get_models, second_apps.get_models)
+        self.assertIsNot(
+            default_global_apps.get_swappable_settings_name,
+            second_apps.get_swappable_settings_name,
+        )
+        # But their cache statistics are the same
+        self.assertEqual(
+            default_global_apps.get_models.cache_info(),
+            second_apps.get_models.cache_info(),
+        )
+        self.assertEqual(
+            default_global_apps.get_swappable_settings_name.cache_info(),
+            second_apps.get_swappable_settings_name.cache_info(),
+        )
+
+        # Calling a method caches on both apps
+        default_global_apps.get_models()
+        apps.get_swappable_settings_name("admin.LogEntry")
+        self.assertEqual(
+            default_global_apps.get_models.cache_info(),
+            second_apps.get_models.cache_info(),
+        )
+        self.assertEqual(
+            default_global_apps.get_swappable_settings_name.cache_info(),
+            second_apps.get_swappable_settings_name.cache_info(),
+        )
+
+        # After clearing the cache statistics remain the same
+        default_global_apps.clear_cache()
+        self.assertEqual(
+            default_global_apps.get_models.cache_info(),
+            second_apps.get_models.cache_info(),
+        )
+        self.assertEqual(
+            default_global_apps.get_swappable_settings_name.cache_info(),
+            second_apps.get_swappable_settings_name.cache_info(),
+        )
+
+    @override_settings(INSTALLED_APPS=SOME_INSTALLED_APPS)
     def test_cached_properties_cleared_after_cache_clear(self):
         opts = apps.get_model("admin", "LogEntry")._meta
 

@@ -363,6 +363,31 @@ class StateTests(SimpleTestCase):
                 raise ValueError()
         self.assertTrue(apps.ready)
 
+    def test_clear_cache_does_not_clear_other_state_apps_cache(self):
+        """
+        StateApps.clear_cache() should not clear another StateApps cache.
+        """
+        first_apps = ProjectState().apps
+        second_apps = ProjectState().apps
+
+        # At first, the caches are unset
+        self.assertNotIn("_get_models", first_apps.__dict__)
+        self.assertNotIn("_get_models", second_apps.__dict__)
+
+        # Calling the functions works as expected
+        self.assertEqual(first_apps.get_models(), [])
+        self.assertEqual(second_apps.get_models(), [])
+
+        # Afterwards, the two caches are different
+        self.assertIsNot(first_apps._get_models, second_apps._get_models)
+
+        old_second_app_get_models_cache = second_apps._get_models
+        first_apps.clear_cache()
+
+        # After clearing the cache on one StateApps, the other remains untouched
+        self.assertNotIn("_get_models", first_apps.__dict__)
+        self.assertIs(old_second_app_get_models_cache, second_apps._get_models)
+
     def test_render(self):
         """
         Tests rendering a ProjectState into an Apps.
