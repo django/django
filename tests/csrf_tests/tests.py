@@ -1158,6 +1158,51 @@ class CsrfViewMiddlewareTests(CsrfViewMiddlewareTestMixin, SimpleTestCase):
             resp = mw(req)
             self.assertEqual(resp.cookies["csrfcookie"]["samesite"], "Strict")
 
+    def test_csrf_cookie_partitioned(self):
+        req = self._get_request()
+        with self.settings(CSRF_COOKIE_NAME="csrfcookie", CSRF_COOKIE_PARTITIONED=True):
+            mw = CsrfViewMiddleware(token_view)
+            mw.process_view(req, token_view, (), {})
+            resp = mw(req)
+            self.assertIs(resp.cookies["csrfcookie"]["partitioned"], True)
+
+    def test_csrf_cookie_partitioned_counterpart(self):
+        """
+        A CSRF cookie stored before CSRF_COOKIE_PARTITIONED changed is expired
+        when the CSRF cookie is set again.
+        """
+        for partitioned in (True, False):
+            with (
+                self.subTest(partitioned=partitioned),
+                self.settings(
+                    CSRF_COOKIE_NAME="csrfcookie",
+                    CSRF_COOKIE_PARTITIONED=partitioned,
+                    CSRF_COOKIE_DOMAIN="example.com",
+                    CSRF_COOKIE_PATH="/p/",
+                ),
+            ):
+                req = self._get_request(cookie=TEST_SECRET)
+                mw = CsrfViewMiddleware(token_view)
+                mw.process_view(req, token_view, (), {})
+                resp = mw(req)
+                counterpart, cookie = resp._cookie_morsels()
+                self.assertIs(cookie, resp.cookies["csrfcookie"])
+                self.assertEqual(counterpart.key, "csrfcookie")
+                self.assertEqual(counterpart.value, "")
+                self.assertEqual(counterpart["max-age"], 0)
+                self.assertEqual(counterpart["domain"], "example.com")
+                self.assertEqual(counterpart["path"], "/p/")
+                self.assertEqual(counterpart["partitioned"], (not partitioned) or "")
+
+    def test_csrf_cookie_no_partitioned_counterpart_without_cookie(self):
+        req = self._get_request()
+        mw = CsrfViewMiddleware(token_view)
+        mw.process_view(req, token_view, (), {})
+        resp = mw(req)
+        self.assertEqual(
+            resp._cookie_morsels(), [resp.cookies[settings.CSRF_COOKIE_NAME]]
+        )
+
     def test_bad_csrf_cookie_characters(self):
         """
         If the CSRF cookie has invalid characters in a POST request, the

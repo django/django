@@ -306,7 +306,7 @@ class ASGIHandler(base.BaseHandler):
             if isinstance(value, str):
                 value = value.encode("latin1")
             response_headers.append((bytes(header), bytes(value)))
-        for c in response.cookies.values():
+        for c in response._cookie_morsels():
             response_headers.append((b"Set-Cookie", c.OutputString().encode("ascii")))
         # Initial response message.
         await send(

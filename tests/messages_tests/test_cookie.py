@@ -74,7 +74,9 @@ class CookieTests(BaseTests, SimpleTestCase):
         # The message contains what's expected.
         self.assertEqual(list(storage), example_messages)
 
-    @override_settings(SESSION_COOKIE_SAMESITE="Strict")
+    @override_settings(
+        SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_PARTITIONED=True
+    )
     def test_cookie_settings(self):
         """
         CookieStorage honors SESSION_COOKIE_DOMAIN, SESSION_COOKIE_SECURE, and
@@ -93,6 +95,7 @@ class CookieTests(BaseTests, SimpleTestCase):
         self.assertIs(response.cookies["messages"]["secure"], True)
         self.assertIs(response.cookies["messages"]["httponly"], True)
         self.assertEqual(response.cookies["messages"]["samesite"], "Strict")
+        self.assertEqual(response.cookies["messages"]["partitioned"], True)
 
         # Deletion of the cookie (storing with an empty value) after the
         # messages have been consumed.
@@ -111,6 +114,52 @@ class CookieTests(BaseTests, SimpleTestCase):
             response.cookies["messages"]["samesite"],
             settings.SESSION_COOKIE_SAMESITE,
         )
+
+    def test_cookie_partitioned_counterpart(self):
+        """
+        A cookie stored before SESSION_COOKIE_PARTITIONED changed is expired
+        when the cookie is set again or deleted.
+        """
+        for partitioned in (True, False):
+            with (
+                self.subTest(partitioned=partitioned),
+                self.settings(SESSION_COOKIE_PARTITIONED=partitioned),
+            ):
+                storage = self.get_storage()
+                response = self.get_response()
+                storage.add(constants.INFO, "test")
+                storage.update(response)
+                self.assertEqual(
+                    response._cookie_morsels(), [response.cookies["messages"]]
+                )
+
+                storage = self.get_storage()
+                storage.request.COOKIES["messages"] = "old"
+                response = self.get_response()
+                storage.add(constants.INFO, "test")
+                storage.update(response)
+                counterpart, cookie = response._cookie_morsels()
+                self.assertIs(cookie, response.cookies["messages"])
+                self.assertEqual(counterpart.key, "messages")
+                self.assertEqual(counterpart.value, "")
+                self.assertEqual(counterpart["max-age"], 0)
+                self.assertEqual(counterpart["domain"], ".example.com")
+                self.assertEqual(counterpart["partitioned"], (not partitioned) or "")
+
+                storage = self.get_storage()
+                storage.request.COOKIES["messages"] = "old"
+                response = self.get_response()
+                storage.add(constants.INFO, "test")
+                for m in storage:
+                    pass
+                storage.update(response)
+                self.assertEqual(
+                    sorted(
+                        (morsel.value, morsel["max-age"], bool(morsel["partitioned"]))
+                        for morsel in response._cookie_morsels()
+                    ),
+                    [("", 0, False), ("", 0, True)],
+                )
 
     def test_get_bad_cookie(self):
         request = self.get_request()

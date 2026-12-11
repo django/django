@@ -118,6 +118,13 @@ class SetCookieTests(SimpleTestCase):
         with self.assertRaisesMessage(ValueError, msg):
             HttpResponse().set_cookie("example", samesite="invalid")
 
+    def test_partitioned_cookie(self):
+        response = HttpResponse()
+        response.set_cookie("example", partitioned=True)
+        example_cookie = response.cookies["example"]
+        self.assertIn("; Partitioned", str(example_cookie))
+        self.assertIs(example_cookie["partitioned"], True)
+
 
 class DeleteCookieTests(SimpleTestCase):
     def test_default(self):
@@ -130,6 +137,7 @@ class DeleteCookieTests(SimpleTestCase):
         self.assertEqual(cookie["secure"], "")
         self.assertEqual(cookie["domain"], "")
         self.assertEqual(cookie["samesite"], "")
+        self.assertEqual(cookie["partitioned"], "")
 
     def test_delete_cookie_secure_prefix(self):
         response = HttpResponse()
@@ -157,3 +165,69 @@ class DeleteCookieTests(SimpleTestCase):
         response = HttpResponse()
         response.delete_cookie("c", samesite="lax")
         self.assertEqual(response.cookies["c"]["samesite"], "lax")
+
+    def test_delete_cookie_partitioned(self):
+        """
+        delete_cookie() sets the partitioned and secure flags with
+        partitioned=True (without secure, browsers ignore partitioned
+        cookies).
+        """
+        response = HttpResponse()
+        response.delete_cookie("c", partitioned=True)
+        self.assertIs(response.cookies["c"]["partitioned"], True)
+        self.assertIs(response.cookies["c"]["secure"], True)
+
+
+class DeleteCookieCounterpartTests(SimpleTestCase):
+    def test_unpartitioned_counterpart(self):
+        response = HttpResponse()
+        response.set_cookie("c", "value", secure=True, partitioned=True)
+        response._delete_cookie_counterpart("c", partitioned=True)
+        self.assertEqual(response.cookies["c"].value, "value")
+        self.assertEqual(
+            [morsel.OutputString() for morsel in response._cookie_morsels()],
+            [
+                'c=""; expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/',
+                "c=value; Partitioned; Path=/; Secure",
+            ],
+        )
+
+    def test_partitioned_counterpart(self):
+        """
+        The partitioned counterpart is expired with the secure flag (without
+        that, browsers ignore partitioned cookies).
+        """
+        response = HttpResponse()
+        response.set_cookie("c", "value")
+        response._delete_cookie_counterpart(
+            "c", path="/p/", domain="example.com", samesite="lax"
+        )
+        counterpart, cookie = response._cookie_morsels()
+        self.assertIs(cookie, response.cookies["c"])
+        self.assertEqual(counterpart.key, "c")
+        self.assertEqual(counterpart.value, "")
+        self.assertEqual(counterpart["expires"], "Thu, 01 Jan 1970 00:00:00 GMT")
+        self.assertEqual(counterpart["max-age"], 0)
+        self.assertEqual(counterpart["path"], "/p/")
+        self.assertEqual(counterpart["domain"], "example.com")
+        self.assertEqual(counterpart["samesite"], "lax")
+        self.assertIs(counterpart["partitioned"], True)
+        self.assertIs(counterpart["secure"], True)
+
+    def test_repeated(self):
+        response = HttpResponse()
+        response._delete_cookie_counterpart("c", partitioned=True)
+        response._delete_cookie_counterpart("c", partitioned=False)
+        response._delete_cookie_counterpart("d")
+        self.assertEqual(
+            [
+                (morsel.key, morsel["partitioned"])
+                for morsel in response._counterpart_cookies
+            ],
+            [("c", True), ("d", True)],
+        )
+
+    def test_not_shared_between_responses(self):
+        response = HttpResponse()
+        response._delete_cookie_counterpart("c")
+        self.assertEqual(HttpResponse()._cookie_morsels(), [])

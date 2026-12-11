@@ -1103,6 +1103,94 @@ class SessionMiddlewareTests(TestCase):
             response.cookies[settings.SESSION_COOKIE_NAME]["samesite"], "Strict"
         )
 
+    @override_settings(SESSION_COOKIE_PARTITIONED=True)
+    def test_partitioned_session_cookie(self):
+        """
+        The Partitioned attribute is set on the session cookie when
+        SESSION_COOKIE_PARTITIONED is True.
+        """
+        request = self.request_factory.get("/")
+        middleware = SessionMiddleware(self.get_response_touching_session)
+        response = middleware(request)
+        self.assertIs(
+            response.cookies[settings.SESSION_COOKIE_NAME]["partitioned"], True
+        )
+
+    @override_settings(SESSION_COOKIE_PARTITIONED=False)
+    def test_no_partitioned_session_cookie(self):
+        """
+        The Partitioned attribute is not set on the session cookie when
+        SESSION_COOKIE_PARTITIONED is False.
+        """
+        request = self.request_factory.get("/")
+        middleware = SessionMiddleware(self.get_response_touching_session)
+        response = middleware(request)
+        self.assertEqual(
+            response.cookies[settings.SESSION_COOKIE_NAME]["partitioned"], ""
+        )
+        self.assertNotIn(
+            "Partitioned",
+            str(response.cookies[settings.SESSION_COOKIE_NAME]),
+        )
+
+    def test_session_cookie_partitioned_counterpart(self):
+        """
+        A session cookie stored before SESSION_COOKIE_PARTITIONED changed is
+        expired when the session cookie is set again. Otherwise the browser
+        would keep sending both.
+        """
+        for partitioned in (True, False):
+            with (
+                self.subTest(partitioned=partitioned),
+                self.settings(
+                    SESSION_COOKIE_PARTITIONED=partitioned,
+                    SESSION_COOKIE_SECURE=True,
+                    SESSION_COOKIE_DOMAIN="example.com",
+                    SESSION_COOKIE_PATH="/p/",
+                ),
+            ):
+                request = self.request_factory.get("/")
+                request.COOKIES[settings.SESSION_COOKIE_NAME] = "abc"
+                middleware = SessionMiddleware(self.get_response_touching_session)
+                response = middleware(request)
+                counterpart, cookie = response._cookie_morsels()
+                self.assertIs(cookie, response.cookies[settings.SESSION_COOKIE_NAME])
+                self.assertEqual(cookie["partitioned"], partitioned or "")
+                self.assertEqual(counterpart.key, settings.SESSION_COOKIE_NAME)
+                self.assertEqual(counterpart.value, "")
+                self.assertEqual(counterpart["max-age"], 0)
+                self.assertEqual(counterpart["domain"], "example.com")
+                self.assertEqual(counterpart["path"], "/p/")
+                self.assertEqual(counterpart["samesite"], "Lax")
+                self.assertEqual(counterpart["partitioned"], (not partitioned) or "")
+
+    def test_session_cookie_no_partitioned_counterpart_without_cookie(self):
+        request = self.request_factory.get("/")
+        middleware = SessionMiddleware(self.get_response_touching_session)
+        response = middleware(request)
+        self.assertEqual(
+            response._cookie_morsels(),
+            [response.cookies[settings.SESSION_COOKIE_NAME]],
+        )
+
+    def test_session_delete_partitioned_counterpart(self):
+        for partitioned in (True, False):
+            with (
+                self.subTest(partitioned=partitioned),
+                self.settings(SESSION_COOKIE_PARTITIONED=partitioned),
+            ):
+                request = self.request_factory.get("/")
+                request.COOKIES[settings.SESSION_COOKIE_NAME] = "abc"
+                middleware = SessionMiddleware(lambda request: HttpResponse())
+                response = middleware(request)
+                self.assertEqual(
+                    sorted(
+                        (morsel.value, morsel["max-age"], bool(morsel["partitioned"]))
+                        for morsel in response._cookie_morsels()
+                    ),
+                    [("", 0, False), ("", 0, True)],
+                )
+
     @override_settings(SESSION_COOKIE_HTTPONLY=False)
     def test_no_httponly_session_cookie(self):
         request = self.request_factory.get("/")

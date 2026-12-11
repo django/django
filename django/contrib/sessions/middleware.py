@@ -41,7 +41,9 @@ class SessionMiddleware(MiddlewareMixin):
                 path=settings.SESSION_COOKIE_PATH,
                 domain=settings.SESSION_COOKIE_DOMAIN,
                 samesite=settings.SESSION_COOKIE_SAMESITE,
+                partitioned=settings.SESSION_COOKIE_PARTITIONED,
             )
+            self._delete_cookie_counterpart(response)
             need_vary_cookie = True
         else:
             # If the session was accessed, it must be varied on, regardless of
@@ -76,9 +78,23 @@ class SessionMiddleware(MiddlewareMixin):
                         secure=settings.SESSION_COOKIE_SECURE or None,
                         httponly=settings.SESSION_COOKIE_HTTPONLY or None,
                         samesite=settings.SESSION_COOKIE_SAMESITE,
+                        partitioned=settings.SESSION_COOKIE_PARTITIONED,
                     )
+                    if settings.SESSION_COOKIE_NAME in request.COOKIES:
+                        self._delete_cookie_counterpart(response)
                     # With a session cookie set, it must be varied on.
                     need_vary_cookie = True
         if need_vary_cookie:
             patch_vary_headers(response, ("Cookie",))
         return response
+
+    def _delete_cookie_counterpart(self, response):
+        # The browser may hold a session cookie set before the value of
+        # SESSION_COOKIE_PARTITIONED changed.
+        response._delete_cookie_counterpart(
+            settings.SESSION_COOKIE_NAME,
+            path=settings.SESSION_COOKIE_PATH,
+            domain=settings.SESSION_COOKIE_DOMAIN,
+            samesite=settings.SESSION_COOKIE_SAMESITE,
+            partitioned=settings.SESSION_COOKIE_PARTITIONED,
+        )

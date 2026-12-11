@@ -70,7 +70,18 @@ def set_language(request):
                 secure=settings.LANGUAGE_COOKIE_SECURE,
                 httponly=settings.LANGUAGE_COOKIE_HTTPONLY,
                 samesite=settings.LANGUAGE_COOKIE_SAMESITE,
+                partitioned=settings.LANGUAGE_COOKIE_PARTITIONED,
             )
+            if settings.LANGUAGE_COOKIE_NAME in request.COOKIES:
+                # The browser may hold a cookie set before the value of
+                # LANGUAGE_COOKIE_PARTITIONED changed.
+                response._delete_cookie_counterpart(
+                    settings.LANGUAGE_COOKIE_NAME,
+                    path=settings.LANGUAGE_COOKIE_PATH,
+                    domain=settings.LANGUAGE_COOKIE_DOMAIN,
+                    samesite=settings.LANGUAGE_COOKIE_SAMESITE,
+                    partitioned=settings.LANGUAGE_COOKIE_PARTITIONED,
+                )
     return response
 
 
