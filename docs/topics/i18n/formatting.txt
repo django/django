@@ -101,6 +101,10 @@ To activate or deactivate localization for a template block, use:
 When localization is disabled, the :ref:`localization settings <settings-l10n>`
 formats are applied.
 
+.. versionchanged:: 6.2
+
+    The :tfilter:`date` and :tfilter:`time` filters now respect this tag.
+
 See :tfilter:`localize` and :tfilter:`unlocalize` for template filters that
 will do the same job on a per-variable basis.
 

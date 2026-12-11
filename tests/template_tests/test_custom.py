@@ -30,6 +30,21 @@ class CustomFilterTests(SimpleTestCase):
             t.render(Context({"name": "foo"})), '<div data-name="foo"></div>'
         )
 
+    def test_needs_use_l10n_filter(self):
+        engine = Engine(libraries={**LIBRARIES, "l10n": "django.templatetags.l10n"})
+        tests = [
+            ("{{ name|show_use_l10n }}", "foo: None"),
+            ("{% localize on %}{{ name|show_use_l10n }}{% endlocalize %}", "foo: True"),
+            (
+                "{% localize off %}{{ name|show_use_l10n }}{% endlocalize %}",
+                "foo: False",
+            ),
+        ]
+        for template, expected in tests:
+            with self.subTest(template=template):
+                t = engine.from_string("{% load custom l10n %}" + template)
+                self.assertEqual(t.render(Context({"name": "foo"})), expected)
+
 
 class TagTestCase(SimpleTestCase):
     @classmethod
