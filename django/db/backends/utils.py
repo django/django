@@ -115,7 +115,9 @@ class CursorWrapper:
 
 
 class CursorDebugWrapper(CursorWrapper):
-    # XXX callproc isn't instrumented at this time.
+    def callproc(self, procname, params=None, kparams=None):
+        with self.debug_sql(procname, params, kparams=kparams):
+            return super().callproc(procname, params, kparams)
 
     def execute(self, sql, params=None):
         with self.debug_sql(sql, params, use_last_executed_query=True):
@@ -127,7 +129,12 @@ class CursorDebugWrapper(CursorWrapper):
 
     @contextmanager
     def debug_sql(
-        self, sql=None, params=None, use_last_executed_query=False, many=False
+        self,
+        sql=None,
+        params=None,
+        use_last_executed_query=False,
+        many=False,
+        kparams=None,
     ):
         start = time.monotonic()
         try:
@@ -148,6 +155,10 @@ class CursorDebugWrapper(CursorWrapper):
                     "time": "%.3f" % duration,
                 }
             )
+            if kparams is not None:
+                # Record driver-specific keyword parameters alongside the
+                # positional ones so calls using them aren't logged bare.
+                params = {"args": params, "kwargs": kparams}
             logger.debug(
                 "(%.3f) %s; args=%s; alias=%s",
                 duration,
