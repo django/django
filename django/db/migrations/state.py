@@ -1,4 +1,5 @@
 import copy
+import functools
 import inspect
 import typing
 from collections import defaultdict
@@ -644,6 +645,23 @@ class StateApps(Apps):
         ]
         super().__init__(app_configs)
 
+        # The super class' `get_model()` and `get_swappable_settings_name()` methods have global
+        # caches, shared across all of its instances. During the normal operation, that's fine.
+        # When rendering historical models we're repeatedly clearing the global cache. Each
+        # related field's `deconstruct()` then needs to rescan all project models.
+        # By overriding the method and keeping our per-instance cache, in combination with the
+        # same behavior for `get_swappable_settings_name()`, we can reduce the impact of the
+        # cleared cache to the app that's being updated.
+        # We cannot "just" set the function attributes to `functools.cache(inspect.unwrap())`
+        # because then they would not be bound and callers would need to specify `self`.
+        # `__get__()` essentially returns the correct descriptor for the bound form.
+        self.get_models = functools.cache(
+            inspect.unwrap(super().get_models).__get__(self)
+        )
+        self.get_swappable_settings_name = functools.cache(
+            inspect.unwrap(super().get_swappable_settings_name).__get__(self)
+        )
+
         # These locks get in the way of copying as implemented in clone(),
         # which is called whenever Django duplicates a StateApps before
         # updating it.
@@ -732,43 +750,6 @@ class StateApps(Apps):
             del self.app_configs[app_label].models[model_name]
         except KeyError:
             pass
-
-    def clear_cache(self) -> None:
-        # Django's `Apps.clear_cache()` calls `get_models.cache_clear()` and
-        # `get_swappable_settings_name.cache_clear()`, which empty the one cache every Apps instance
-        # shares. Here a `StateApps` empties only its own.
-        self.__dict__.pop("_get_models", None)
-        self.__dict__.pop("_get_swappable_settings_name", None)
-        if self.ready:
-            for app_config in self.app_configs.values():
-                for model in app_config.get_models(include_auto_created=True):
-                    model._meta._expire_cache()
-
-    def get_models(self, include_auto_created=False, include_swapped=False):
-        # The super class' `get_model()` method has a global cache, shared across all of its
-        # instances. During the normal operation, that's fine. When rendering historical models
-        # we're repeatedly clearing the global cache. Each related field's `deconstruct()` then
-        # needs to rescan all project models.
-        # By overriding the method and keeping our per-instance cache, in combination with the
-        # same behavior for `get_swappable_settings_name()`, we can reduce the impact of the
-        # cleared cache to the app that's being updated.
-        cache = self.__dict__.setdefault("_get_models", {})
-        key = (include_auto_created, include_swapped)
-        if key not in cache:
-            # `inspect.unwrap()` is a type-friendly version of following `__wrapped__`.
-            cache[key] = inspect.unwrap(super().get_models)(
-                self, include_auto_created, include_swapped
-            )
-        return cache[key]
-
-    def get_swappable_settings_name(self, to_string):
-        # Exactly the same behavior as for `get_models()` above.
-        cache = self.__dict__.setdefault("_get_swappable_settings_name", {})
-        if to_string not in cache:
-            cache[to_string] = inspect.unwrap(super().get_swappable_settings_name)(
-                self, to_string
-            )
-        return cache[to_string]
 
 
 class ModelState:

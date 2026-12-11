@@ -367,26 +367,59 @@ class StateTests(SimpleTestCase):
         """
         StateApps.clear_cache() should not clear another StateApps cache.
         """
-        first_apps = ProjectState().apps
-        second_apps = ProjectState().apps
+        first_apps = Apps(installed_apps=["migrations"])
+        second_apps = Apps(installed_apps=["migrations"])
 
-        # At first, the caches are unset
-        self.assertNotIn("_get_models", first_apps.__dict__)
-        self.assertNotIn("_get_models", second_apps.__dict__)
+        def register_model(apps_to_register_to):
+            class FirstAuthor(models.Model):
+                class Meta:
+                    app_label = "migrations"
+                    apps = apps_to_register_to
 
-        # Calling the functions works as expected
-        self.assertEqual(first_apps.get_models(), [])
-        self.assertEqual(second_apps.get_models(), [])
+        register_model(first_apps)
+        register_model(second_apps)
 
-        # Afterwards, the two caches are different
-        self.assertIsNot(first_apps._get_models, second_apps._get_models)
+        first_state_apps = ProjectState.from_apps(first_apps).apps
+        second_state_apps = ProjectState.from_apps(second_apps).apps
 
-        old_second_app_get_models_cache = second_apps._get_models
-        first_apps.clear_cache()
+        # The two cached methods are different
+        self.assertIsNot(first_state_apps.get_models, second_state_apps.get_models)
+        self.assertIsNot(
+            first_state_apps.get_swappable_settings_name,
+            second_state_apps.get_swappable_settings_name,
+        )
+        # But their cache statistics are the same
+        self.assertEqual(
+            first_state_apps.get_models.cache_info(),
+            second_state_apps.get_models.cache_info(),
+        )
+        self.assertEqual(
+            first_state_apps.get_swappable_settings_name.cache_info(),
+            second_state_apps.get_swappable_settings_name.cache_info(),
+        )
 
-        # After clearing the cache on one StateApps, the other remains untouched
-        self.assertNotIn("_get_models", first_apps.__dict__)
-        self.assertIs(old_second_app_get_models_cache, second_apps._get_models)
+        # Calling one method only caches one
+        first_state_apps.get_models()
+        first_state_apps.get_swappable_settings_name("migrations.Author")
+        self.assertNotEqual(
+            first_state_apps.get_models.cache_info(),
+            second_state_apps.get_models.cache_info(),
+        )
+        self.assertNotEqual(
+            first_state_apps.get_swappable_settings_name.cache_info(),
+            second_state_apps.get_swappable_settings_name.cache_info(),
+        )
+
+        # After clearing the cache statistics are the same again
+        first_state_apps.clear_cache()
+        self.assertEqual(
+            first_state_apps.get_models.cache_info(),
+            second_state_apps.get_models.cache_info(),
+        )
+        self.assertEqual(
+            first_state_apps.get_swappable_settings_name.cache_info(),
+            second_state_apps.get_swappable_settings_name.cache_info(),
+        )
 
     def test_render(self):
         """
