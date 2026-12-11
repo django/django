@@ -227,10 +227,10 @@ Django provides a single API to control database transactions.
 
     Under the hood, Django's transaction management code:
 
-    - opens a transaction when entering the outermost ``atomic`` block;
-    - creates a savepoint when entering an inner ``atomic`` block;
-    - releases or rolls back to the savepoint when exiting an inner block;
-    - commits or rolls back the transaction when exiting the outermost block.
+    * opens a transaction when entering the outermost ``atomic`` block;
+    * creates a savepoint when entering an inner ``atomic`` block;
+    * releases or rolls back to the savepoint when exiting an inner block;
+    * commits or rolls back the transaction when exiting the outermost block.
 
     You can disable the creation of savepoints for inner blocks by setting the
     ``savepoint`` argument to ``False``. If an exception occurs, Django will
@@ -637,9 +637,9 @@ When autocommit is enabled, savepoints don't make sense. When it's disabled,
 commits before any statement other than ``SELECT``, ``INSERT``, ``UPDATE``,
 ``DELETE`` and ``REPLACE``.) This bug has two consequences:
 
-- The low level APIs for savepoints are only usable inside a transaction i.e.
+* The low level APIs for savepoints are only usable inside a transaction i.e.
   inside an :func:`atomic` block.
-- It's impossible to use :func:`atomic` when autocommit is turned off.
+* It's impossible to use :func:`atomic` when autocommit is turned off.
 
 Transactions in MySQL
 ---------------------

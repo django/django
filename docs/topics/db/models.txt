@@ -1160,9 +1160,9 @@ To work around this problem, when you are using
 class (only), part of the value should contain ``'%(app_label)s'`` and
 ``'%(class)s'``.
 
-- ``'%(class)s'`` is replaced by the lowercased name of the child class that
+* ``'%(class)s'`` is replaced by the lowercased name of the child class that
   the field is used in.
-- ``'%(app_label)s'`` is replaced by the lowercased name of the app the child
+* ``'%(app_label)s'`` is replaced by the lowercased name of the app the child
   class is contained within. Each installed application name must be unique and
   the model class names within each app must also be unique, therefore the
   resulting name will end up being different.

@@ -343,11 +343,11 @@ will look for a ``Lookup``. If there are multiple names, it will look for a
 is not found, we look for a ``Transform`` and then the ``exact`` lookup on that
 ``Transform``. All call sequences always end with a ``Lookup``. To clarify:
 
-- ``.filter(myfield__mylookup)`` will call ``myfield.get_lookup('mylookup')``.
-- ``.filter(myfield__mytransform__mylookup)`` will call
+* ``.filter(myfield__mylookup)`` will call ``myfield.get_lookup('mylookup')``.
+* ``.filter(myfield__mytransform__mylookup)`` will call
   ``myfield.get_transform('mytransform')``, and then
   ``mytransform.get_lookup('mylookup')``.
-- ``.filter(myfield__mytransform)`` will first call
+* ``.filter(myfield__mytransform)`` will first call
   ``myfield.get_lookup('mytransform')``, which will fail, so it will fall back
   to calling ``myfield.get_transform('mytransform')`` and then
   ``mytransform.get_lookup('exact')``.

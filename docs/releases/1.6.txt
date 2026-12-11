@@ -986,11 +986,11 @@ Transaction management APIs
 Transaction management was completely overhauled in Django 1.6, and the
 current APIs are deprecated:
 
-- ``django.middleware.transaction.TransactionMiddleware``
-- ``django.db.transaction.autocommit``
-- ``django.db.transaction.commit_on_success``
-- ``django.db.transaction.commit_manually``
-- the ``TRANSACTIONS_MANAGED`` setting
+* ``django.middleware.transaction.TransactionMiddleware``
+* ``django.db.transaction.autocommit``
+* ``django.db.transaction.commit_on_success``
+* ``django.db.transaction.commit_manually``
+* the ``TRANSACTIONS_MANAGED`` setting
 
 ``django.contrib.comments``
 ---------------------------

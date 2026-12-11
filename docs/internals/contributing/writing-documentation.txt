@@ -556,6 +556,8 @@ documentation:
     Five
     ^^^^
 
+* Use ``*`` instead of ``-`` for lists.
+
 * Use :rst:role:`:rfc:<rfc>` to reference a Request for Comments (RFC) and
   try to link to the relevant section if possible. For example, use
   ``:rfc:`2324#section-2.3.2``` or

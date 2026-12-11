@@ -30,14 +30,14 @@ converted to a geometry where necessary using the `ST_Polygon
 The database operators used by the lookups can be divided into three
 categories:
 
-- Native raster support ``N``: the operator accepts rasters natively on both
+* Native raster support ``N``: the operator accepts rasters natively on both
   sides of the lookup, and raster input can be mixed with geometry inputs.
 
-- Bilateral raster support ``B``: the operator supports rasters only if both
+* Bilateral raster support ``B``: the operator supports rasters only if both
   sides of the lookup receive raster inputs. Raster data is automatically
   converted to geometries for mixed lookups.
 
-- Geometry conversion support ``C``. The lookup does not have native raster
+* Geometry conversion support ``C``. The lookup does not have native raster
   support, all raster data is automatically converted to geometries.
 
 The examples below show the SQL equivalent for the lookups in the different

@@ -22,8 +22,8 @@ spatial field.
 
 The following types are now disallowed by spatial lookups:
 
-- ``dict``
-- A ``str`` that is not a valid
+* ``dict``
+* A ``str`` that is not a valid
   :class:`~django.contrib.gis.geos.GEOSGeometry`, e.g. a serialized dictionary
 
 This is a backward incompatible change. As a reminder, all untrusted user input

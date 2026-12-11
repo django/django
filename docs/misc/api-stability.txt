@@ -23,14 +23,14 @@ What "stable" means
 
 In this context, stable means:
 
-- All the public APIs (everything in this documentation) will not be moved
+* All the public APIs (everything in this documentation) will not be moved
   or renamed without providing backwards-compatible aliases.
 
-- If new features are added to these APIs -- which is quite possible --
+* If new features are added to these APIs -- which is quite possible --
   they will not break or change the meaning of existing methods. In other
   words, "stable" does not (necessarily) mean "complete."
 
-- If, for some reason, an API declared stable must be removed or replaced, it
+* If, for some reason, an API declared stable must be removed or replaced, it
   will be declared deprecated but will remain in the API for at least two
   feature releases. Warnings will be issued when the deprecated method is
   called.
@@ -38,7 +38,7 @@ In this context, stable means:
   See :ref:`official-releases` for more details on how Django's version
   numbering scheme works, and how features will be deprecated.
 
-- We'll only break backwards compatibility of these APIs without a deprecation
+* We'll only break backwards compatibility of these APIs without a deprecation
   process if a bug or security hole makes it completely unavoidable.
 
 Stable APIs
@@ -66,10 +66,10 @@ APIs marked as internal
 
 Certain APIs are explicitly marked as "internal" in a couple of ways:
 
-- Some documentation refers to internals and mentions them as such. If the
+* Some documentation refers to internals and mentions them as such. If the
   documentation says that something is internal, we reserve the right to
   change it.
 
-- Functions, methods, and other objects prefixed by a leading underscore
+* Functions, methods, and other objects prefixed by a leading underscore
   (``_``). This is the standard Python way of indicating that something is
   private; if any method starts with a single ``_``, it's an internal API.
