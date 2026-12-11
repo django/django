@@ -1856,6 +1856,30 @@ class ModelFormsetTest(TestCase):
         self.assertEqual(queryset.query.order_by, ("pk",))
         self.assertIs(queryset.totally_ordered, True)
 
+    def test_sliced_queryset_requires_total_ordering(self):
+        AuthorFormSet = modelformset_factory(Author, fields="__all__")
+        msg = (
+            "A sliced queryset used in a model formset must be totally ordered. "
+            "Add a unique field, such as 'pk', to order_by() before slicing."
+        )
+        for ordering in [(), ("name",)]:
+            with self.subTest(ordering=ordering):
+                queryset = Author.objects.order_by(*ordering)[:2]
+                formset = AuthorFormSet(queryset=queryset)
+                with self.assertRaisesMessage(TypeError, msg):
+                    formset.initial_form_count()
+
+    def test_sliced_queryset_with_total_ordering(self):
+        charles = Author.objects.create(name="Charles")
+        Author.objects.create(name="Arthur")
+        second_arthur = Author.objects.create(name="Arthur")
+        AuthorFormSet = modelformset_factory(Author, fields="__all__", extra=0)
+        queryset = Author.objects.order_by("name", "pk")[1:3]
+        formset = AuthorFormSet(queryset=queryset)
+        self.assertEqual(
+            [form.instance for form in formset.forms], [second_arthur, charles]
+        )
+
     def test_prevent_duplicates_from_with_the_same_formset(self):
         FormSet = modelformset_factory(Product, fields="__all__", extra=2)
         data = {
