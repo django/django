@@ -116,6 +116,42 @@ class JsonSerializerTestCase(SerializersTestBase, TestCase):
         ):
             list(serializers.deserialize("json", test_string))
 
+    def test_helpful_error_message_unknown_field(self):
+        for pk in (17, None):
+            with self.subTest(pk=pk):
+                records = [
+                    {
+                        "model": "serializers.category",
+                        "pk": 1,
+                        "fields": {"name": "First"},
+                    },
+                    {
+                        "model": "serializers.category",
+                        "fields": {"unknown_field": "invalid"},
+                    },
+                ]
+                if pk is not None:
+                    records[1]["pk"] = pk
+                data = json.dumps(records)
+                objects = serializers.deserialize("json", data)
+                self.assertEqual(next(objects).object.name, "First")
+                message = (
+                    "Category has no field named 'unknown_field': "
+                    f"(serializers.category:pk={pk}) field_value was 'invalid'"
+                )
+                with self.assertRaisesMessage(DeserializationError, message):
+                    next(objects)
+                self.assertEqual(
+                    len(
+                        list(
+                            serializers.deserialize(
+                                "json", data, ignorenonexistent=True
+                            )
+                        )
+                    ),
+                    2,
+                )
+
     def test_helpful_error_message_invalid_field(self):
         """
         If there is an invalid field value, the error message should contain
