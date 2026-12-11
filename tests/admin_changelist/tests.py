@@ -62,6 +62,7 @@ from .models import (
     Concert,
     CustomIdUser,
     Event,
+    GeneratedBoolean,
     Genre,
     GrandChild,
     Group,
@@ -1997,6 +1998,52 @@ class ChangeListTests(TestCase):
         # Ensure "True" and "False" text are NOT in the response.
         self.assertNotContains(response, ">True<")
         self.assertNotContains(response, ">False<")
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_list_display_generated_boolean_display(self):
+        """Generated BooleanField values display boolean icons."""
+        GeneratedBoolean.objects.create(value=True)
+        GeneratedBoolean.objects.create(value=False)
+
+        class GeneratedBooleanAdmin(admin.ModelAdmin):
+            list_display = ["is_done"]
+
+        m = GeneratedBooleanAdmin(GeneratedBoolean, custom_site)
+        request = self._mocked_authenticated_request(
+            "/generatedboolean/", self.superuser
+        )
+        response = m.changelist_view(request)
+
+        self.assertContains(response, 'alt="True"')
+        self.assertContains(response, 'alt="False"')
+        self.assertNotContains(response, ">True<")
+        self.assertNotContains(response, ">False<")
+
+    @skipUnlessDBFeature("supports_stored_generated_columns")
+    def test_list_filter_generated_boolean(self):
+        matching = GeneratedBoolean.objects.create(value=True)
+        not_matching = GeneratedBoolean.objects.create(value=False)
+
+        class GeneratedBooleanAdmin(admin.ModelAdmin):
+            list_filter = ["is_done"]
+            show_facets = admin.ShowFacets.NEVER
+
+        model_admin = GeneratedBooleanAdmin(GeneratedBoolean, custom_site)
+        request = self._mocked_authenticated_request(
+            "/generatedboolean/", self.superuser
+        )
+        changelist = model_admin.get_changelist_instance(request)
+        choices = list(changelist.filter_specs[0].choices(changelist))
+        self.assertEqual(
+            [choice["display"] for choice in choices], ["All", "Yes", "No"]
+        )
+        for choice, obj in zip(choices[1:], (matching, not_matching), strict=True):
+            with self.subTest(choice=choice["display"]):
+                request = self._mocked_authenticated_request(
+                    f"/generatedboolean/{choice['query_string']}", self.superuser
+                )
+                changelist = model_admin.get_changelist_instance(request)
+                self.assertSequenceEqual(changelist.result_list, [obj])
 
 
 class GetAdminLogTests(TestCase):
