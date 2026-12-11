@@ -129,6 +129,17 @@ class MemoryStorageIOTests(unittest.TestCase):
             ContentFile("test"),
         )
 
+    def test_file_node_cannot_have_nested_children(self):
+        self.storage.save("dir/file.txt", ContentFile("test"))
+        for name in ("dir/file.txt/child", "dir/file.txt/child/grandchild"):
+            with self.subTest(name=name):
+                self.assertRaises(FileExistsError, self.storage.exists, name)
+                self.assertRaises(FileExistsError, self.storage.listdir, name)
+                self.assertRaises(FileExistsError, self.storage.open, name)
+                self.assertRaises(
+                    FileExistsError, self.storage.save, name, ContentFile("test")
+                )
+
     @override_settings(MEDIA_URL=None)
     def test_url(self):
         self.assertRaises(ValueError, self.storage.url, ("file.txt",))
