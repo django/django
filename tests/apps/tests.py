@@ -217,7 +217,7 @@ class AppsTests(SimpleTestCase):
         self.assertEqual(apps.get_models.cache_info().currsize, 0)
 
     @override_settings(INSTALLED_APPS=SOME_INSTALLED_APPS)
-    def test_caches_are_shared_across_apps_instances(self):
+    def test_clear_cache_does_not_clear_other_state_apps_cache(self):
         default_global_apps = apps
         second_apps = Apps(installed_apps=())
 
@@ -237,19 +237,19 @@ class AppsTests(SimpleTestCase):
             second_apps.get_swappable_settings_name.cache_info(),
         )
 
-        # Calling a method caches on both apps
+        # Calling one method only caches one
         default_global_apps.get_models()
         apps.get_swappable_settings_name("admin.LogEntry")
-        self.assertEqual(
+        self.assertNotEqual(
             default_global_apps.get_models.cache_info(),
             second_apps.get_models.cache_info(),
         )
-        self.assertEqual(
+        self.assertNotEqual(
             default_global_apps.get_swappable_settings_name.cache_info(),
             second_apps.get_swappable_settings_name.cache_info(),
         )
 
-        # After clearing the cache statistics remain the same
+        # After clearing the cache statistics are the same again
         default_global_apps.clear_cache()
         self.assertEqual(
             default_global_apps.get_models.cache_info(),

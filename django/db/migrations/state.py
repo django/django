@@ -1,6 +1,4 @@
 import copy
-import functools
-import inspect
 import typing
 from collections import defaultdict
 from contextlib import contextmanager
@@ -644,23 +642,6 @@ class StateApps(Apps):
             AppConfigStub(label) for label in sorted([*real_apps, *app_labels])
         ]
         super().__init__(app_configs)
-
-        # The super class' `get_model()` and `get_swappable_settings_name()` methods have global
-        # caches, shared across all of its instances. During the normal operation, that's fine.
-        # When rendering historical models we're repeatedly clearing the global cache. Each
-        # related field's `deconstruct()` then needs to rescan all project models.
-        # By overriding the method and keeping our per-instance cache, in combination with the
-        # same behavior for `get_swappable_settings_name()`, we can reduce the impact of the
-        # cleared cache to the app that's being updated.
-        # We cannot "just" set the function attributes to `functools.cache(inspect.unwrap())`
-        # because then they would not be bound and callers would need to specify `self`.
-        # `__get__()` essentially returns the correct descriptor for the bound form.
-        self.get_models = functools.cache(
-            inspect.unwrap(super().get_models).__get__(self)
-        )
-        self.get_swappable_settings_name = functools.cache(
-            inspect.unwrap(super().get_swappable_settings_name).__get__(self)
-        )
 
         # These locks get in the way of copying as implemented in clone(),
         # which is called whenever Django duplicates a StateApps before
