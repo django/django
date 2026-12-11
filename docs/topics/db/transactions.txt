@@ -243,6 +243,16 @@ Django provides a single API to control database transactions.
     You may use ``atomic`` when autocommit is turned off. It will only use
     savepoints, even for the outermost block.
 
+    ``atomic`` can also be used in asynchronous code, as an asynchronous
+    context manager and as a decorator on coroutine functions. See
+    :ref:`async-transactions`.
+
+    .. versionchanged:: 6.2
+
+        Support for asynchronous code was added.
+
+.. _transactions-performance-considerations:
+
 .. admonition:: Performance considerations
 
     Open transactions have a performance cost for your database server. To
@@ -339,6 +349,9 @@ are caught and logged to the ``django.db.backends.base`` logger.
 
 You can use :meth:`.TestCase.captureOnCommitCallbacks` to test callbacks
 registered with :func:`on_commit`.
+
+To use :func:`on_commit` in asynchronous code, see
+:ref:`async-transactions-on-commit`.
 
 Savepoints
 ----------
@@ -451,6 +464,350 @@ But there is a solution: instead of doing something during the atomic block
 :func:`on_commit` to delay doing it in the first place until after the
 transaction succeeds. It's a lot easier to undo something you never did in the
 first place!
+
+.. _async-transactions:
+
+Asynchronous transactions
+=========================
+
+.. versionadded:: 6.2
+
+:func:`atomic` can also be used in asynchronous code, with the ORM's
+:ref:`asynchronous query APIs <async-queries>`. It is usable both as an
+asynchronous context manager::
+
+    from django.db import transaction
+
+
+    async def viewfunc(request):
+        # This code executes in autocommit mode (Django's default).
+        await do_stuff()
+
+        async with transaction.atomic():
+            # This code executes inside a transaction.
+            await do_more_stuff()
+
+and as a decorator on a coroutine function::
+
+    from django.db import transaction
+
+
+    @transaction.atomic
+    async def viewfunc(request):
+        # This code executes inside a transaction.
+        await do_stuff()
+
+Used asynchronously, ``atomic`` takes the same arguments, and behaves in the
+same way as in synchronous code. If the block of code is successfully
+completed, the changes are committed to the database. If there is an exception,
+the changes are rolled back. This includes the :exc:`asyncio.CancelledError`
+raised when a task is canceled, for example when :ref:`a client disconnects
+<async-handling-disconnect>`.
+
+``atomic`` blocks can be nested, with inner blocks creating savepoints. As in
+synchronous code, this allows for natural handling of integrity errors::
+
+    from django.db import IntegrityError, transaction
+
+
+    @transaction.atomic
+    async def viewfunc(request):
+        await create_parent()
+
+        try:
+            async with transaction.atomic():
+                await generate_relationships()
+        except IntegrityError:
+            await handle_exception()
+
+        await add_children()
+
+``atomic`` can't be used to decorate an asynchronous generator function.
+Attempting to do so raises a ``TypeError``.
+
+.. _async-transactions-tasks:
+
+Concurrent tasks
+----------------
+
+Concurrency, where operations may happen in any order, doesn't combine well
+with database transactions, which are necessarily ordered. A database
+connection executes one query at a time, and every query between the start of
+a transaction and its end is part of that transaction. If two tasks shared a
+connection, a query made by one could become part of a transaction opened by
+the other, and mistakenly be rolled back with it.
+
+In autocommit mode, tasks do share a connection. The ORM executes queries in a
+worker thread, which has its own database connection. All the queries made
+while handling a single request, for example, use the same one.
+
+In order to keep explicit transactions apart, an outermost asynchronous
+``atomic`` block opens a new connection, in a new worker thread, for the
+duration of the transaction. Queries made inside the block, including those in
+nested ``atomic`` blocks, use this connection. When the block exits, the
+transaction is committed or rolled back, and the connection is closed (or
+returned to the connection pool, if you're using one).
+
+.. admonition:: Connection pooling
+
+    Each asynchronous transaction uses an additional database connection while
+    it remains open.
+
+    Just :ref:`as with synchronous transactions
+    <transactions-performance-considerations>`, you should keep your
+    transactions as short as possible. Beyond this, using a connection pool
+    avoids the overhead of establishing a new connection each time.
+
+    Make sure that your pool, and your database's connection limit, allow for
+    the number of requests and transactions that may be open at once. If using
+    PostgreSQL, a connection pooler in :ref:`transaction pooling mode
+    <transaction-pooling-server-side-cursors>`, such as PgBouncer, is well
+    suited to this, as it only assigns a database connection while a
+    transaction is in progress. Alternatively, use your database backend's
+    built-in connection pooling, where available.
+
+With the ``atomic`` block using a dedicated connection, queries from other
+tasks running concurrently are kept separate from the transaction's queries::
+
+    import asyncio
+
+    from django.db import transaction
+
+
+    async def slow_transaction():
+        async with transaction.atomic():
+            # This code executes inside a transaction, on its own connection.
+            await do_stuff()
+
+
+    async def quick_write():
+        # This code executes in autocommit mode, on the shared connection.
+        await do_more_stuff()
+
+
+    async def viewfunc(request):
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(slow_transaction())
+            tg.create_task(quick_write())
+
+Here ``quick_write()`` uses a separate connection to ``slow_transaction()``,
+and its queries aren't affected if ``slow_transaction()`` fails and is rolled
+back.
+
+Tasks created inside an asynchronous ``atomic`` block, for example with
+:func:`asyncio.create_task`, :func:`asyncio.gather`, or
+:class:`asyncio.TaskGroup`, are more complex. They inherit the block's database
+connection, and their queries are part of the transaction. As such, they must
+be well ordered.
+
+To aid in this, Django enforces that only the task that entered an ``atomic``
+block can make further use of nested ``atomic`` blocks within it. Savepoints
+must be created and released in order, which can't be guaranteed if concurrent
+tasks nest ``atomic`` blocks in the same transaction.
+
+If a task created inside an ``atomic`` block attempts to use ``atomic`` itself,
+a :exc:`~django.db.transaction.TransactionManagementError` is raised::
+
+    import asyncio
+
+    from django.db import transaction
+
+
+    @transaction.atomic
+    async def create_author(name):
+        await Author.objects.acreate(name=name)
+
+
+    async def create_authors(names):
+        async with transaction.atomic():
+            # Each create_author() call runs in a new task, where entering
+            # its atomic block raises TransactionManagementError.
+            async with asyncio.TaskGroup() as tg:
+                for name in names:
+                    tg.create_task(create_author(name))
+
+Awaiting a coroutine doesn't create a task, so if ``atomic`` is needed, await
+each call in turn instead::
+
+    async def create_authors(names):
+        async with transaction.atomic():
+            for name in names:
+                await create_author(name)
+
+This rule applies however the task comes to use ``atomic``. This includes
+blocks for a different database, synchronous code called using
+:func:`~asgiref.sync.sync_to_async`, and ORM methods that use ``atomic``
+internally, such as ``aupdate_or_create()`` and ``abulk_update()``. Whether a
+given method does so is an implementation detail, and may depend on its
+arguments.
+
+In general, it's *strongly recommended* that you avoid creating concurrent
+tasks inside an ``atomic`` block. A transaction is one sequential unit of work,
+so keep it in a single task. Since the queries in a transaction are executed
+one at a time, on a single connection, making them from concurrent tasks adds
+complexity without making them any faster. By structuring your code to use a
+single task, you avoid these problems altogether. Code that awaits its queries
+one after another needs no further care. This is the case for most asynchronous
+views.
+
+Nonetheless, if you have a genuine use case for using concurrent tasks within a
+transaction, you may do so, as long as you enforce structured concurrency. Use
+an :class:`asyncio.TaskGroup` (or an awaited :func:`asyncio.gather`) inside the
+block, so that every task has finished before the block exits::
+
+    async with transaction.atomic():
+        author = await Author.objects.acreate(name="...")
+
+        # Both tasks finish, inside the transaction, before the block exits.
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(Book.objects.acreate(author=author, title="..."))
+            tg.create_task(Book.objects.acreate(author=author, title="..."))
+
+The queries made by these tasks are part of the transaction, although the order
+in which they are executed isn't guaranteed. The ``TaskGroup`` ensures that
+they have all completed before the transaction is committed.
+
+A task that is still running when the wrapping ``atomic`` block exits is no
+longer able to use the block's connection. Rather than silently executing
+outside of the transaction, any query that it then makes raises a
+``RuntimeError``.
+
+.. admonition:: Django can't detect every misuse
+
+    Whenever an ``atomic`` block is entered or exited, Django checks that the
+    current task is the one that entered the enclosing block. This catches
+    many mistakes, but it isn't feasible to detect every possible way in which
+    concurrent tasks could misuse a transaction.
+
+    In particular, combining tasks created within an ``atomic`` block with
+    nested savepoints creates timing issues that are essentially impossible to
+    reason about. If a savepoint is rolled back, writes from tasks created
+    inside the transaction may be lost, or not, depending on the order in which
+    the tasks run.
+
+    Again, your best course of action is to avoid using multiple concurrent
+    tasks within ``atomic`` blocks. If you run into Django's checks, or find
+    yourself working around them, restructure your code so that each
+    transaction is used by a single task.
+
+    Alternatively, write the code that needs the transaction as a single
+    synchronous function, and call it using
+    :func:`~asgiref.sync.sync_to_async`. The function runs from start to finish
+    in one thread, which guarantees that its queries are executed in order,
+    with none from other tasks in between::
+
+        from asgiref.sync import sync_to_async
+        from django.db import transaction
+
+
+        @transaction.atomic
+        def create_authors(names):
+            for name in names:
+                Author.objects.create(name=name)
+
+
+        async def viewfunc(request):
+            await sync_to_async(create_authors)(["..."])
+
+.. _async-transactions-on-commit:
+
+Performing actions after commit
+-------------------------------
+
+:func:`on_commit` is a synchronous function, which registers a callback on the
+current thread's database connection. To use it inside an asynchronous
+``atomic`` block, call it using :func:`~asgiref.sync.sync_to_async`, so that
+it runs in the block's worker thread::
+
+    from asgiref.sync import sync_to_async
+    from django.db import transaction
+
+
+    async def viewfunc(request):
+        async with transaction.atomic():
+            await do_stuff()
+            await sync_to_async(transaction.on_commit)(send_welcome_email)
+
+Calling ``on_commit()`` directly from asynchronous code raises
+:exc:`~django.core.exceptions.SynchronousOnlyOperation`. Don't pass
+``thread_sensitive=False`` to ``sync_to_async()`` here: the call would then
+run in a different thread, where no transaction is open, and the callback
+would be executed immediately.
+
+Callbacks are called synchronously, in the block's worker thread, after the
+transaction is committed and before the block finishes exiting. A coroutine
+function registered as a callback would be called but never awaited, and so its
+body wouldn't run. To use a coroutine function as a callback, wrap it with
+:func:`~asgiref.sync.async_to_sync`::
+
+    from asgiref.sync import async_to_sync, sync_to_async
+    from django.db import transaction
+
+
+    async def send_welcome_email(): ...
+
+
+    async def viewfunc(request):
+        async with transaction.atomic():
+            await do_stuff()
+            callback = async_to_sync(send_welcome_email)
+            await sync_to_async(transaction.on_commit)(callback)
+
+The other synchronous functions in this module, such as :func:`set_rollback`,
+can be called using ``sync_to_async()`` in the same way.
+
+Synchronous code
+----------------
+
+The synchronous ``with transaction.atomic()`` form, and synchronous functions
+decorated with ``atomic``, can't be used directly in asynchronous code. Doing
+so raises :exc:`~django.core.exceptions.SynchronousOnlyOperation`. Call them
+using :func:`~asgiref.sync.sync_to_async` instead. Inside an asynchronous
+``atomic`` block, such code runs on the block's connection, and its ``atomic``
+blocks are nested in the block's transaction::
+
+    from asgiref.sync import sync_to_async
+    from django.db import transaction
+
+
+    @transaction.atomic
+    def create_parent(): ...
+
+
+    async def viewfunc(request):
+        async with transaction.atomic():
+            # The atomic block in create_parent() creates a savepoint.
+            await sync_to_async(create_parent)()
+            await add_children()
+
+In the other direction, asynchronous code can be called from synchronous code
+that has a transaction open, using :func:`~asgiref.sync.async_to_sync`. In that
+case, an asynchronous ``atomic`` block joins the existing transaction, creating
+a savepoint on its connection, rather than opening a new connection.
+
+.. _async-transactions-tests:
+
+Use in tests
+------------
+
+:class:`~django.test.TestCase` wraps each test in a transaction, so
+asynchronous ``atomic`` blocks in a test join that transaction, as described
+above, rather than opening connections of their own. This makes no difference
+when testing code that uses transactions from a single task.
+
+Tests in which concurrent tasks use the database will behave differently from
+the same code running outside of a test, though, because the tasks share a
+connection:
+
+* A task attempting to enter an ``atomic`` block while another task has one
+  open raises :exc:`~django.db.transaction.TransactionManagementError`.
+* Queries made outside of ``atomic`` blocks can see the uncommitted changes of
+  other tasks.
+* On PostgreSQL, a database error in one task can prevent the other tasks from
+  making further queries, even if the error is handled.
+
+Use :class:`~django.test.TransactionTestCase` to test code that relies on
+concurrent tasks having independent transactions.
 
 Low-level APIs
 ==============

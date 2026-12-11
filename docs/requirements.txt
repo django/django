@@ -1,3 +1,4 @@
+asgiref @ git+https://github.com/django/asgiref.git@refs/pull/609/head
 pyenchant
 Sphinx>=8.2.0
 pydata-sphinx-theme

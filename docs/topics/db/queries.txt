@@ -1034,13 +1034,21 @@ this, see the advice on prefetching in :ref:`topics-db-queries-related`.
 Transactions
 ------------
 
-Transactions are **not** currently supported with asynchronous queries and
-updates. You will find that trying to use one raises
-``SynchronousOnlyOperation``.
+Transactions are supported with asynchronous queries and updates, using
+:func:`~django.db.transaction.atomic` as an asynchronous context manager::
 
-If you wish to use a transaction, we suggest you write your ORM code inside a
-separate, synchronous function and then call that using ``sync_to_async`` - see
-:doc:`/topics/async` for more.
+    from django.db import transaction
+
+    async with transaction.atomic():
+        joe = await Author.objects.acreate(name="Joe")
+        entry = await Entry.objects.aget(pk=1)
+        await entry.authors.aadd(joe)
+
+See :ref:`async-transactions` for details and guidance.
+
+.. versionchanged:: 6.2
+
+    Support for transactions with asynchronous queries was added.
 
 .. _querying-jsonfield:
 
