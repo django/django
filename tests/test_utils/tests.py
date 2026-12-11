@@ -10,6 +10,8 @@ from functools import partial
 from io import StringIO
 from unittest import mock
 
+from asgiref.sync import sync_to_async
+
 from django.conf import STATICFILES_STORAGE_ALIAS, settings
 from django.contrib.staticfiles.finders import get_finder, get_finders
 from django.contrib.staticfiles.storage import staticfiles_storage
@@ -2419,6 +2421,73 @@ class CaptureOnCommitCallbacksTests(TestCase):
         raised_exception = log_record.exc_info[1]
         self.assertIsInstance(raised_exception, MyException)
         self.assertEqual(str(raised_exception), "robust callback")
+
+
+@skipUnlessDBFeature("supports_transactions")
+class AsyncCaptureOnCommitCallbacksTests(TestCase):
+    databases = {"default", "other"}
+    callback_called = False
+
+    async def enqueue_callback(self, using="default"):
+        def hook():
+            self.callback_called = True
+
+        await sync_to_async(transaction.on_commit)(hook, using=using)
+
+    async def test_no_arguments(self):
+        async with self.captureOnCommitCallbacks() as callbacks:
+            await self.enqueue_callback()
+
+        self.assertEqual(len(callbacks), 1)
+        self.assertIs(self.callback_called, False)
+        callbacks[0]()
+        self.assertIs(self.callback_called, True)
+
+    async def test_using(self):
+        async with self.captureOnCommitCallbacks(using="other") as callbacks:
+            await self.enqueue_callback(using="other")
+
+        self.assertEqual(len(callbacks), 1)
+        self.assertIs(self.callback_called, False)
+        callbacks[0]()
+        self.assertIs(self.callback_called, True)
+
+    async def test_different_using(self):
+        async with self.captureOnCommitCallbacks(using="default") as callbacks:
+            await self.enqueue_callback(using="other")
+
+        self.assertEqual(callbacks, [])
+
+    async def test_execute(self):
+        async with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            await self.enqueue_callback()
+
+        self.assertEqual(len(callbacks), 1)
+        self.assertIs(self.callback_called, True)
+
+    async def test_pre_callback(self):
+        def pre_hook():
+            pass
+
+        await sync_to_async(transaction.on_commit)(pre_hook, using="default")
+        async with self.captureOnCommitCallbacks() as callbacks:
+            await self.enqueue_callback()
+
+        self.assertEqual(len(callbacks), 1)
+        self.assertNotEqual(callbacks[0], pre_hook)
+
+    async def test_execute_recursive(self):
+        def enqueue_callback():
+            def hook():
+                self.callback_called = True
+
+            transaction.on_commit(hook)
+
+        async with self.captureOnCommitCallbacks(execute=True) as callbacks:
+            await sync_to_async(transaction.on_commit)(enqueue_callback)
+
+        self.assertEqual(len(callbacks), 2)
+        self.assertIs(self.callback_called, True)
 
 
 class DisallowedDatabaseQueriesTests(SimpleTestCase):
