@@ -8,6 +8,7 @@ certain test -- e.g. being a DateField or ForeignKey.
 
 import datetime
 
+from django import forms
 from django.contrib.admin.exceptions import NotRegistered
 from django.contrib.admin.options import IncorrectLookupParameters
 from django.contrib.admin.utils import (
@@ -17,6 +18,7 @@ from django.contrib.admin.utils import (
     prepare_lookup_value,
     reverse_field_path,
 )
+from django.contrib.admin.widgets import AutocompleteSelect
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.db import models
 from django.utils import timezone
@@ -72,6 +74,10 @@ class ListFilter:
         raise NotImplementedError(
             "subclasses of ListFilter must provide an expected_parameters() method"
         )
+
+    @property
+    def media(self):
+        return forms.Media()
 
 
 class FacetsMixin:
@@ -649,6 +655,72 @@ class RelatedOnlyFieldListFilter(RelatedFieldListFilter):
         return field.get_choices(
             include_blank=False, limit_choices_to={"pk__in": pk_qs}, ordering=ordering
         )
+
+
+class AutocompleteFieldFilterForm(forms.Form):
+    def __init__(self, field_name, form_field, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields[field_name] = form_field
+
+
+class AutocompleteFieldListFilter(RelatedFieldListFilter):
+    """A related field filter that uses the admin autocomplete widget."""
+
+    template = "admin/autocomplete_filter.html"
+
+    def field_choices(self, field, request, model_admin):
+        yield from ()
+
+    def has_output(self):
+        return True
+
+    def choices(self, changelist):
+        return ()
+
+    def __init__(self, field, request, params, model, model_admin, field_path):
+        from django.contrib.admin.views.main import ERROR_FLAG, PAGE_VAR
+
+        if not (field.many_to_one or field.one_to_one or field.many_to_many):
+            raise ImproperlyConfigured(
+                "AutocompleteFieldListFilter must be used with a forward "
+                "relationship field."
+            )
+        super().__init__(field, request, params, model, model_admin, field_path)
+        other_model = get_model_from_relation(field)
+        related_admin = model_admin.admin_site._registry.get(other_model)
+        if related_admin is not None:
+            queryset = related_admin.get_queryset(request)
+        else:
+            queryset = other_model._default_manager.all()
+        queryset = queryset.complex_filter(field.get_limit_choices_to())
+        form_field = forms.ModelChoiceField(
+            queryset=queryset,
+            to_field_name=getattr(field.remote_field, "field_name", None),
+            required=False,
+            widget=AutocompleteSelect(
+                field,
+                model_admin.admin_site,
+                using=model_admin.get_queryset(request).db,
+            ),
+        )
+        form = AutocompleteFieldFilterForm(
+            self.lookup_kwarg,
+            form_field,
+            initial={self.lookup_kwarg: self.lookup_val},
+        )
+        self.form_field = form[self.lookup_kwarg]
+        # Match ChangeList.filter_params, which omits pagination and error
+        # parameters.
+        self.extra_parameters = [
+            (key, value)
+            for key, values in request.GET.lists()
+            if key not in (*self.expected_parameters(), PAGE_VAR, ERROR_FLAG)
+            for value in values
+        ]
+
+    @property
+    def media(self):
+        return self.form_field.field.widget.media
 
 
 class EmptyFieldListFilter(FieldListFilter):

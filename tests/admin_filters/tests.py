@@ -2,9 +2,12 @@ import datetime
 import sys
 import unittest
 
+from django import forms
+from django.contrib import admin
 from django.contrib.admin import (
     AdminSite,
     AllValuesFieldListFilter,
+    AutocompleteFieldListFilter,
     BooleanFieldListFilter,
     EmptyFieldListFilter,
     FieldListFilter,
@@ -705,6 +708,21 @@ class ListFiltersTests(TestCase):
         self.assertEqual(
             choice["query_string"], "?author__id__exact=%s" % self.alfred.pk
         )
+
+    def test_autocompletefieldlistfilter_manytomany(self):
+        class BookAdmin(ModelAdmin):
+            list_filter = (("contributors", AutocompleteFieldListFilter),)
+
+        modeladmin = BookAdmin(Book, site)
+        request = self.request_factory.get(
+            "/", {"contributors__id__exact": self.bob.pk}
+        )
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        filterspec = changelist.get_filters(request)[0][0]
+
+        self.assertEqual(filterspec.form_field.value(), [str(self.bob.pk)])
+        self.assertEqual(list(changelist.get_queryset(request)), [self.guitar_book])
 
     def test_relatedfieldlistfilter_foreignkey_ordering(self):
         """RelatedFieldListFilter ordering respects ModelAdmin.ordering."""
@@ -2057,3 +2075,300 @@ class FacetsMixinTests(SimpleTestCase):
         msg = "subclasses of FacetsMixin must provide a get_facet_counts() method."
         with self.assertRaisesMessage(NotImplementedError, msg):
             FacetsMixin().get_facet_counts(None, None)
+
+
+class AutocompleteFilterUserAdmin(admin.ModelAdmin):
+    search_fields = ["username", "email"]
+
+
+class RestrictedAuthorUserAdmin(admin.ModelAdmin):
+    search_fields = ["username"]
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(is_superuser=True)
+
+
+class NoPermissionUserAdmin(admin.ModelAdmin):
+    search_fields = ["username"]
+
+    def has_view_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+class AutocompleteBookAdmin(admin.ModelAdmin):
+    list_filter = [
+        ("author", AutocompleteFieldListFilter),
+        ("contributors", AutocompleteFieldListFilter),
+    ]
+    search_fields = ["title"]
+
+
+class ImprovedBookAdmin(admin.ModelAdmin):
+    list_filter = [("book", AutocompleteFieldListFilter)]
+
+
+class CustomMediaFilter(admin.SimpleListFilter):
+    title = "custom media"
+    parameter_name = "custom_media"
+
+    @property
+    def media(self):
+        return forms.Media(
+            css={"all": ["custom_filter/filter.css"]},
+            js=["custom_filter/filter.js"],
+        )
+
+    def lookups(self, request, model_admin):
+        return [("1", "One")]
+
+    def queryset(self, request, queryset):
+        return queryset
+
+
+class CustomMediaBookAdmin(admin.ModelAdmin):
+    list_filter = [CustomMediaFilter]
+
+
+class ListFilterMediaTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            "media_super", "media@example.com", "password"
+        )
+
+    def test_base_list_filter_default_media(self):
+        class DummyFilter(admin.ListFilter):
+            title = "dummy"
+
+            def has_output(self):
+                return False
+
+            def lookups(self, request, model_admin):
+                return ()
+
+            def queryset(self, request, queryset):
+                return queryset
+
+        spec = DummyFilter(
+            self.client.request().wsgi_request,
+            {},
+            Book,
+            admin.ModelAdmin(Book, admin.AdminSite()),
+        )
+        self.assertEqual(spec.media._js, [])
+        self.assertEqual(spec.media._css, {})
+
+    @override_settings(ROOT_URLCONF="admin_filters.test_urls")
+    def test_changelist_includes_custom_list_filter_media(self):
+        from .test_urls import custom_media_site
+
+        modeladmin = custom_media_site._registry[Book]
+        request = RequestFactory().get("/custom_media_admin/admin_filters/book/")
+        request.user = self.superuser
+        response = modeladmin.changelist_view(request)
+        media = response.context_data["media"]
+        self.assertIn("custom_filter/filter.js", media._js)
+        self.assertIn("custom_filter/filter.css", media._css.get("all", []))
+
+
+@override_settings(ROOT_URLCONF="admin_filters.test_urls")
+class AutocompleteFieldListFilterTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.alfred = User.objects.create_superuser(
+            "ac_alfred", "ac_alfred@example.com", "password"
+        )
+        cls.bob = User.objects.create_user("ac_bob", "ac_bob@example.com", "password")
+        cls.lisa = User.objects.create_user(
+            "ac_lisa", "ac_lisa@example.com", "password"
+        )
+        cls.book_alfred = Book.objects.create(
+            title="Alfred's Book", author=cls.alfred, year=2024
+        )
+        cls.book_bob = Book.objects.create(
+            title="Bob's Book", author=cls.bob, year=2025
+        )
+        cls.book_unassigned = Book.objects.create(
+            title="Unassigned Book", author=None, year=2026
+        )
+        cls.improved_book = ImprovedBook.objects.create(book=cls.book_alfred)
+        cls.book_alfred.contributors.set([cls.bob, cls.lisa])
+        cls.book_bob.contributors.set([cls.bob])
+
+    def setUp(self):
+        self.client.force_login(self.alfred)
+
+    def test_changelist_renders_autocomplete_filter_and_deduplicated_media(self):
+        response = self.client.get("/autocomplete_admin/admin_filters/book/")
+        self.assertEqual(response.status_code, 200)
+        media = response.context["media"]
+        autocomplete_js = [
+            js for js in media._js if "admin/js/autocomplete.js" in str(js)
+        ]
+        self.assertEqual(len(autocomplete_js), 1)
+        self.assertContains(
+            response, 'data-ajax--url="/autocomplete_admin/autocomplete/"'
+        )
+        self.assertContains(response, 'name="author__id__exact"')
+        self.assertContains(response, 'name="contributors__id__exact"')
+
+    def test_filter_by_foreign_key_and_selected_option(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/book/",
+            {"author__id__exact": str(self.alfred.pk)},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(response.context["cl"].queryset, [self.book_alfred])
+        self.assertContains(
+            response,
+            f'<option value="{self.alfred.pk}" selected>'
+            f"{self.alfred.username}</option>",
+            html=True,
+        )
+
+    def test_filter_by_many_to_many_field(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/book/",
+            {"contributors__id__exact": str(self.lisa.pk)},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(response.context["cl"].queryset, [self.book_alfred])
+
+    def test_filter_by_one_to_one_field(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/improvedbook/",
+            {"book__id__exact": str(self.book_alfred.pk)},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(response.context["cl"].queryset, [self.improved_book])
+        self.assertContains(
+            response,
+            f'<option value="{self.book_alfred.pk}" selected>'
+            f"{self.book_alfred.title}</option>",
+            html=True,
+        )
+
+    def test_filter_by_custom_to_field_name(self):
+        from .test_urls import autocomplete_test_site
+
+        dept = Department.objects.create(code="ENG", description="Engineering")
+        field = Employee._meta.get_field("department")
+        request = RequestFactory().get(
+            "/autocomplete_admin/admin_filters/employee/",
+            {"department__code__exact": dept.code},
+        )
+        request.user = self.alfred
+        spec = AutocompleteFieldListFilter(
+            field,
+            request,
+            request.GET.copy(),
+            Employee,
+            admin.ModelAdmin(Employee, autocomplete_test_site),
+            "department",
+        )
+        self.assertEqual(spec.form_field.field.to_field_name, "code")
+        self.assertIn(
+            f'<option value="{dept.code}" selected>{dept}</option>',
+            str(spec.form_field),
+        )
+
+    def test_filter_by_empty_relationship(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/book/",
+            {"author__isnull": "True"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(
+            response.context["cl"].queryset, [self.book_unassigned]
+        )
+
+    def test_invalid_or_nonexistent_selection(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/book/",
+            {"author__id__exact": "999999"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(response.context["cl"].queryset, [])
+        self.assertNotContains(response, '<option value="999999"')
+
+    def test_preserves_query_params_and_excludes_page_and_error(self):
+        response = self.client.get(
+            "/autocomplete_admin/admin_filters/book/",
+            {
+                "q": "Book",
+                "o": "1",
+                "p": "2",
+                "e": "1",
+                "author__id__exact": str(self.alfred.pk),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        for spec in response.context["cl"].filter_specs:
+            if (
+                isinstance(spec, AutocompleteFieldListFilter)
+                and spec.field_path == "author"
+            ):
+                self.assertEqual(spec.extra_parameters, [("q", "Book"), ("o", "1")])
+                break
+        else:
+            self.fail("AutocompleteFieldListFilter for 'author' not found.")
+        self.assertNotContains(response, 'name="p"')
+        self.assertNotContains(response, 'name="e"')
+
+    def test_related_admin_queryset_restriction_enforced(self):
+        response = self.client.get(
+            "/restricted_autocomplete_admin/admin_filters/book/",
+            {"author__id__exact": str(self.bob.pk)},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, f'<option value="{self.bob.pk}" selected>')
+        for spec in response.context["cl"].filter_specs:
+            if (
+                isinstance(spec, AutocompleteFieldListFilter)
+                and spec.field_path == "author"
+            ):
+                self.assertNotIn(self.bob, spec.form_field.field.queryset)
+                self.assertIn(self.alfred, spec.form_field.field.queryset)
+                break
+        else:
+            self.fail("AutocompleteFieldListFilter for 'author' not found.")
+
+    def test_limit_choices_to_enforced(self):
+        from .test_urls import autocomplete_test_site
+
+        field = Book._meta.get_field("author")
+        original_limit = field.remote_field.limit_choices_to
+        field.remote_field.limit_choices_to = {"is_superuser": True}
+        try:
+            request = RequestFactory().get(
+                "/autocomplete_admin/admin_filters/book/",
+                {"author__id__exact": str(self.bob.pk)},
+            )
+            request.user = self.alfred
+            spec = AutocompleteFieldListFilter(
+                field,
+                request,
+                request.GET.copy(),
+                Book,
+                autocomplete_test_site._registry[Book],
+                "author",
+            )
+            self.assertNotIn(self.bob, spec.form_field.field.queryset)
+            self.assertIn(self.alfred, spec.form_field.field.queryset)
+            self.assertNotIn(f'value="{self.bob.pk}"', str(spec.form_field))
+        finally:
+            field.remote_field.limit_choices_to = original_limit
+
+    def test_related_admin_permission_blocks_autocomplete_endpoint(self):
+        response = self.client.get(
+            "/noperm_autocomplete_admin/autocomplete/",
+            {
+                "app_label": "admin_filters",
+                "model_name": "book",
+                "field_name": "author",
+            },
+        )
+        self.assertEqual(response.status_code, 403)
