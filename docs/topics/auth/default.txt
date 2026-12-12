@@ -1908,9 +1908,7 @@ users including themselves!
     :class:`~django.contrib.auth.admin.UserAdmin` subclass. For example::
 
         class ProfileAdmin(UserAdmin):
-            non_superuser_fieldsets = (
-                (None, {"fields": ("first_name", "last_name")}),
-            )
+            non_superuser_fieldsets = ((None, {"fields": ("first_name", "last_name")}),)
 
     This replaces the view and change fieldsets for staff who aren't
     superusers. They still need the usual model permissions. They cannot
