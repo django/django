@@ -1900,12 +1900,12 @@ non-superuser the ability to edit users, this is ultimately the same as giving
 them superuser status because they will be able to elevate permissions of
 users including themselves!
 
-.. attribute:: django.contrib.auth.admin.UserAdmin.non_superuser_fieldsets
+.. attribute:: admin.UserAdmin.non_superuser_fieldsets
 
     .. versionadded:: 6.2
 
     To delegate limited profile editing, set this attribute on a
-    :class:`~django.contrib.auth.admin.UserAdmin` subclass. For example::
+    ``UserAdmin`` subclass. For example::
 
         class ProfileAdmin(UserAdmin):
             non_superuser_fieldsets = ((None, {"fields": ("first_name", "last_name")}),)
