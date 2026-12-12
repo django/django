@@ -15,3 +15,10 @@ Bugfixes
 * Fixed a regression in Django 6.1 where adding and removing a
   ``unique_together`` in the migration that created the model could crash or
   leave incorrect indexes and constraints (:ticket:`37519`).
+
+* Fixed ``select_related`` being silently removed from deletion querysets
+  whilst the specified related field could be accessed inside pre/post delete
+  signals. **As a side effect**, deletion queries that use a ``select_related``
+  on a deferred field (like ``.defer('x').select_related('x').delete()`` or
+  ``.defer('y').select_related('x').delete()``) now raise a ``FieldError``
+  instead of dropping the ``select_related`` (:ticket:`37507`).
