@@ -2578,6 +2578,10 @@ source expressions or URLs to allow for that directive. If a set is used, it
 will be automatically sorted to ensure consistent output in the generated
 headers.
 
+If a directive is set to an empty list, tuple, or set, it is omitted from
+the generated header. To explicitly deny all sources for a directive, such
+as ``frame-ancestors``, use ``[CSP.NONE]`` instead.
+
 This example illustrates the expected structure, using the constants defined in
 :ref:`csp-constants`::
 
