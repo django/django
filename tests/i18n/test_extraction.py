@@ -16,6 +16,8 @@ from django.core.management.base import CommandError
 from django.core.management.commands.makemessages import Command as MakeMessagesCommand
 from django.core.management.commands.makemessages import (
     TranslatableFile,
+    _parse_msgids,
+    _parse_po_entries,
     write_pot_file,
 )
 from django.core.management.utils import find_command
@@ -28,6 +30,94 @@ from .utils import POFileAssertionMixin, RunInTmpDirMixin, copytree
 
 LOCALE = "de"
 has_xgettext = find_command("xgettext")
+
+
+class ParseMsgIdsTests(SimpleTestCase):
+    def test_escaped_quotes(self):
+        """Escaped quotes inside msgids are kept whole (#26803)."""
+        content = (
+            'msgid ""\n'
+            'msgstr ""\n'
+            "\n"
+            'msgid "He said \\"hello\\" to me"\n'
+            'msgstr ""\n'
+            "\n"
+            'msgid "first \\"part\\" "\n'
+            '"second line"\n'
+            'msgstr ""\n'
+            "\n"
+            'msgid "ends with quote \\""\n'
+            'msgstr ""\n'
+            "\n"
+            'msgid "C:\\\\"\n'
+            'msgstr ""\n'
+            "\n"
+            'msgid "plain"\n'
+            'msgstr ""\n'
+        )
+        self.assertEqual(
+            _parse_msgids(content),
+            {
+                'He said \\"hello\\" to me',
+                'first \\"part\\" second line',
+                'ends with quote \\"',
+                "C:\\\\",
+                "plain",
+            },
+        )
+
+
+class ParsePoEntriesTests(SimpleTestCase):
+    def test_msgctxt_keeps_entries_apart(self):
+        """Same msgid, different contexts, are different entries (#26803)."""
+        content = (
+            'msgctxt "menu"\n'
+            'msgid "Open"\n'
+            'msgstr "Offen"\n'
+            "\n"
+            'msgctxt "file"\n'
+            'msgid "Open"\n'
+            'msgstr "Öffnen"\n'
+        )
+        self.assertEqual(
+            _parse_po_entries(content),
+            {("menu", "Open"): "Offen", ("file", "Open"): "Öffnen"},
+        )
+
+    def test_plural_msgstrs_joined(self):
+        """Plural msgstr[0]/msgstr[1] are joined into one value (#26803)."""
+        content = (
+            'msgid "One file"\n'
+            'msgid_plural "%d files"\n'
+            'msgstr[0] "Eine Datei"\n'
+            'msgstr[1] "%d Dateien"\n'
+        )
+        self.assertEqual(
+            _parse_po_entries(content),
+            {("", "One file"): "Eine Datei%d Dateien"},
+        )
+
+    def test_header_entry_skipped(self):
+        """The header entry (empty msgid) is not returned (#26803)."""
+        content = (
+            'msgid ""\n'
+            'msgstr "Project-Id-Version: test\\n"\n'
+            '"POT-Creation-Date: 2026-12-03 03:00+0000\\n"\n'
+            "\n"
+            'msgid "Hello"\n'
+            'msgstr "Hallo"\n'
+        )
+        self.assertEqual(_parse_po_entries(content), {("", "Hello"): "Hallo"})
+
+    def test_msgstr_change_detected(self):
+        """Only the msgstr differs, the entry key stays the same (#26803)."""
+        old = 'msgid "Hello"\nmsgstr ""\n'
+        new = 'msgid "Hello"\nmsgstr "Hallo"\n'
+        old_entries = _parse_po_entries(old)
+        new_entries = _parse_po_entries(new)
+        self.assertEqual(set(old_entries) - set(new_entries), set())
+        self.assertEqual(set(new_entries) - set(old_entries), set())
+        self.assertNotEqual(old_entries, new_entries)
 
 
 @skipUnless(has_xgettext, "xgettext is mandatory for extraction tests")
@@ -600,6 +690,65 @@ class BasicExtractorTests(ExtractorTests):
         with open(BR_PO_BASE + ".po", encoding="utf-8") as fp:
             po_contents = fp.read()
             self.assertMsgStr("Größe", po_contents)
+
+    def test_makemessages_dry_run_up_to_date(self):
+        """--dry-run writes nothing and exits cleanly (#26803)."""
+        output, po_contents = self._run_makemessages()
+        po_mtime = os.path.getmtime(self.PO_FILE)
+        out = StringIO()
+        management.call_command(
+            "makemessages",
+            locale=[LOCALE],
+            verbosity=0,
+            stdout=out,
+            dry_run=True,
+        )
+        self.assertIn("is up to date", out.getvalue())
+        self.assertEqual(po_mtime, os.path.getmtime(self.PO_FILE))
+        with open(self.PO_FILE) as fp:
+            self.assertEqual(po_contents, fp.read())
+
+    def test_makemessages_dry_run_would_change(self):
+        """--dry-run reports a change and exits non-zero (#26803)."""
+        output, po_contents = self._run_makemessages()
+        # Add a new translatable string so the catalog would change.
+        with open(os.path.join(self.test_dir, "__init__.py"), "a") as fp:
+            fp.write('\ndummy_dry_run = _("New dry-run string")\n')
+        po_mtime = os.path.getmtime(self.PO_FILE)
+        out = StringIO()
+        with self.assertRaisesMessage(CommandError, "would change for locale(s): de"):
+            management.call_command(
+                "makemessages",
+                locale=[LOCALE],
+                verbosity=0,
+                stdout=out,
+                dry_run=True,
+            )
+        self.assertIn("would change", out.getvalue())
+        self.assertEqual(po_mtime, os.path.getmtime(self.PO_FILE))
+        with open(self.PO_FILE) as fp:
+            self.assertEqual(po_contents, fp.read())
+
+    def test_makemessages_dry_run_comment_only_change(self):
+        """--dry-run ignores comment-only differences (#26803)."""
+        output, po_contents = self._run_makemessages()
+        # Change only a translator comment; no message or translation
+        # changes, so the catalog must read as up to date.
+        with open(self.PO_FILE, encoding="utf-8") as fp:
+            contents = fp.read()
+        with open(self.PO_FILE, "w", encoding="utf-8") as fp:
+            fp.write("# Dry-run test comment, no content change.\n" + contents)
+        po_mtime = os.path.getmtime(self.PO_FILE)
+        out = StringIO()
+        management.call_command(
+            "makemessages",
+            locale=[LOCALE],
+            verbosity=0,
+            stdout=out,
+            dry_run=True,
+        )
+        self.assertIn("is up to date", out.getvalue())
+        self.assertEqual(po_mtime, os.path.getmtime(self.PO_FILE))
 
     def test_pot_charset_header_is_utf8(self):
         """Content-Type: ... charset=CHARSET is replaced with charset=UTF-8"""
