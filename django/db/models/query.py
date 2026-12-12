@@ -1421,10 +1421,13 @@ class QuerySet(AltersData):
 
         # Disable non-supported fields.
         del_query.query.select_for_update = False
-        del_query.query.select_related = False
         del_query.query.clear_ordering(force=True)
 
         collector = Collector(using=del_query.db, origin=self)
+        if not collector._has_signal_listeners(del_query.query.model):
+            # Since signal handlers could need to access relation,
+            # select_related is removed only if there are none
+            del_query.query.select_related = False
         collector.collect(del_query)
         num_deleted, num_deleted_per_model = collector.delete()
 
