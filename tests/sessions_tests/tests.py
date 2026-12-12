@@ -24,7 +24,7 @@ from django.contrib.sessions.models import Session
 from django.contrib.sessions.serializers import JSONSerializer
 from django.core import management
 from django.core.cache import caches
-from django.core.cache.backends.base import InvalidCacheBackendError
+from django.core.cache.backends.base import InvalidCacheBackendError, InvalidCacheKey
 from django.core.exceptions import ImproperlyConfigured
 from django.core.signing import TimestampSigner
 from django.http import HttpResponse
@@ -36,6 +36,7 @@ from django.test import (
     override_settings,
 )
 from django.utils import timezone
+from django.views.decorators.cache import cache_control
 
 from .models import SessionStore as CustomDatabaseSession
 
@@ -1062,9 +1063,265 @@ class CacheSessionTests(SessionTestsMixin, SimpleTestCase):
         await self.session.asave()
         self.assertIsNotNone(caches["default"].get(await self.session.acache_key()))
 
+    def test_load_cache_error(self):
+        """
+        An error raised by the cache while loading a session isn't taken for
+        a missing session.
+        """
+        self.session["foo"] = "bar"
+        self.session.save()
+        session_key = self.session.session_key
+        session = self.backend(session_key)
+        with (
+            mock.patch.object(session._cache, "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING") as cm,
+        ):
+            self.assertEqual(session.load(), {})
+        self.assertIn("Error loading session from cache", cm.output[0])
+        self.assertIs(session.load_failed, True)
+        self.assertIsNone(session.session_key)
+        # The session is intact once the cache is back.
+        self.assertEqual(self.backend(session_key)["foo"], "bar")
+
+    async def test_load_cache_error_async(self):
+        await self.session.aset("foo", "bar")
+        await self.session.asave()
+        session_key = self.session.session_key
+        session = self.backend(session_key)
+        with (
+            mock.patch.object(session._cache, "aget", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            self.assertEqual(await session.aload(), {})
+        self.assertIs(session.load_failed, True)
+        self.assertIsNone(session.session_key)
+        self.assertEqual(await self.backend(session_key).aget("foo"), "bar")
+
+    def test_load_missing_session_is_not_a_failed_load(self):
+        session = self.backend("a" * 32)
+        with self.assertNoLogs("django.contrib.sessions"):
+            self.assertEqual(session.load(), {})
+        self.assertIs(session.load_failed, False)
+        self.assertIsNone(session.session_key)
+
+    def test_load_invalid_cache_key_is_not_a_failed_load(self):
+        session = self.backend("a" * 32)
+        with (
+            mock.patch.object(session._cache, "get", side_effect=InvalidCacheKey),
+            self.assertNoLogs("django.contrib.sessions"),
+        ):
+            self.assertEqual(session.load(), {})
+        self.assertIs(session.load_failed, False)
+        self.assertIsNone(session.session_key)
+
+    async def test_load_invalid_cache_key_is_not_a_failed_load_async(self):
+        session = self.backend("a" * 32)
+        with (
+            mock.patch.object(session._cache, "aget", side_effect=InvalidCacheKey),
+            self.assertNoLogs("django.contrib.sessions"),
+        ):
+            self.assertEqual(await session.aload(), {})
+        self.assertIs(session.load_failed, False)
+        self.assertIsNone(session.session_key)
+
+    def test_cycle_key_after_load_cache_error(self):
+        # Logging in after a failed load creates a new session.
+        self.session["foo"] = "bar"
+        self.session.save()
+        session_key = self.session.session_key
+        session = self.backend(session_key)
+        with (
+            mock.patch.object(session._cache, "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            session.get("foo")
+        session.cycle_key()
+        session["baz"] = 1
+        session.save()
+        self.assertNotIn(session.session_key, (None, session_key))
+        self.assertEqual(self.backend(session.session_key)["baz"], 1)
+        self.assertEqual(self.backend(session_key)["foo"], "bar")
+
+    def test_delete_after_load_cache_error(self):
+        session = self.backend("a" * 32)
+        with (
+            mock.patch.object(session._cache, "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            session.get("foo")
+        self.assertIs(session.load_failed, True)
+        session.delete()
+        self.assertIs(session.load_failed, False)
+
+    async def test_delete_after_load_cache_error_async(self):
+        session = self.backend("a" * 32)
+        with (
+            mock.patch.object(session._cache, "aget", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            await session.aget("foo")
+        self.assertIs(session.load_failed, True)
+        await session.adelete()
+        self.assertIs(session.load_failed, False)
+
 
 class SessionMiddlewareTests(TestCase):
     request_factory = RequestFactory()
+
+    def _cache_session(self):
+        def set_session(request):
+            request.session["hello"] = "world"
+            return HttpResponse()
+
+        request = self.request_factory.get("/")
+        response = SessionMiddleware(set_session)(request)
+        return response.cookies[settings.SESSION_COOKIE_NAME].value
+
+    def _request_with_session(self, session_key):
+        request = self.request_factory.get("/")
+        request.COOKIES[settings.SESSION_COOKIE_NAME] = session_key
+        return request
+
+    @staticmethod
+    def _read_session(request):
+        return HttpResponse(request.session.get("hello", "anonymous"))
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+    def test_cache_error_keeps_session_cookie(self):
+        """
+        A session that can't be loaded because of a cache error is handled as
+        an empty session, and its cookie isn't deleted.
+        """
+        session_key = self._cache_session()
+        middleware = SessionMiddleware(self._read_session)
+        cache = caches[settings.SESSION_CACHE_ALIAS]
+        for save_every_request in (False, True):
+            with (
+                self.subTest(SESSION_SAVE_EVERY_REQUEST=save_every_request),
+                self.settings(SESSION_SAVE_EVERY_REQUEST=save_every_request),
+            ):
+                with (
+                    mock.patch.object(type(cache), "get", side_effect=ConnectionError),
+                    self.assertLogs("django.contrib.sessions", "WARNING"),
+                ):
+                    response = middleware(self._request_with_session(session_key))
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.content, b"anonymous")
+                self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+                self.assertEqual(response.headers["Vary"], "Cookie")
+                # The response isn't to be cached for the session cookie.
+                self.assertIn("no-store", response.headers["Cache-Control"])
+        # The session is found again once the cache is back.
+        response = middleware(self._request_with_session(session_key))
+        self.assertEqual(response.content, b"world")
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+        self.assertNotIn("Cache-Control", response.headers)
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+    def test_cache_error_then_session_modified(self):
+        # A session modified after it failed to load is saved as a new session.
+        session_key = self._cache_session()
+        cache = caches[settings.SESSION_CACHE_ALIAS]
+        cache_key = cache.make_key(CacheSession.cache_key_prefix + session_key)
+        real_get = type(cache).get
+
+        def get(self, key, *args, **kwargs):
+            if self.make_key(key) == cache_key:
+                raise ValueError("The cache entry can't be read.")
+            return real_get(self, key, *args, **kwargs)
+
+        def set_session(request):
+            request.session.get("hello")
+            request.session["hello"] = "again"
+            return HttpResponse()
+
+        with (
+            mock.patch.object(type(cache), "get", get),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            response = SessionMiddleware(set_session)(
+                self._request_with_session(session_key)
+            )
+        new_session_key = response.cookies[settings.SESSION_COOKIE_NAME].value
+        self.assertNotIn(new_session_key, ("", session_key))
+        self.assertNotIn("Cache-Control", response.headers)
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+    def test_cache_error_then_session_flushed(self):
+        # Logging out deletes the cookie even if the session failed to load.
+        session_key = self._cache_session()
+        cache = caches[settings.SESSION_CACHE_ALIAS]
+
+        def logout(request):
+            request.session.get("hello")
+            request.session.flush()
+            return HttpResponse()
+
+        with (
+            mock.patch.object(type(cache), "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            response = SessionMiddleware(logout)(
+                self._request_with_session(session_key)
+            )
+        self.assertEqual(response.cookies[settings.SESSION_COOKIE_NAME].value, "")
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+    def test_cache_error_then_session_deleted(self):
+        # Deleting the session deletes the cookie even if it failed to load.
+        session_key = self._cache_session()
+        cache = caches[settings.SESSION_CACHE_ALIAS]
+
+        def delete_session(request):
+            request.session.get("hello")
+            request.session.delete()
+            return HttpResponse()
+
+        with (
+            mock.patch.object(type(cache), "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            response = SessionMiddleware(delete_session)(
+                self._request_with_session(session_key)
+            )
+        self.assertEqual(response.cookies[settings.SESSION_COOKIE_NAME].value, "")
+        self.assertNotIn("Cache-Control", response.headers)
+
+    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.cache")
+    def test_cache_error_overrides_cache_control(self):
+        session_key = self._cache_session()
+        cache = caches[settings.SESSION_CACHE_ALIAS]
+
+        @cache_control(public=True, max_age=3600)
+        def read_session(request):
+            return self._read_session(request)
+
+        with (
+            mock.patch.object(type(cache), "get", side_effect=ConnectionError),
+            self.assertLogs("django.contrib.sessions", "WARNING"),
+        ):
+            response = SessionMiddleware(read_session)(
+                self._request_with_session(session_key)
+            )
+        self.assertEqual(
+            response.headers["Cache-Control"],
+            "max-age=0, no-cache, no-store, must-revalidate, private",
+        )
+        self.assertNotIn(settings.SESSION_COOKIE_NAME, response.cookies)
+
+    @override_settings(
+        SESSION_ENGINE="django.contrib.sessions.backends.cache",
+        CACHES={"default": {"BACKEND": "django.core.cache.backends.dummy.DummyCache"}},
+    )
+    def test_cache_that_keeps_no_data_deletes_session_cookie(self):
+        session_key = self._cache_session()
+        with self.assertNoLogs("django.contrib.sessions"):
+            response = SessionMiddleware(self._read_session)(
+                self._request_with_session(session_key)
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, b"anonymous")
+        self.assertEqual(response.cookies[settings.SESSION_COOKIE_NAME].value, "")
 
     @staticmethod
     def get_response_touching_session(request):
