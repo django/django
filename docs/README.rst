@@ -6,7 +6,8 @@ This allows it to be built into other forms for easier viewing and browsing.
 
 To create an HTML version of the docs:
 
-* Install Sphinx (using ``python -m pip install Sphinx`` or some other method).
+* From the root of the repository, install the documentation requirements
+  (using ``python -m pip install -r docs/requirements.txt``).
 
 * In this docs/ directory, type ``make html`` (or ``make.bat html`` on
   Windows) at a shell prompt.
