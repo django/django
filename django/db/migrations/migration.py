@@ -88,7 +88,10 @@ class Migration:
             new_state = project_state.clone()
 
         for operation in self.operations:
-            operation.state_forwards(self.app_label, new_state)
+            try:
+                operation.state_forwards(self.app_label, new_state)
+            except Exception as e:
+                self._raise_exception_with_note(e, "applying", operation)
         return new_state
 
     def apply(self, project_state, schema_editor, collect_sql=False):
@@ -115,23 +118,26 @@ class Migration:
                 collected_sql_before = len(schema_editor.collected_sql)
             # Save the state before the operation has run
             old_state = project_state.clone()
-            operation.state_forwards(self.app_label, project_state)
-            # Run the operation
-            atomic_operation = operation.atomic or (
-                self.atomic and operation.atomic is not False
-            )
-            if not schema_editor.atomic_migration and atomic_operation:
-                # Force a transaction on a non-transactional-DDL backend or an
-                # atomic operation inside a non-atomic migration.
-                with atomic(schema_editor.connection.alias):
+            try:
+                operation.state_forwards(self.app_label, project_state)
+                # Run the operation
+                atomic_operation = operation.atomic or (
+                    self.atomic and operation.atomic is not False
+                )
+                if not schema_editor.atomic_migration and atomic_operation:
+                    # Force a transaction on a non-transactional-DDL backend
+                    # or an atomic operation inside a non-atomic migration.
+                    with atomic(schema_editor.connection.alias):
+                        operation.database_forwards(
+                            self.app_label, schema_editor, old_state, project_state
+                        )
+                else:
+                    # Normal behavior
                     operation.database_forwards(
                         self.app_label, schema_editor, old_state, project_state
                     )
-            else:
-                # Normal behavior
-                operation.database_forwards(
-                    self.app_label, schema_editor, old_state, project_state
-                )
+            except Exception as e:
+                self._raise_exception_with_note(e, "applying", operation)
             if collect_sql and collected_sql_before == len(schema_editor.collected_sql):
                 schema_editor.collected_sql.append("-- (no-op)")
         return project_state
@@ -163,7 +169,10 @@ class Migration:
             # over all operations
             new_state = new_state.clone()
             old_state = new_state.clone()
-            operation.state_forwards(self.app_label, new_state)
+            try:
+                operation.state_forwards(self.app_label, new_state)
+            except Exception as e:
+                self._raise_exception_with_note(e, "reversing", operation)
             to_run.insert(0, (operation, old_state, new_state))
 
         # Phase 2
@@ -178,21 +187,24 @@ class Migration:
                     )
                     continue
                 collected_sql_before = len(schema_editor.collected_sql)
-            atomic_operation = operation.atomic or (
-                self.atomic and operation.atomic is not False
-            )
-            if not schema_editor.atomic_migration and atomic_operation:
-                # Force a transaction on a non-transactional-DDL backend or an
-                # atomic operation inside a non-atomic migration.
-                with atomic(schema_editor.connection.alias):
+            try:
+                atomic_operation = operation.atomic or (
+                    self.atomic and operation.atomic is not False
+                )
+                if not schema_editor.atomic_migration and atomic_operation:
+                    # Force a transaction on a non-transactional-DDL backend
+                    # or an atomic operation inside a non-atomic migration.
+                    with atomic(schema_editor.connection.alias):
+                        operation.database_backwards(
+                            self.app_label, schema_editor, from_state, to_state
+                        )
+                else:
+                    # Normal behavior
                     operation.database_backwards(
                         self.app_label, schema_editor, from_state, to_state
                     )
-            else:
-                # Normal behavior
-                operation.database_backwards(
-                    self.app_label, schema_editor, from_state, to_state
-                )
+            except Exception as e:
+                self._raise_exception_with_note(e, "reversing", operation)
             if collect_sql and collected_sql_before == len(schema_editor.collected_sql):
                 schema_editor.collected_sql.append("-- (no-op)")
         return project_state
@@ -220,6 +232,13 @@ class Migration:
                 break
             name = new_name
         return name
+
+    def _raise_exception_with_note(self, exc: Exception, verb: str, operation):
+        message = (
+            f"Error {verb} migration '{self}' at operation '{operation.describe()}'"
+        )
+        exc.add_note(message)
+        raise
 
 
 class SwappableTuple(tuple):

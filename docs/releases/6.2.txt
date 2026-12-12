@@ -290,7 +290,8 @@ Management Commands
 Migrations
 ~~~~~~~~~~
 
-* ...
+* When applying or unapplying a migration fails, the raised exception now
+  includes the name of the migration and a description of the operation.
 
 Models
 ~~~~~~
