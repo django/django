@@ -226,6 +226,9 @@ the Django test runner reorders tests in the following way:
 
 * All :class:`~django.test.TestCase` subclasses are run first.
 
+* Then, all :class:`~django.test.TransactionTestCase` subclasses that enable
+  :ref:`serialized_rollback <test-case-serialized-rollback>` are run.
+
 * Then, all other Django-based tests (test case classes based on
   :class:`~django.test.SimpleTestCase`, including
   :class:`~django.test.TransactionTestCase`) are run with no particular
