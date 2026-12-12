@@ -1,5 +1,6 @@
 import json
-from unittest import mock
+import sys
+from unittest import mock, skipIf
 
 from django.core import checks, exceptions, serializers
 from django.db import connection
@@ -379,6 +380,20 @@ class TestFormField(PostgreSQLSimpleTestCase):
         with mock.patch.object(json, "loads", side_effect=RecursionError):
             with self.assertRaises(exceptions.ValidationError) as cm:
                 field.clean('{"a": [[[]]]}')
+        self.assertEqual(cm.exception.code, "invalid_json")
+
+    @skipIf(
+        sys.get_int_max_str_digits() == 0,
+        "requires an active integer string conversion limit",
+    )
+    def test_integer_exceeding_digit_limit(self):
+        field = forms.HStoreField()
+        value = "9" * (sys.get_int_max_str_digits() + 1)
+        with self.assertRaisesMessage(
+            exceptions.ValidationError,
+            "Could not load JSON data.",
+        ) as cm:
+            field.clean(f'{{"a": {value}}}')
         self.assertEqual(cm.exception.code, "invalid_json")
 
     def test_non_dict_json(self):
