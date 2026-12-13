@@ -570,6 +570,30 @@ class HumanizeTests(SimpleTestCase):
         finally:
             humanize.datetime = orig_humanize_datetime
 
+    def test_naturaltime_depth_string(self):
+        context = Context({"value": now - datetime.timedelta(days=500)})
+        self.assertEqual(
+            Template('{% load humanize %}{{ value|naturaltime:"1" }}').render(context),
+            Template("{% load humanize %}{{ value|naturaltime:1 }}").render(context),
+        )
+
+    def test_naturaltime_invalid_depth(self):
+        # Invalid depths fail silently regardless of how old the value is.
+        real_now = datetime.datetime.now()
+        values = [
+            real_now - datetime.timedelta(hours=1),
+            real_now - datetime.timedelta(days=500),
+            real_now + datetime.timedelta(days=500),
+        ]
+        for depth in (0, -1, "abc", None):
+            for value in values:
+                with self.subTest(depth=depth, value=value):
+                    context = Context({"value": value, "depth": depth})
+                    t = Template("{% load humanize %}{{ value|naturaltime:depth }}")
+                    self.assertEqual(
+                        t.render(context), Template("{{ value }}").render(context)
+                    )
+
     def test_naturaltime_depth(self):
         test_list = [
             now,
