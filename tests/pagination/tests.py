@@ -20,6 +20,17 @@ from .custom import AsyncValidAdjacentNumsPaginator, ValidAdjacentNumsPaginator
 from .models import Article
 
 
+class NoCountList(list):
+    def count(self):
+        raise AssertionError("count() should not be called.")
+
+    async def acount(self):
+        raise AssertionError("acount() should not be called.")
+
+    def __len__(self):
+        raise AssertionError("len() should not be called.")
+
+
 class PaginationTests(SimpleTestCase):
     """
     Tests for the Paginator and Page classes.
@@ -253,6 +264,53 @@ class PaginationTests(SimpleTestCase):
         self.assertEqual(42, await paginator.acount())
         self.assertEqual(5, await paginator.anum_pages())
         self.assertEqual([1, 2, 3, 4, 5], list(await paginator.apage_range()))
+
+    def test_count_argument(self):
+        paginator = Paginator(NoCountList(range(25)), 10, count=25)
+        self.assertEqual(paginator.count, 25)
+        self.assertEqual(paginator.num_pages, 3)
+        self.assertEqual(list(paginator.page_range), [1, 2, 3])
+        self.assertEqual(paginator.page(3).object_list, list(range(20, 25)))
+
+    async def test_count_argument_async(self):
+        paginator = AsyncPaginator(NoCountList(range(25)), 10, count=25)
+        self.assertEqual(await paginator.acount(), 25)
+        self.assertEqual(await paginator.anum_pages(), 3)
+        self.assertEqual(list(await paginator.apage_range()), [1, 2, 3])
+        page = await paginator.apage(3)
+        self.assertEqual(await page.aget_object_list(), list(range(20, 25)))
+
+    def test_count_argument_zero(self):
+        paginator = Paginator(NoCountList(), 10, count=0)
+        self.assertEqual(paginator.count, 0)
+        self.assertEqual(paginator.num_pages, 1)
+        paginator = Paginator(NoCountList(), 10, allow_empty_first_page=False, count=0)
+        self.assertEqual(paginator.num_pages, 0)
+
+    async def test_count_argument_zero_async(self):
+        paginator = AsyncPaginator(NoCountList(), 10, count=0)
+        self.assertEqual(await paginator.acount(), 0)
+        self.assertEqual(await paginator.anum_pages(), 1)
+        self.assertEqual(list(await paginator.apage_range()), [1])
+        page = await paginator.apage(1)
+        self.assertEqual(await page.aget_object_list(), [])
+        paginator = AsyncPaginator(
+            NoCountList(), 10, allow_empty_first_page=False, count=0
+        )
+        self.assertEqual(await paginator.anum_pages(), 0)
+
+    def test_count_argument_with_orphans(self):
+        paginator = Paginator(NoCountList(range(23)), 10, orphans=3, count=23)
+        self.assertEqual(paginator.num_pages, 2)
+        self.assertEqual(paginator.page(2).object_list, list(range(10, 23)))
+
+    async def test_count_argument_with_orphans_async(self):
+        paginator = AsyncPaginator(NoCountList(range(23)), 10, orphans=3, count=23)
+        self.assertEqual(await paginator.acount(), 23)
+        self.assertEqual(await paginator.anum_pages(), 2)
+        self.assertEqual(list(await paginator.apage_range()), [1, 2])
+        page = await paginator.apage(2)
+        self.assertEqual(await page.aget_object_list(), list(range(10, 23)))
 
     def test_count_does_not_silence_attribute_error(self):
         class AttributeErrorContainer:
@@ -837,6 +895,14 @@ class ModelPaginationTests(TestCase):
         self.assertEqual(1, await p.aprevious_page_number())
         self.assertEqual(6, await p.astart_index())
         self.assertEqual(9, await p.aend_index())
+
+    def test_count_argument_queries(self):
+        with self.assertNumQueries(1):
+            paginator = Paginator(Article.objects.order_by("id"), 5, count=9)
+            self.assertEqual(list(paginator.page(2).object_list), self.articles[5:])
+        with self.assertNumQueries(2):
+            paginator = Paginator(Article.objects.order_by("id"), 5)
+            self.assertEqual(list(paginator.page(2).object_list), self.articles[5:])
 
     def test_page_getitem(self):
         """
