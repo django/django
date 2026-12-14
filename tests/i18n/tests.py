@@ -32,6 +32,7 @@ from django.utils.formats import (
     sanitize_strftime_format,
     time_format,
 )
+from django.utils.functional import lazy
 from django.utils.numberformat import format as nformat
 from django.utils.safestring import SafeString, mark_safe
 from django.utils.translation import (
@@ -258,6 +259,10 @@ class TranslationTests(SimpleTestCase):
         self.assertEqual(str(s1), "test")
         s2 = pickle.loads(pickle.dumps(s1))
         self.assertEqual(str(s2), "test")
+
+    def test_nested_lazy_null(self):
+        gettext_lazy_null = lazy(trans_null.gettext, str)
+        self.assertEqual(str(gettext_lazy_null(gettext_lazy_null("Hello"))), "Hello")
 
     @override_settings(LOCALE_PATHS=extended_locale_paths)
     def test_ngettext_lazy(self):
