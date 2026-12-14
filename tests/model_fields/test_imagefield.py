@@ -5,7 +5,9 @@ from unittest import skipIf
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files import File
 from django.core.files.images import ImageFile
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db.models import signals
+from django.forms import modelform_factory
 from django.test import TestCase
 from django.test.testcases import SerializeMixin
 
@@ -314,6 +316,37 @@ class ImageFieldTwoDimensionsTests(ImageFieldTestMixin, TestCase):
         # Dimensions were recalculated, and hence file should have opened.
         self.assertIs(p.mugshot.was_opened, True)
 
+    def test_model_form_unchanged_image(self):
+        p = self.PersonModel(name="Joe")
+        p.mugshot.save("mug.png", self.file1)
+        p = self.PersonModel.objects.get(pk=p.pk)
+        self.assertIs(p.mugshot.was_opened, False)
+
+        # Calling full_clean() should not reopen an unchanged image.
+        p.full_clean()
+        self.assertIs(p.mugshot.was_opened, False)
+        self.check_dimensions(p, 4, 8)
+        p.mugshot.was_opened = False
+
+        PersonForm = modelform_factory(self.PersonModel, fields=["name", "mugshot"])
+        form = PersonForm(data={"name": "Bob"}, instance=p)
+        self.assertIs(form.is_valid(), True)
+        self.assertIs(p.mugshot.was_opened, False)
+        self.check_dimensions(p, 4, 8)
+        p.mugshot.was_opened = False
+
+        # Uploading a new file (even with the same name) should recalculate
+        # dimensions.
+        with open(self.file2.file.name, "rb") as fp:
+            uploaded = SimpleUploadedFile("mug.png", fp.read())
+        form = PersonForm(
+            data={"name": "Bob"},
+            files={"mugshot": uploaded},
+            instance=p,
+        )
+        self.assertIs(form.is_valid(), True)
+        self.check_dimensions(p, 8, 4)
+
 
 @skipIf(Image is None, "Pillow is required to test ImageField")
 class ImageFieldNoDimensionsTests(ImageFieldTwoDimensionsTests):
@@ -470,6 +503,25 @@ class TwoImageFieldTests(ImageFieldTestMixin, TestCase):
         # Dimensions were recalculated, and hence file should have opened.
         self.assertIs(p.mugshot.was_opened, True)
         self.assertIs(p.headshot.was_opened, True)
+
+    def test_model_form_clear_one_image_does_not_reopen_other(self):
+        p = self.PersonModel(name="Joe")
+        p.mugshot.save("mug", self.file1, save=False)
+        p.headshot.save("head", self.file2, save=True)
+        p = self.PersonModel.objects.get(pk=p.pk)
+        self.assertIs(p.mugshot.was_opened, False)
+
+        PersonForm = modelform_factory(
+            self.PersonModel, fields=["name", "mugshot", "headshot"]
+        )
+        form = PersonForm(
+            data={"name": "Bob", "headshot-clear": "on"},
+            instance=p,
+        )
+        self.assertIs(form.is_valid(), True)
+        self.assertIs(p.mugshot.was_opened, False)
+        self.check_dimensions(p, 4, 8, "mugshot")
+        self.check_dimensions(p, None, None, "headshot")
 
 
 @skipIf(Image is None, "Pillow is required to test ImageField")
