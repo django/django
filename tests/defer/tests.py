@@ -265,7 +265,7 @@ class DeferTests(AssertionMixin, TestCase):
         self.assertTrue(cm.exception.__suppress_context__)
 
     def test_fetch_peers_preserves_local_modification(self):
-        p1, p2 = Primary.objects.fetch_mode(FETCH_PEERS).defer("value")
+        p1, p2 = Primary.objects.fetch_mode(FETCH_PEERS).defer("value").order_by("pk")
         # Modify the deferred field on one peer without saving.
         p1.value = "local modification"
         # Trigger the peer fetch by accessing the field on another peer.
