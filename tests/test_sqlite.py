@@ -15,9 +15,15 @@
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
+        "OPTIONS": {
+            "init_command": "PRAGMA reverse_unordered_selects=true;",
+        },
     },
     "other": {
         "ENGINE": "django.db.backends.sqlite3",
+        "OPTIONS": {
+            "init_command": "PRAGMA reverse_unordered_selects=true;",
+        },
     },
 }
 
