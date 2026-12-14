@@ -44,7 +44,9 @@ class SessionStore(DBStore):
             if s:
                 data = self.decode(s.session_data)
                 self._cache.set(
-                    self.cache_key, data, self.get_expiry_age(expiry=s.expire_date)
+                    self.cache_key,
+                    data,
+                    self.get_expiry_age(expiry=s.expire_date),
                 )
             else:
                 data = {}
@@ -88,18 +90,25 @@ class SessionStore(DBStore):
     def save(self, must_create=False):
         super().save(must_create)
         try:
-            self._cache.set(self.cache_key, self._session, self.get_expiry_age())
+            if super().exists(self.session_key):
+                self._cache.set(self.cache_key, self._session, self.get_expiry_age())
+                if not super().exists(self.session_key):
+                    self._cache.delete(self.cache_key)
         except Exception:
             logger.exception("Error saving to cache (%s)", self._cache)
 
     async def asave(self, must_create=False):
         await super().asave(must_create)
         try:
-            await self._cache.aset(
-                await self.acache_key(),
-                self._session,
-                await self.aget_expiry_age(),
-            )
+            if await super().aexists(self.session_key):
+                cache_key = await self.acache_key()
+                await self._cache.aset(
+                    cache_key,
+                    self._session,
+                    await self.aget_expiry_age(),
+                )
+                if not await super().aexists(self.session_key):
+                    await self._cache.adelete(cache_key)
         except Exception:
             logger.exception("Error saving to cache (%s)", self._cache)
 

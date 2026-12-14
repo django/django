@@ -18,7 +18,10 @@ from django.contrib.sessions.backends.file import SessionStore as FileSession
 from django.contrib.sessions.backends.signed_cookies import (
     SessionStore as CookieSession,
 )
-from django.contrib.sessions.exceptions import InvalidSessionKey, SessionInterrupted
+from django.contrib.sessions.exceptions import (
+    InvalidSessionKey,
+    SessionInterrupted,
+)
 from django.contrib.sessions.middleware import SessionMiddleware
 from django.contrib.sessions.models import Session
 from django.contrib.sessions.serializers import JSONSerializer
@@ -105,14 +108,16 @@ class SessionTestsMixin:
 
     async def test_pop_default_async(self):
         self.assertEqual(
-            await self.session.apop("some key", "does not exist"), "does not exist"
+            await self.session.apop("some key", "does not exist"),
+            "does not exist",
         )
         self.assertIs(self.session.accessed, True)
         self.assertIs(self.session.modified, False)
 
     def test_pop_default_named_argument(self):
         self.assertEqual(
-            self.session.pop("some key", default="does not exist"), "does not exist"
+            self.session.pop("some key", default="does not exist"),
+            "does not exist",
         )
         self.assertIs(self.session.accessed, True)
         self.assertIs(self.session.modified, False)
@@ -615,7 +620,9 @@ class SessionTestsMixin:
         # Provided unknown key was cycled, not reused.
         self.assertNotEqual(session.session_key, "someunknownkey")
 
-    def test_session_save_does_not_resurrect_session_logged_out_in_other_context(self):
+    def test_session_save_does_not_resurrect_session_logged_out_in_other_context(
+        self,
+    ):
         """
         Sessions shouldn't be resurrected by a concurrent request.
         """
@@ -788,7 +795,8 @@ class CustomDatabaseSessionTests(DatabaseSessionTests):
         await self.session.aset_expiry(10)
         await self.session.aset_expiry(None)
         self.assertEqual(
-            await self.session.aget_expiry_age(), self.custom_session_cookie_age
+            await self.session.aget_expiry_age(),
+            self.custom_session_cookie_age,
         )
 
     def test_default_expiry(self):
@@ -798,11 +806,13 @@ class CustomDatabaseSessionTests(DatabaseSessionTests):
 
     async def test_default_expiry_async(self):
         self.assertEqual(
-            await self.session.aget_expiry_age(), self.custom_session_cookie_age
+            await self.session.aget_expiry_age(),
+            self.custom_session_cookie_age,
         )
         await self.session.aset_expiry(0)
         self.assertEqual(
-            await self.session.aget_expiry_age(), self.custom_session_cookie_age
+            await self.session.aget_expiry_age(),
+            self.custom_session_cookie_age,
         )
 
 
@@ -896,6 +906,50 @@ class CacheDBSessionTests(SessionTestsMixin, TestCase):
 @override_settings(USE_TZ=True)
 class CacheDBSessionWithTimeZoneTests(CacheDBSessionTests):
     pass
+
+    def test_late_cache_write_does_not_restore_session_after_logout(self):
+        session = self.backend()
+        session["_auth_user_id"] = "user-id"
+        session.save()
+        session_key = session.session_key
+
+        cache = session._cache
+        original_set = cache.set
+
+        def logout_before_cache_write(*args, **kwargs):
+            self.backend(session_key).flush()
+            return original_set(*args, **kwargs)
+
+        with mock.patch.object(cache, "set", side_effect=logout_before_cache_write):
+            session.save()
+
+        session_model = self.backend.get_model_class()
+        self.assertFalse(session_model.objects.filter(session_key=session_key).exists())
+        self.assertEqual(self.backend(session_key).load(), {})
+
+    async def test_async_late_cache_write_does_not_restore_after_logout(
+        self,
+    ):
+        session = self.backend()
+        await session.aset("_auth_user_id", "user-id")
+        await session.asave()
+        session_key = session.session_key
+
+        cache = session._cache
+        original_aset = cache.aset
+
+        async def logout_before_cache_write(*args, **kwargs):
+            await self.backend(session_key).aflush()
+            return await original_aset(*args, **kwargs)
+
+        with mock.patch.object(cache, "aset", side_effect=logout_before_cache_write):
+            await session.asave()
+
+        session_model = self.backend.get_model_class()
+        self.assertFalse(
+            await session_model.objects.filter(session_key=session_key).aexists()
+        )
+        self.assertEqual(await self.backend(session_key).aload(), {})
 
 
 class FileSessionTests(SessionTestsMixin, SimpleTestCase):
@@ -1100,7 +1154,8 @@ class SessionMiddlewareTests(TestCase):
         middleware = SessionMiddleware(self.get_response_touching_session)
         response = middleware(request)
         self.assertEqual(
-            response.cookies[settings.SESSION_COOKIE_NAME]["samesite"], "Strict"
+            response.cookies[settings.SESSION_COOKIE_NAME]["samesite"],
+            "Strict",
         )
 
     @override_settings(SESSION_COOKIE_HTTPONLY=False)
@@ -1239,7 +1294,9 @@ class SessionMiddlewareTests(TestCase):
         self.assertEqual(response.headers["Vary"], "Cookie")
 
     @override_settings(SESSION_SAVE_EVERY_REQUEST=True)
-    def test_save_every_request_with_non_empty_session_renews_session_cookie(self):
+    def test_save_every_request_with_non_empty_session_renews_session_cookie(
+        self,
+    ):
         request = self.request_factory.get("/")
         middleware = SessionMiddleware(self.get_response_touching_session)
 
@@ -1363,7 +1420,9 @@ class CookieSessionTests(SessionTestsMixin, SimpleTestCase):
     @unittest.skip(
         "CookieSession is stored in the client and there is no way to query it."
     )
-    def test_session_save_does_not_resurrect_session_logged_out_in_other_context(self):
+    def test_session_save_does_not_resurrect_session_logged_out_in_other_context(
+        self,
+    ):
         pass
 
     @unittest.skip(
