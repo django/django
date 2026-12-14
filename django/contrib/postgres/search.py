@@ -298,16 +298,19 @@ class SearchRank(Func):
     ):
         from .fields.array import ArrayField
 
-        if not hasattr(vector, "resolve_expression"):
-            vector = SearchVector(vector)
+        # A field or annotation name is wrapped in SearchVector() on
+        # resolution, unless it already refers to a search vector.
+        self.vector_is_name = not hasattr(vector, "resolve_expression")
         if not hasattr(query, "resolve_expression"):
             query = SearchQuery(query)
         expressions = [vector, query]
+        self.vector_index = 0
         if weights is not None:
             if not hasattr(weights, "resolve_expression"):
                 weights = Value(weights)
             weights = Cast(weights, ArrayField(_Float4Field()))
             expressions = [weights, *expressions]
+            self.vector_index = 1
         if normalization is not None:
             if not hasattr(normalization, "resolve_expression"):
                 normalization = Value(normalization)
@@ -315,6 +318,20 @@ class SearchRank(Func):
         if cover_density:
             self.function = "ts_rank_cd"
         super().__init__(*expressions)
+
+    def resolve_expression(
+        self, query=None, allow_joins=True, reuse=None, summarize=False, for_save=False
+    ):
+        resolved = super().resolve_expression(
+            query, allow_joins, reuse, summarize, for_save
+        )
+        if resolved.vector_is_name:
+            vector = resolved.source_expressions[resolved.vector_index]
+            if not isinstance(vector.output_field, SearchVectorField):
+                resolved.source_expressions[resolved.vector_index] = SearchVector(
+                    vector
+                ).resolve_expression(query, allow_joins, reuse, summarize, for_save)
+        return resolved
 
 
 class SearchHeadline(Func):
