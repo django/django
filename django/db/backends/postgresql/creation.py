@@ -7,6 +7,8 @@ from django.db.backends.utils import strip_quotes
 
 
 class DatabaseCreation(BaseDatabaseCreation):
+    _teardown_database_name = None
+
     def _quote_name(self, name):
         return self.connection.ops.quote_name(name)
 
@@ -17,6 +19,22 @@ class DatabaseCreation(BaseDatabaseCreation):
         if template:
             suffix += " TEMPLATE {}".format(self._quote_name(template))
         return suffix and "WITH" + suffix
+
+    def destroy_test_db(
+        self, old_database_name=None, verbosity=1, keepdb=False, suffix=None
+    ):
+        self._teardown_database_name = old_database_name
+        try:
+            return super().destroy_test_db(old_database_name, verbosity, keepdb, suffix)
+        finally:
+            self._teardown_database_name = None
+
+    def _nodb_cursor(self):
+        if self._teardown_database_name is not None:
+            return self.connection._nodb_cursor(
+                fallback_database_name=self._teardown_database_name
+            )
+        return super()._nodb_cursor()
 
     def sql_table_creation_suffix(self):
         test_settings = self.connection.settings_dict["TEST"]

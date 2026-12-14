@@ -3,6 +3,7 @@ import unittest
 from io import StringIO
 from unittest import mock
 
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import (
     DEFAULT_DB_ALIAS,
@@ -129,6 +130,42 @@ class Tests(TestCase):
                 with self.assertRaises(DatabaseError):
                     with connection._nodb_cursor():
                         pass
+
+    def test_destroy_test_db_without_postgres_access(self):
+        test_connection = no_pool_connection(alias=DEFAULT_DB_ALIAS)
+        old_database_name = "original_27751"
+        test_database_name = "test_27751"
+        test_connection.settings_dict["NAME"] = test_database_name
+
+        connected_names = []
+        cursor = mock.MagicMock()
+        cursor.__enter__.return_value = cursor
+
+        def mocked_cursor(db):
+            name = db.settings_dict["NAME"]
+            if name is None or name == "postgres":
+                raise DatabaseError()
+            connected_names.append(name)
+            return cursor
+
+        with (
+            mock.patch.dict(
+                settings.DATABASES,
+                {DEFAULT_DB_ALIAS: test_connection.settings_dict},
+            ),
+            mock.patch.object(connections, "all", return_value=[test_connection]),
+            mock.patch.object(
+                type(test_connection),
+                "cursor",
+                autospec=True,
+                side_effect=mocked_cursor,
+            ),
+            self.assertWarns(RuntimeWarning),
+        ):
+            test_connection.creation.destroy_test_db(old_database_name, verbosity=0)
+
+        self.assertEqual(connected_names, [old_database_name])
+        cursor.execute.assert_called_once_with('DROP DATABASE "test_27751"')
 
     def test_nodb_cursor_reraise_exceptions(self):
         with self.assertRaisesMessage(DatabaseError, "exception"):
