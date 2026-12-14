@@ -1,9 +1,14 @@
 from secrets import token_urlsafe
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
+from django.urls import path, reverse_lazy
 from django.utils.csp import CSP, LazyNonce, build_policy, generate_nonce
 from django.utils.functional import empty
+
+urlpatterns = [
+    path("csp-report/", lambda request: None, name="csp-report"),
+]
 
 basic_config = {
     "default-src": [CSP.SELF],
@@ -55,6 +60,16 @@ class CSPBuildPolicyTest(SimpleTestCase):
         """
         policy = {"default-src": CSP.SELF}
         self.assertPolicyEqual(build_policy(policy), "default-src 'self'")
+
+    @override_settings(ROOT_URLCONF=__name__)
+    def test_config_lazy_url(self):
+        url = reverse_lazy("csp-report")
+        for value, expected in (
+            (url, "report-uri /csp-report/"),
+            ([url, "/other/"], "report-uri /csp-report/ /other/"),
+        ):
+            with self.subTest(expected=expected):
+                self.assertPolicyEqual(build_policy({"report-uri": value}), expected)
 
     def test_config_value_as_tuple(self):
         """

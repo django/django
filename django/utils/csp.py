@@ -1,7 +1,7 @@
 import secrets
 from enum import StrEnum
 
-from django.utils.functional import SimpleLazyObject, empty
+from django.utils.functional import Promise, SimpleLazyObject, empty
 from django.utils.html import format_html
 
 # Template context key for the CSP nonce.
@@ -125,7 +125,9 @@ def build_policy(config, nonce=None):
             if not values:
                 continue
 
-            rendered_value = " ".join(values)
+            rendered_value = " ".join(
+                str(value) if isinstance(value, Promise) else value for value in values
+            )
 
         policy.append(f"{directive} {rendered_value}".rstrip())
 
