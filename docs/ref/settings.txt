@@ -387,6 +387,14 @@ third-party ``<iframe>``. Browsers require partitioned cookies to also be
 marked ``Secure``, so this setting must be used together with
 :setting:`CSRF_COOKIE_SECURE` set to ``True``.
 
+Be cautious when updating this setting on a production site. Browsers store
+partitioned and unpartitioned cookies separately, so existing user cookies
+set with the previous value will not be updated and are sent alongside the
+new ones. Which of the two takes precedence depends on the browser. This may
+result in CSRF verification failures as long as these cookies persist. To
+avoid this, also change the cookie name (via the :setting:`CSRF_COOKIE_NAME`
+setting) when changing this setting.
+
 .. setting:: CSRF_COOKIE_SAMESITE
 
 ``CSRF_COOKIE_SAMESITE``
@@ -2088,6 +2096,14 @@ such as a third-party ``<iframe>``. Browsers require partitioned cookies to
 also be marked ``Secure``, so this setting must be used together with
 :setting:`LANGUAGE_COOKIE_SECURE` set to ``True``.
 
+Be cautious when updating this setting on a production site. Browsers store
+partitioned and unpartitioned cookies separately, so existing user cookies
+set with the previous value will not be updated and are sent alongside the
+new ones. Which of the two takes precedence depends on the browser. This may
+result in site users being unable to switch the language as long as these
+cookies persist. To avoid this, also change the cookie name (via the
+:setting:`LANGUAGE_COOKIE_NAME` setting) when changing this setting.
+
 .. setting:: LANGUAGE_COOKIE_SAMESITE
 
 ``LANGUAGE_COOKIE_SAMESITE``
@@ -3764,6 +3780,16 @@ This is useful for Django applications that need to maintain sessions when
 embedded as third-party content in an ``<iframe>``. Browsers require
 partitioned cookies to also be marked ``Secure``, so this setting must be
 used together with :setting:`SESSION_COOKIE_SECURE` set to ``True``.
+
+Be cautious when updating this setting on a production site. Browsers store
+partitioned and unpartitioned cookies separately, so existing user cookies
+set with the previous value will not be updated and are sent alongside the
+new ones. Which of the two takes precedence depends on the browser. This may
+result in users being unable to log in as long as these cookies persist. To
+avoid this, also change the cookie name (via the :setting:`SESSION_COOKIE_NAME`
+setting) when changing this setting.
+
+This setting also affects cookies set by :mod:`django.contrib.messages`.
 
 .. setting:: SESSION_COOKIE_SAMESITE
 
