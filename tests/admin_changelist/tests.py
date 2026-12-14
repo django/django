@@ -19,7 +19,7 @@ from django.contrib.admin.views.main import (
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.db import DatabaseError, connection
-from django.db.models import F, Field, IntegerField
+from django.db.models import Count, F, Field, IntegerField
 from django.db.models.functions import Upper
 from django.db.models.lookups import Contains, Exact
 from django.template import Context, Template, TemplateSyntaxError
@@ -1911,6 +1911,45 @@ class ChangeListTests(TestCase):
         response = m.changelist_view(request)
         self.assertNotContains(response, parent_a.name)
         self.assertContains(response, parent_z.name)
+
+    def test_list_display_reverse_relation_shadowed_by_admin_method(self):
+        class ParentAdmin(admin.ModelAdmin):
+            actions = None
+            list_display = ["name", "child"]
+
+            @admin.display(ordering="-name")
+            def name(self, obj):
+                return "Not the model field"
+
+            @admin.display(ordering="child_count")
+            def child(self, obj):
+                return obj.child_count
+
+            def get_queryset(self, request):
+                queryset = super().get_queryset(request)
+                return queryset.annotate(child_count=Count("child"))
+
+        parent_a = Parent.objects.create(name="Alice")
+        parent_z = Parent.objects.create(name="Zara")
+        Child.objects.bulk_create(
+            [Child(parent=parent_a), Child(parent=parent_a), Child(parent=parent_z)]
+        )
+        model_admin = ParentAdmin(Parent, custom_site)
+        tests = [
+            ("1", [parent_z, parent_a]),
+            ("-1", [parent_a, parent_z]),
+            ("0", [parent_a, parent_z]),
+        ]
+        for order, expected in tests:
+            with self.subTest(order=order):
+                request = self._mocked_authenticated_request(
+                    f"/parent/?o={order}", self.superuser
+                )
+                response = model_admin.changelist_view(request)
+                self.assertQuerySetEqual(
+                    response.context_data["cl"].result_list, expected
+                )
+                self.assertNotContains(response, "Not the model field")
 
     def test_list_display_related_field_ordering_fields(self):
         class ChildAdmin(admin.ModelAdmin):

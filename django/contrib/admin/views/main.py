@@ -353,7 +353,6 @@ class ChangeList:
         """
         try:
             field = self.lookup_opts.get_field(field_name)
-            return field.name
         except FieldDoesNotExist:
             # See whether field_name is a name of a non-field
             # that allows sorting.
@@ -371,6 +370,16 @@ class ChangeList:
             if isinstance(attr, property) and hasattr(attr, "fget"):
                 attr = attr.fget
             return getattr(attr, "admin_order_field", None)
+
+        if field.one_to_many:
+            # lookup_field() excludes reverse foreign keys, so the displayed
+            # value may come from a ModelAdmin method with the same name.
+            attr = getattr(self.model_admin, field_name, None)
+            if callable(attr):
+                ordering = getattr(attr, "admin_order_field", None)
+                if ordering:
+                    return ordering
+        return field.name
 
     def get_ordering(self, request, queryset):
         """
