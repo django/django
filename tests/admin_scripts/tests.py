@@ -3434,6 +3434,20 @@ class Listurls(AdminScriptTestCase):
         self.assertOutput(out, "app_with_urls_cbv:named")
         self.assertNoOutput(err)
 
+    def test_bound_method_view_path(self):
+        self.write_settings(
+            "settings.py",
+            apps=["admin_scripts.app_with_urls"],
+        )
+
+        args = ["listurls", "--prefix", "/method"]
+        out, err = self.run_manage(args)
+
+        self.assertNoOutput(err)
+        self.assertOutput(
+            out, "admin_scripts.app_with_urls.root_urls.ViewContainer.method_view"
+        )
+
     def test_tabular(self):
         self.write_settings(
             "settings.py",

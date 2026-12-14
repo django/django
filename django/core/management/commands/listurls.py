@@ -102,7 +102,7 @@ class Command(BaseCommand):
 
             view = "{}.{}".format(
                 view_func.__module__,
-                getattr(view_func, "__name__", view_func.__class__.__name__),
+                getattr(view_func, "__qualname__", view_func.__class__.__name__),
             )
             namespace_list = namespace or []
             name = ":".join(namespace_list + [name]) if name else ""
