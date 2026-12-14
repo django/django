@@ -252,6 +252,11 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         self.features.can_return_rows_from_update = use_returning_into
 
     @property
+    def is_cluster(self):
+        with self.connection.cursor() as cursor:
+            return cursor.callfunc("DBMS_UTILITY.IS_CLUSTER_DATABASE", bool)
+
+    @property
     def is_pool(self):
         return self.settings_dict["OPTIONS"].get("pool", False)
 
