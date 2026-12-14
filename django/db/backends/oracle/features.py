@@ -179,6 +179,17 @@ class DatabaseFeatures(BaseDatabaseFeatures):
                     },
                 }
             )
+        if self.connection.is_cluster:
+            skips.update(
+                {
+                    # If not flaky, these tests could be xfailed instead.
+                    "Django's sequence reset SQL does not work on RAC": {
+                        "servers.tests.LiveServerDatabase.test_database_writes",
+                        "servers.tests.LiveServerThreadedTests."
+                        "test_check_model_instance_from_subview",
+                    },
+                }
+            )
         return skips
 
     @cached_property
