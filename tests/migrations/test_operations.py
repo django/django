@@ -6755,6 +6755,26 @@ class OperationTests(OperationTestBase):
             ("test_igfc_1", regular, generated_1),
             ("test_igfc_2", generated_1, regular),
             ("test_igfc_3", generated_1, generated_2),
+            (
+                "test_igfc_5",
+                generated_1,
+                models.GeneratedField(
+                    expression=F("pink") + F("pink"),
+                    output_field=models.IntegerField(),
+                    db_persist=db_persist,
+                    null=True,
+                ),
+            ),
+            (
+                "test_igfc_6",
+                models.GeneratedField(
+                    expression=F("pink") + F("pink"),
+                    output_field=models.IntegerField(),
+                    db_persist=db_persist,
+                    null=True,
+                ),
+                generated_1,
+            ),
         ]
         if not connection.features.supports_alter_generated_column_data_type:
             generated_3 = models.GeneratedField(
