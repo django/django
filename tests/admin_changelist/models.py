@@ -154,3 +154,9 @@ class MixedFieldsModel(models.Model):
         choices=[(1, "Active"), (2, "Archived")], null=True, blank=True
     )
     json_field = models.JSONField(null=True, blank=True)
+
+
+class PricedItem(models.Model):
+    title = models.CharField(max_length=40)
+    cost = models.DecimalField(max_digits=10, decimal_places=2)
+    when = models.DateTimeField(null=True, blank=True)

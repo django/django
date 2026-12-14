@@ -71,6 +71,7 @@ from .models import (
     Musician,
     OrderedObject,
     Parent,
+    PricedItem,
     Quartet,
     Swallow,
     SwallowOneToOne,
@@ -1041,6 +1042,50 @@ class ChangeListTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertCountEqual(response.context["cl"].queryset, [john])
+
+    def test_exact_lookup_skips_values_the_database_rejects(self):
+        """
+        Terms that parse but the field or the database cannot store are
+        skipped instead of crashing the changelist.
+
+        Regression for #37562: a non-finite decimal passes the form field and
+        then ValidationError escapes from the model field, and a datetime that
+        overflows or stays timezone-aware on SQLite raises while the query is
+        prepared.
+        """
+        item = PricedItem.objects.create(
+            title="nan",
+            cost="1.50",
+            when=datetime.datetime(2020, 6, 1, 12, 0),
+        )
+        model_admin = admin.ModelAdmin(PricedItem, custom_site)
+        model_admin.search_fields = ["title", "cost__exact", "when__exact"]
+
+        def search(term):
+            request = self.factory.get("/", data={SEARCH_VAR: term})
+            request.user = self.superuser
+            return list(model_admin.get_changelist_instance(request).queryset)
+
+        with override_settings(USE_TZ=True, TIME_ZONE="Europe/Paris"):
+            self.assertEqual(search("1.50"), [item])
+            # "NaN" still matches the title. The decimal lookup is skipped.
+            self.assertEqual(search("NaN"), [item])
+            self.assertEqual(search("Infinity"), [])
+            self.assertEqual(search("-Infinity"), [])
+            # Every term must match. "widget" matches nothing, and "nan" must
+            # not raise while the decimal lookup is considered.
+            self.assertEqual(search("widget nan"), [])
+            self.assertEqual(search("0001-01-01"), [])
+
+        # A datetime the field can store still matches. Quote it so the time
+        # is not split into a second search term.
+        self.assertEqual(search('"2020-06-01 12:00:00"'), [item])
+
+        with override_settings(USE_TZ=False):
+            self.assertEqual(search("2020-01-01T00:00+05:00"), [])
+
+        with override_settings(USE_TZ=True, TIME_ZONE="America/New_York"):
+            self.assertEqual(search("9999-12-31T23:59"), [])
 
     def test_exact_lookup_for_boolean_field(self):
         """
