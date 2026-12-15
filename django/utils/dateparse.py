@@ -45,7 +45,7 @@ iso8601_duration_re = _lazy_re_compile(
     r"(?:T"
     r"(?:(?P<hours>\d+([.,]\d+)?)H)?"
     r"(?:(?P<minutes>\d+([.,]\d+)?)M)?"
-    r"(?:(?P<seconds>\d+([.,]\d+)?)S)?"
+    r"(?:(?P<seconds>\d+)(?:[.,](?P<microseconds>\d{1,6})\d*)?S)?"
     r")?"
     r"$"
 )

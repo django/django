@@ -215,6 +215,9 @@ class DurationParseTests(unittest.TestCase):
             ("PT0,000005S", timedelta(microseconds=5)),
             ("-PT0.000005S", timedelta(microseconds=-5)),
             ("-PT0,000005S", timedelta(microseconds=-5)),
+            ("PT0.9999999S", timedelta(microseconds=999999)),
+            ("PT1,123456789012S", timedelta(seconds=1, microseconds=123456)),
+            ("-PT0.0000019S", timedelta(microseconds=-1)),
             ("-P4DT1H", timedelta(days=-4, hours=-1)),
             # Invalid separators for decimal fractions.
             ("P3(3D", None),
