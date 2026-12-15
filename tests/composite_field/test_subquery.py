@@ -11,7 +11,7 @@ from django.db.models import (
     Q,
     Subquery,
 )
-from django.db.models.functions import Upper
+from django.db.models.functions import Coalesce, Upper
 from django.test import TestCase
 from django.test.utils import register_lookup
 
@@ -433,6 +433,40 @@ class CompositeFieldTests(CompositeSubqueryTestCase):
                     "critical_bug__severity_level": None,
                 }
             ],
+        )
+
+    def test_composite_subquery_alias_empty_result_set(self):
+        critical_bug = BugReport.objects.filter(pk__in=[]).values(
+            "description", "severity_level"
+        )
+        projects = Project.objects.filter(pk=self.auth.pk).alias(
+            critical_bug=critical_bug
+        )
+        self.assertSequenceEqual(
+            projects.values("code", "critical_bug__severity_level"),
+            [{"code": "AUTH", "critical_bug__severity_level": None}],
+        )
+        critical_projects = projects.filter(critical_bug__severity_level=4)
+        with self.assertNumQueries(0):
+            self.assertSequenceEqual(critical_projects, [])
+        self.assertEqual(
+            critical_projects.aggregate(total=Coalesce(Max("pk"), 0) + 1),
+            {"total": 1},
+        )
+
+    def test_composite_subquery_alias_empty_result_set_union(self):
+        bug_counts = (
+            BugReport.objects.values("task")
+            .annotate(count=Count("pk"))
+            .filter(count__in=[])
+            .values("task", "count")
+        )
+        projects = Project.objects.filter(pk=self.auth.pk).alias(
+            bug_counts=bug_counts.union(bug_counts)
+        )
+        self.assertSequenceEqual(
+            projects.values("code", "bug_counts__count"),
+            [{"code": "AUTH", "bug_counts__count": None}],
         )
 
     def test_composite_subquery_alias_implicit_exact_filter(self):

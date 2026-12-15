@@ -3,8 +3,9 @@ Useful auxiliary data structures for query construction. Not useful outside
 the SQL domain.
 """
 
-from django.core.exceptions import FullResultSet
+from django.core.exceptions import EmptyResultSet, FullResultSet
 from django.db.models.sql.constants import INNER, LOUTER
+from django.db.models.sql.where import NothingNode, WhereNode
 
 
 class MultiJoin(Exception):
@@ -204,7 +205,20 @@ class SubqueryJoin:
         self.nullable = True
 
     def as_sql(self, compiler, connection):
-        sql, params = compiler.compile(self.table_subquery)
+        try:
+            sql, params = compiler.compile(self.table_subquery)
+        except EmptyResultSet:
+            if self.join_type == INNER and compiler.elide_empty:
+                raise
+            # An empty subquery must not remove rows of the outer query.
+            query = self.table_subquery.clone()
+            query.combinator = None
+            query.combined_queries = ()
+            query.where = WhereNode([NothingNode()])
+            sql, params = query.get_compiler(
+                connection=connection, elide_empty=False
+            ).as_sql()
+            sql = "(%s)" % sql
         alias = compiler.quote_name(self.table_alias)
         if self.join_type == INNER:
             return (
