@@ -979,6 +979,14 @@ class ModelState:
             )
         # Clone fields for the body, add other bits.
         body = {name: field.clone() for name, field in self.fields.items()}
+        # A mixin may have become an abstract model since the migration was
+        # written. Mask inherited fields absent from the historical state.
+        for base in bases:
+            if base is models.Model or not issubclass(base, models.Model):
+                continue
+            if base._meta.abstract:
+                for field in base._meta.local_fields + base._meta.local_many_to_many:
+                    body.setdefault(field.name, None)
         body["Meta"] = meta
         body["__module__"] = "__fake__"
 

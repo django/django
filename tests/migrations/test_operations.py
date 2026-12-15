@@ -332,6 +332,33 @@ class OperationTests(OperationTestBase):
         with connection.schema_editor() as editor:
             operation.database_backwards(app_label, editor, new_state, project_state)
 
+    def test_create_model_mixin_becomes_abstract_model(self):
+        # The mixin was a plain Python class when CreateModel was written.
+        class PonyMixin(models.Model):
+            height = models.IntegerField(null=True)
+            friends = models.ManyToManyField("self")
+
+            class Meta:
+                abstract = True
+
+        app_label = "test_mixin"
+        create = migrations.CreateModel(
+            "Pony",
+            [("id", models.AutoField(primary_key=True))],
+            bases=(PonyMixin, models.Model),
+        )
+        state = self.apply_operations(app_label, ProjectState(), [create])
+        self.assertColumnNotExists("test_mixin_pony", "height")
+        self.assertTableNotExists("test_mixin_pony_friends")
+
+        operations = [
+            migrations.AddField("Pony", "height", models.IntegerField(null=True)),
+            migrations.AddField("Pony", "friends", models.ManyToManyField("self")),
+        ]
+        self.apply_operations(app_label, state, operations)
+        self.assertColumnExists("test_mixin_pony", "height")
+        self.assertTableExists("test_mixin_pony_friends")
+
     def test_create_model_inheritance(self):
         """
         Tests the CreateModel operation on a multi-table inheritance setup.
