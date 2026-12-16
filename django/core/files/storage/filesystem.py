@@ -108,7 +108,12 @@ class FileSystemStorage(Storage, StorageSettingsMixin):
                     )
                     if self._allow_overwrite:
                         open_flags = open_flags & ~os.O_EXCL | os.O_TRUNC
-                    fd = os.open(full_path, open_flags, 0o666)
+                    mode = (
+                        self.file_permissions_mode
+                        if self.file_permissions_mode is not None
+                        else 0o666
+                    )
+                    fd = os.open(full_path, open_flags, mode)
                     _file = None
                     try:
                         locks.lock(fd, locks.LOCK_EX)
