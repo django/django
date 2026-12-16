@@ -468,9 +468,7 @@ class BasicExpressionsTests(TestCase):
 
         self.assertSequenceEqual(
             Company.objects.filter(pk=company.pk).exclude(
-                ceo__firstname=F(
-                    "point_of_contact__manager__secretary__firstname"
-                )
+                ceo__firstname=F("point_of_contact__manager__secretary__firstname")
             ),
             [company],
         )
