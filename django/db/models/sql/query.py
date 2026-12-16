@@ -1649,10 +1649,21 @@ class Query(BaseExpression):
                 lookup_class = targets[0].get_lookup("isnull")
                 col = self._get_col(targets[0], join_info.targets[0], alias)
                 clause.add(lookup_class(col, False), AND)
-            # If someval is a nullable column, someval IS NOT NULL is
-            # added.
-            if isinstance(value, Col) and self.is_nullable(value.target):
-                lookup_class = value.target.get_lookup("isnull")
+            # If someval can be NULL due to a nullable column or outer join,
+            # add someval IS NOT NULL.
+            if isinstance(value, BaseExpression) and any(
+                isinstance(col, Col)
+                and (
+                    self.is_nullable(col.target)
+                    or (
+                        col.alias is not None
+                        and col.alias in self.alias_map
+                        and self.alias_map[col.alias].join_type == LOUTER
+                    )
+                )
+                for col in value.flatten()
+            ):
+                lookup_class = value.get_lookup("isnull")
                 clause.add(lookup_class(value, False), AND)
         return clause, used_joins if not require_outer else ()
 

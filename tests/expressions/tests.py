@@ -432,6 +432,60 @@ class BasicExpressionsTests(TestCase):
                 ceo__firstname=F("point_of_contact__firstname")
             ).update(name=F("point_of_contact__lastname"))
 
+    def test_exclude_with_nullable_join_and_expression_rhs(self):
+        tests = (
+            F("point_of_contact__firstname"),
+            Exact(
+                F("ceo__firstname"),
+                F("point_of_contact__firstname"),
+            ),
+            Coalesce(
+                F("point_of_contact__firstname"),
+                Value(None, output_field=CharField()),
+            ),
+        )
+        for rhs in tests:
+            with self.subTest(rhs=rhs):
+                self.assertCountEqual(
+                    Company.objects.exclude(ceo__firstname=rhs),
+                    [self.example_inc, self.foobar_ltd, self.gmbh],
+                )
+
+    def test_exclude_with_nested_nullable_expression_rhs(self):
+        manager = Manager.objects.create(name="Manager")
+        contact = Employee.objects.create(
+            firstname="Contact",
+            lastname="Person",
+            manager=manager,
+        )
+        company = Company.objects.create(
+            name="Nested relation Ltd.",
+            num_employees=1,
+            num_chairs=1,
+            ceo=self.max,
+            point_of_contact=contact,
+        )
+
+        self.assertSequenceEqual(
+            Company.objects.filter(pk=company.pk).exclude(
+                ceo__firstname=F(
+                    "point_of_contact__manager__secretary__firstname"
+                )
+            ),
+            [company],
+        )
+
+    def test_exclude_with_coalesce_non_null_fallback(self):
+        self.assertCountEqual(
+            Company.objects.exclude(
+                ceo__firstname=Coalesce(
+                    F("point_of_contact__firstname"),
+                    Value("Fallback"),
+                )
+            ),
+            [self.example_inc, self.foobar_ltd, self.gmbh],
+        )
+
     def test_object_update(self):
         # F expressions can be used to update attributes on single objects
         self.gmbh.num_employees = F("num_employees") + 4
