@@ -37,8 +37,6 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.15'
-          cache: 'pip'
-          cache-dependency-path: 'docs/requirements.txt'
       - name: Install system spell checker
         run: sudo apt update && sudo apt install -y --no-install-recommends aspell aspell-en
       - run: python -m pip install -r requirements.txt
@@ -63,8 +61,6 @@ jobs:
         uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-          cache: 'pip'
-          cache-dependency-path: 'docs/requirements.txt'
       - name: Install and upgrade packaging tools
         run: python -m pip install --upgrade pip wheel
       - name: Install docs requirements and Django
