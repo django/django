@@ -88,6 +88,9 @@ class FieldDeconstructionTests(SimpleTestCase):
         self.assertEqual(path, "django.db.models.CharField")
         self.assertEqual(args, [])
         self.assertEqual(kwargs, {"max_length": 65, "null": True, "blank": True})
+        field = models.CharField(max_length=65, unique=True, db_index=False)
+        name, path, args, kwargs = field.deconstruct()
+        self.assertEqual(kwargs, {"max_length": 65, "unique": True, "db_index": False})
 
     def test_char_field_choices(self):
         field = models.CharField(max_length=1, choices=(("A", "One"), ("B", "Two")))
@@ -642,6 +645,9 @@ class FieldDeconstructionTests(SimpleTestCase):
         self.assertEqual(path, "django.db.models.SlugField")
         self.assertEqual(args, [])
         self.assertEqual(kwargs, {"db_index": False, "max_length": 231})
+        field = models.SlugField(db_index=None)
+        name, path, args, kwargs = field.deconstruct()
+        self.assertEqual(kwargs, {})
 
     def test_small_integer_field(self):
         field = models.SmallIntegerField()
