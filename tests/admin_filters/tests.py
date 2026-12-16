@@ -1528,6 +1528,62 @@ class ListFiltersTests(TestCase):
                 for choice in choices:
                     self.assertIn("_facets", choice["query_string"])
 
+    def test_facets_count_books_once_across_many_to_many_relation(self):
+        book = Book.objects.create(title="Book with two staff contributors")
+        first = User.objects.create(username="first_staff_contributor", is_staff=True)
+        second = User.objects.create(username="second_staff_contributor", is_staff=True)
+        book.contributors.add(first, second)
+
+        modeladmin = DecadeFilterBookAdminWithAlwaysFacets(Book, site)
+        modeladmin.list_filter = ("contributors__is_staff",)
+        request = self.request_factory.get("/", {"id__exact": book.pk})
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        (filterspec,) = changelist.filter_specs
+
+        self.assertChoicesDisplay(
+            list(filterspec.choices(changelist)),
+            ["All", "Yes (1)", "No (0)"],
+        )
+
+    def test_facets_count_departments_once_across_reverse_foreign_key(self):
+        department = Department.objects.create(code="TWO", description="Two staff")
+        Employee.objects.create(name="First employee", department=department)
+        Employee.objects.create(name="Second employee", department=department)
+
+        modeladmin = DepartmentAdminWithEmptyFieldListFilter(Department, site)
+        modeladmin.list_filter = [("employee", EmptyFieldListFilter)]
+        modeladmin.show_facets = ShowFacets.ALWAYS
+        request = self.request_factory.get("/", {"id__exact": department.pk})
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        (filterspec,) = changelist.filter_specs
+
+        self.assertChoicesDisplay(
+            list(filterspec.choices(changelist)),
+            ["All", "Empty (0)", "Not empty (1)"],
+        )
+
+    def test_facets_not_empty_matches_exclude_across_many_to_many_relation(self):
+        book = Book.objects.create(title="Mixed Contributors")
+        with_email = User.objects.create(username="withemail", email="a@example.com")
+        without_email = User.objects.create(username="noemail", email="")
+        book.contributors.set([with_email, without_email])
+
+        modeladmin = BookAdmin(Book, site)
+        modeladmin.list_filter = [("contributors__email", EmptyFieldListFilter)]
+        modeladmin.show_facets = ShowFacets.ALWAYS
+
+        request = self.request_factory.get("/", {"id__exact": book.pk})
+        request.user = self.alfred
+        changelist = modeladmin.get_changelist_instance(request)
+        (filterspec,) = changelist.filter_specs
+
+        self.assertChoicesDisplay(
+            list(filterspec.choices(changelist)),
+            ["All", "Empty (1)", "Not empty (0)"],
+        )
+
     def test_facets_disallowed(self):
         modeladmin = DecadeFilterBookAdminDisallowFacets(Book, site)
         # Facets are not visible even when in the url query.
