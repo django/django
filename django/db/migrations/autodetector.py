@@ -1371,6 +1371,18 @@ class MigrationAutodetector:
     def create_altered_indexes(self):
         option_name = operations.AddIndex.option_name
         self.renamed_index_together_values = defaultdict(list)
+        altered_index_together = {
+            (app_label, model_name): old_value.difference(new_value)
+            for (
+                old_value,
+                new_value,
+                app_label,
+                model_name,
+                _,
+            ) in self._get_altered_foo_together_operations(
+                operations.AlterIndexTogether.option_name
+            )
+        }
 
         for app_label, model_name in sorted(self.kept_model_keys):
             old_model_name = self.renamed_models.get(
@@ -1402,42 +1414,29 @@ class MigrationAutodetector:
                         remove_from_added.append(new_index)
                         remove_from_removed.append(old_index)
             # Find index_together changed to indexes.
-            for (
-                old_value,
-                new_value,
-                index_together_app_label,
-                index_together_model_name,
-                dependencies,
-            ) in self._get_altered_foo_together_operations(
-                operations.AlterIndexTogether.option_name
+            for removed_index_together in altered_index_together.get(
+                (app_label, model_name), ()
             ):
-                if (
-                    app_label != index_together_app_label
-                    or model_name != index_together_model_name
-                ):
-                    continue
-                removed_values = old_value.difference(new_value)
-                for removed_index_together in removed_values:
-                    renamed_index_together_indexes = []
-                    for new_index in added_indexes:
-                        _, args, kwargs = new_index.deconstruct()
-                        # Ensure only 'fields' are defined in the Index.
-                        if (
-                            not args
-                            and new_index.fields == list(removed_index_together)
-                            and set(kwargs) == {"name", "fields"}
-                        ):
-                            renamed_index_together_indexes.append(new_index)
+                renamed_index_together_indexes = []
+                for new_index in added_indexes:
+                    _, args, kwargs = new_index.deconstruct()
+                    # Ensure only 'fields' are defined in the Index.
+                    if (
+                        not args
+                        and new_index.fields == list(removed_index_together)
+                        and set(kwargs) == {"name", "fields"}
+                    ):
+                        renamed_index_together_indexes.append(new_index)
 
-                    if len(renamed_index_together_indexes) == 1:
-                        renamed_index = renamed_index_together_indexes[0]
-                        remove_from_added.append(renamed_index)
-                        renamed_indexes.append(
-                            (None, renamed_index.name, removed_index_together)
-                        )
-                        self.renamed_index_together_values[
-                            index_together_app_label, index_together_model_name
-                        ].append(removed_index_together)
+                if len(renamed_index_together_indexes) == 1:
+                    renamed_index = renamed_index_together_indexes[0]
+                    remove_from_added.append(renamed_index)
+                    renamed_indexes.append(
+                        (None, renamed_index.name, removed_index_together)
+                    )
+                    self.renamed_index_together_values[
+                        app_label, model_name
+                    ].append(removed_index_together)
             # Remove renamed indexes from the lists of added and removed
             # indexes.
             added_indexes = [

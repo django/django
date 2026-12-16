@@ -3320,6 +3320,108 @@ class AutodetectorTests(BaseAutodetectorTests):
             old_name="book_title_author_idx",
         )
 
+    def test_create_altered_indexes_single_index_together_lookup(self):
+        before_states = [
+            ModelState(
+                "testapp",
+                "Author",
+                [
+                    ("id", models.AutoField(primary_key=True)),
+                    ("name", models.CharField(max_length=200)),
+                ],
+            ),
+            ModelState(
+                "testapp",
+                "Book",
+                [
+                    ("id", models.AutoField(primary_key=True)),
+                    ("author", models.ForeignKey("testapp.Author", models.CASCADE)),
+                    ("title", models.CharField(max_length=200)),
+                ],
+                options={"index_together": {("author", "title")}},
+            ),
+            ModelState(
+                "testapp",
+                "Publisher",
+                [
+                    ("id", models.AutoField(primary_key=True)),
+                    ("name", models.CharField(max_length=200)),
+                    ("country", models.CharField(max_length=100)),
+                ],
+                options={"index_together": {("name", "country")}},
+            ),
+        ]
+        after_states = [
+            before_states[0],
+            ModelState(
+                "testapp",
+                "Book",
+                [
+                    ("id", models.AutoField(primary_key=True)),
+                    ("author", models.ForeignKey("testapp.Author", models.CASCADE)),
+                    ("title", models.CharField(max_length=200)),
+                ],
+                options={
+                    "indexes": [
+                        models.Index(
+                            fields=["author", "title"], name="book_title_author_idx"
+                        )
+                    ]
+                },
+            ),
+            ModelState(
+                "testapp",
+                "Publisher",
+                [
+                    ("id", models.AutoField(primary_key=True)),
+                    ("name", models.CharField(max_length=200)),
+                    ("country", models.CharField(max_length=100)),
+                ],
+                options={
+                    "indexes": [
+                        models.Index(
+                            fields=["name", "country"],
+                            name="publisher_name_country_idx",
+                        )
+                    ]
+                },
+            ),
+        ]
+        with mock.patch.object(
+            MigrationAutodetector,
+            "_get_altered_foo_together_operations",
+            autospec=True,
+            side_effect=MigrationAutodetector._get_altered_foo_together_operations,
+        ) as mocked_altered_foo_together:
+            changes = self.get_changes(before_states, after_states)
+
+        index_together_calls = [
+            call
+            for call in mocked_altered_foo_together.call_args_list
+            if call.args[1] == "index_together"
+        ]
+        self.assertEqual(len(index_together_calls), 1)
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RenameIndex", "RenameIndex"])
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            0,
+            model_name="book",
+            new_name="book_title_author_idx",
+            old_fields=("author", "title"),
+        )
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            1,
+            model_name="publisher",
+            new_name="publisher_name_country_idx",
+            old_fields=("name", "country"),
+        )
+
     def test_order_fields_indexes(self):
         """Test change detection of reordering of fields in indexes."""
         changes = self.get_changes(
