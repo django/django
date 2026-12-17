@@ -117,6 +117,11 @@ class FileSystemStorage(Storage, StorageSettingsMixin):
                     _file = None
                     try:
                         locks.lock(fd, locks.LOCK_EX)
+                        if self.file_permissions_mode is not None:
+                            if hasattr(os, "fchmod"):
+                                os.fchmod(fd, self.file_permissions_mode)
+                            else:
+                                os.chmod(full_path, self.file_permissions_mode)
                         for chunk in content.chunks():
                             if _file is None:
                                 mode = "wb" if isinstance(chunk, bytes) else "wt"
