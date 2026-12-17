@@ -417,7 +417,13 @@ Database backend API
 This section describes changes that may be needed in third-party database
 backends.
 
-* ...
+* ``DatabaseOperations.quote_name()`` now escapes the quote character when it
+  appears in a name, e.g. ``na"me`` is quoted as ``"na""me"`` on PostgreSQL
+  rather than producing invalid SQL. Names that are already quoted, such as
+  ``"name"`` or ``"schema"."table"``, are still returned unchanged. Third-party
+  backends should ensure that their ``quote_name()`` handles names containing
+  the quote character in the same way, for example by using
+  ``django.db.backends.utils.quote_identifier()``.
 
 :mod:`django.contrib.admin`
 ---------------------------

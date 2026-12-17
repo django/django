@@ -305,6 +305,37 @@ class EscapingChecksDebug(EscapingChecks):
     pass
 
 
+class QuoteNameTests(TestCase):
+    @unittest.skipIf(
+        connection.vendor == "oracle",
+        "Oracle doesn't allow double quotes in identifiers.",
+    )
+    def test_quote_char_in_name(self):
+        """
+        A name containing the backend's quote character is a single
+        identifier.
+        """
+        quote_char = connection.ops.quote_name("name")[0]
+        names = [
+            f"na{quote_char}me",
+            f"{quote_char}name",
+            f"name{quote_char}",
+            f"name{quote_char}, 2 AS {quote_char}other",
+            f"{quote_char}name{quote_char}, 2 AS {quote_char}other{quote_char}",
+        ]
+        for name in names:
+            with self.subTest(name=name), connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT 1 AS %s%s"
+                    % (
+                        connection.ops.quote_name(name),
+                        connection.features.bare_select_suffix,
+                    )
+                )
+                self.assertEqual(len(cursor.description), 1)
+                self.assertEqual(cursor.description[0][0], name)
+
+
 class BackendTestCase(TransactionTestCase):
     available_apps = ["backends"]
 

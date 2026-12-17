@@ -11,7 +11,7 @@ from django.db.backends.postgresql.psycopg_any import (
     is_psycopg3,
     mogrify,
 )
-from django.db.backends.utils import split_tzname_delta
+from django.db.backends.utils import quote_identifier, split_tzname_delta
 from django.db.models.constants import OnConflict
 from django.db.models.functions import Cast
 from django.utils.regex_helper import _lazy_re_compile
@@ -187,9 +187,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         return [sql]
 
     def quote_name(self, name):
-        if name.startswith('"') and name.endswith('"'):
-            return name  # Quoting once is enough.
-        return '"%s"' % name
+        return quote_identifier(name)
 
     def compose_sql(self, sql, params):
         return mogrify(sql, params, self.connection)

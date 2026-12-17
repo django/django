@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core.exceptions import FieldError
 from django.db import DatabaseError, NotSupportedError, models
 from django.db.backends.base.operations import BaseDatabaseOperations
+from django.db.backends.utils import quote_identifier
 from django.db.models.constants import OnConflict
 from django.db.models.expressions import Col
 from django.utils import timezone
@@ -170,9 +171,7 @@ class DatabaseOperations(BaseDatabaseOperations):
             return sql
 
     def quote_name(self, name):
-        if name.startswith('"') and name.endswith('"'):
-            return name  # Quoting once is enough.
-        return '"%s"' % name
+        return quote_identifier(name)
 
     def no_limit_value(self):
         return -1

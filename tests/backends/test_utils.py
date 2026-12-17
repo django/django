@@ -5,6 +5,7 @@ from decimal import Decimal, Rounded
 from django.db import NotSupportedError, connection
 from django.db.backends.utils import (
     format_number,
+    quote_identifier,
     split_identifier,
     split_tzname_delta,
     truncate_name,
@@ -43,6 +44,35 @@ class TestUtils(SimpleTestCase):
         self.assertEqual(
             split_identifier('"namespace"."some_table"'), ("namespace", "some_table")
         )
+
+    def test_quote_identifier(self):
+        tests = [
+            ("some_table", '"some_table"'),
+            # Already delimited names are left as-is.
+            ('"some_table"', '"some_table"'),
+            ('"username"."some_table"', '"username"."some_table"'),
+            ('username"."some_table', '"username"."some_table"'),
+            ('"some""table"', '"some""table"'),
+            # Embedded quote characters are doubled.
+            ('some"table', '"some""table"'),
+            ('"some_table', '"""some_table"'),
+            ('some_table"', '"some_table"""'),
+            ('"', '""""'),
+            ('"some"table"', '"""some""table"""'),
+            ('col", (SELECT 1) AS "x', '"col"", (SELECT 1) AS ""x"'),
+            ('"col", (SELECT 1) AS "x"', '"""col"", (SELECT 1) AS ""x"""'),
+        ]
+        for name, expected in tests:
+            with self.subTest(name=name):
+                quoted = quote_identifier(name)
+                self.assertEqual(quoted, expected)
+                self.assertEqual(quote_identifier(quoted), quoted)
+
+    def test_quote_identifier_quote_char(self):
+        self.assertEqual(quote_identifier("some_table", "`"), "`some_table`")
+        self.assertEqual(quote_identifier("`some_table`", "`"), "`some_table`")
+        self.assertEqual(quote_identifier("some`table", "`"), "`some``table`")
+        self.assertEqual(quote_identifier('some"table', "`"), '`some"table`')
 
     def test_format_number(self):
         def equal(value, max_d, places, result):

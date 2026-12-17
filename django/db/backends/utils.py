@@ -2,6 +2,7 @@ import datetime
 import decimal
 import functools
 import logging
+import re
 import time
 import warnings
 from contextlib import contextmanager
@@ -330,6 +331,39 @@ def format_number(value, max_digits, decimal_places):
         context.traps[decimal.Rounded] = 1
         value = context.create_decimal(value)
     return "{:f}".format(value)
+
+
+@functools.cache
+def _quoted_identifier_re(quote_char):
+    q = re.escape(quote_char)
+    # One or more delimited identifiers separated by dots, where the delimiter
+    # may appear inside an identifier only when doubled, e.g. "a""b"."c".
+    identifier = rf"{q}(?:[^{q}]|{q}{q})*{q}"
+    return re.compile(rf"{identifier}(?:\.{identifier})*")
+
+
+def quote_identifier(name, quote_char='"'):
+    """
+    Return name quoted with quote_char for use as an SQL identifier.
+
+    Names that are already properly delimited, such as '"table"' or
+    '"schema"."table"', or that become so once wrapped in quote_char, such as
+    'schema"."table', are returned as-is (wrapped if needed). Otherwise, the
+    whole name is a single identifier and every occurrence of quote_char is
+    doubled so that it cannot terminate the identifier early.
+    """
+    if quote_char not in name:
+        return f"{quote_char}{name}{quote_char}"
+    if len(name) > 1 and name[0] == quote_char and name[-1] == quote_char:
+        if quote_char not in name[1:-1]:
+            return name  # Quoting once is enough.
+        candidate = name
+    else:
+        candidate = f"{quote_char}{name}{quote_char}"
+    if _quoted_identifier_re(quote_char).fullmatch(candidate):
+        return candidate
+    escaped = name.replace(quote_char, quote_char * 2)
+    return f"{quote_char}{escaped}{quote_char}"
 
 
 def strip_quotes(table_name):

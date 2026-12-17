@@ -4765,6 +4765,56 @@ class SchemaTests(TransactionTestCase):
         else:
             self.assertForeignKeyExists(Book, "author_id", "table_author_double_quoted")
 
+    @isolate_apps("schema")
+    @unittest.skipIf(
+        connection.vendor == "oracle",
+        "Oracle doesn't allow double quotes in identifiers.",
+    )
+    def test_quote_chars_in_db_table_and_db_column(self):
+        """
+        Tables, columns, indexes, and foreign keys whose names contain quote
+        characters can be created, altered, and queried.
+        """
+
+        class Author(Model):
+            name = CharField(max_length=255, db_column='na"me`', db_index=True)
+
+            class Meta:
+                app_label = "schema"
+                db_table = 'schema_"author`'
+
+        class Book(Model):
+            author = ForeignKey(Author, CASCADE, db_column='au"thor`_id')
+
+            class Meta:
+                app_label = "schema"
+                db_table = 'schema_"book`'
+
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+            editor.create_model(Book)
+        self.isolated_local_models = [Book, Author]
+        self.assertEqual(self.column_classes(Author)['na"me`'][0], "CharField")
+        self.assertIn('na"me`', self.get_indexes(Author._meta.db_table))
+        if connection.features.supports_foreign_keys:
+            self.assertForeignKeyExists(Book, 'au"thor`_id', Author._meta.db_table)
+        author = Author.objects.create(name="Ann")
+        Book.objects.create(author=author)
+        old_field = Author._meta.get_field("name")
+        new_field = CharField(max_length=100, db_column='na"me`', db_index=True)
+        new_field.set_attributes_from_name("name")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, old_field, new_field, strict=True)
+        self.assertSequenceEqual(
+            Book.objects.filter(author__name="Ann").values_list(
+                "author__name", flat=True
+            ),
+            ["Ann"],
+        )
+        Author.objects.update(name="Bob")
+        author.refresh_from_db()
+        self.assertEqual(author.name, "Bob")
+
     def test_add_foreign_object(self):
         with connection.schema_editor() as editor:
             editor.create_model(BookForeignObj)

@@ -3,7 +3,7 @@ import unittest
 from unittest import mock
 
 from django.core.exceptions import ImproperlyConfigured
-from django.db import NotSupportedError, ProgrammingError, connection
+from django.db import DatabaseError, NotSupportedError, ProgrammingError, connection
 from django.db.models import BooleanField
 from django.test import TestCase, TransactionTestCase
 
@@ -26,6 +26,17 @@ class Tests(TestCase):
         name = '"SOME%NAME"'
         quoted_name = connection.ops.quote_name(name)
         self.assertEqual(quoted_name % (), name)
+
+    def test_quote_name_quote_char(self):
+        """
+        Double quotes in names are escaped. Oracle doesn't allow them in
+        identifiers, so such names are rejected rather than ending the
+        identifier early.
+        """
+        quoted_name = connection.ops.quote_name('name", 2 AS "other')
+        self.assertEqual(quoted_name, '"NAME"", 2 AS ""OTHER"')
+        with self.assertRaises(DatabaseError), connection.cursor() as cursor:
+            cursor.execute(f"SELECT 1 AS {quoted_name} FROM DUAL")
 
     def test_quote_name_db_table(self):
         model = VeryLongModelNameZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ

@@ -5,7 +5,12 @@ from functools import cached_property, lru_cache
 from django.conf import settings
 from django.db import NotSupportedError
 from django.db.backends.base.operations import BaseDatabaseOperations
-from django.db.backends.utils import split_tzname_delta, strip_quotes, truncate_name
+from django.db.backends.utils import (
+    quote_identifier,
+    split_tzname_delta,
+    strip_quotes,
+    truncate_name,
+)
 from django.db.models import AutoField
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
@@ -386,7 +391,8 @@ END;
         # always defaults to uppercase.
         # We simplify things by making Oracle identifiers always uppercase.
         if not name.startswith('"') and not name.endswith('"'):
-            name = '"%s"' % truncate_name(name, self.max_name_length())
+            name = truncate_name(name, self.max_name_length())
+        name = quote_identifier(name)
         # Oracle puts the query text into a (query % args) construct, so %
         # signs in names need to be escaped. The '%%' will be collapsed back to
         # '%' at that stage so we aren't really making the name longer here.
