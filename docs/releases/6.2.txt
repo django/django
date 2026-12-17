@@ -256,6 +256,10 @@ Forms
   :class:`~django.forms.Textarea` widget. Like other widgets, when set to
   ``"hidden"`` it now renders the ``hidden`` HTML attribute.
 
+* Bound formsets with :attr:`~django.forms.formsets.BaseFormSet.can_order`
+  enabled and a valid management form now provide ``ordered_forms`` even when
+  validation fails.
+
 Generic Views
 ~~~~~~~~~~~~~
 

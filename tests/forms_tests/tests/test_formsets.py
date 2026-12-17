@@ -795,6 +795,52 @@ class FormsFormsetTestCase(SimpleTestCase):
             ],
         )
 
+    def test_ordered_forms_with_validation_errors(self):
+        ChoiceFormSet = formset_factory(Choice, can_order=True, can_delete=True)
+        formset = ChoiceFormSet(
+            {
+                "form-TOTAL_FORMS": "7",
+                "form-INITIAL_FORMS": "6",
+                "form-0-choice": "",
+                "form-0-votes": "100",
+                "form-0-ORDER": "2",
+                "form-1-choice": "Calexico",
+                "form-1-votes": "100",
+                "form-1-ORDER": "",
+                "form-2-choice": "Fergie",
+                "form-2-votes": "100",
+                "form-2-ORDER": "invalid",
+                "form-3-choice": "The Decemberists",
+                "form-3-votes": "100",
+                "form-3-ORDER": "1",
+                "form-4-choice": "The Breeders",
+                "form-4-votes": "100",
+                "form-4-ORDER": "1",
+                "form-5-ORDER": "0",
+                "form-5-DELETE": "on",
+            }
+        )
+
+        self.assertEqual(
+            formset.ordered_forms, [formset.forms[i] for i in (3, 4, 0, 1, 2)]
+        )
+        self.assertFalse(formset.is_valid())
+        self.assertEqual(
+            formset.forms[0].errors.as_data()["choice"][0].code, "required"
+        )
+        self.assertEqual(formset.forms[2].errors.as_data()["ORDER"][0].code, "invalid")
+
+    def test_ordered_forms_unavailable(self):
+        data = {"form-TOTAL_FORMS": "0", "form-INITIAL_FORMS": "0"}
+        for formset in (
+            formset_factory(Choice)(data),
+            formset_factory(Choice, can_order=True)(),
+            formset_factory(Choice, can_order=True)({}),
+        ):
+            with self.subTest(bound=formset.is_bound, can_order=formset.can_order):
+                with self.assertRaises(AttributeError):
+                    formset.ordered_forms
+
     def test_formsets_with_ordering_custom_widget(self):
         class OrderingAttributeFormSet(BaseFormSet):
             ordering_widget = HiddenInput

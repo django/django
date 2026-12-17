@@ -580,6 +580,13 @@ happen when the user changes these values:
     {'title': 'Article #2', 'pub_date': datetime.date(2008, 5, 11), 'ORDER': 1}
     {'title': 'Article #1', 'pub_date': datetime.date(2008, 5, 10), 'ORDER': 2}
 
+.. versionchanged:: 6.2
+
+    A bound formset with a valid management form provides ``ordered_forms``
+    even when validation fails. You can use it to redisplay forms with their
+    errors in the submitted order. Forms with blank or invalid ``ORDER``
+    values appear after forms with valid values, in their original order.
+
 :class:`~django.forms.formsets.BaseFormSet` also provides an
 :attr:`~django.forms.formsets.BaseFormSet.ordering_widget` attribute and
 :meth:`~django.forms.formsets.BaseFormSet.get_ordering_widget` method that
