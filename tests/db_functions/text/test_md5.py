@@ -1,7 +1,7 @@
-from django.db import connection
+from django.db import NotSupportedError, connection
 from django.db.models import CharField
 from django.db.models.functions import MD5
-from django.test import TestCase
+from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
 from django.test.utils import register_lookup
 
 from ..models import Author
@@ -20,6 +20,7 @@ class MD5Tests(TestCase):
             ]
         )
 
+    @skipUnlessDBFeature("supports_md5_sha1_functions")
     def test_basic(self):
         authors = (
             Author.objects.annotate(
@@ -43,9 +44,18 @@ class MD5Tests(TestCase):
             ],
         )
 
+    @skipUnlessDBFeature("supports_md5_sha1_functions")
     def test_transform(self):
         with register_lookup(CharField, MD5):
             authors = Author.objects.filter(
                 alias__md5="6117323d2cabbc17d44c2b44587f682c",
             ).values_list("alias", flat=True)
             self.assertSequenceEqual(authors, ["John Smith"])
+
+    @skipIfDBFeature("supports_md5_sha1_functions")
+    def test_unsupported(self):
+        msg = "MD5 requires the legacy hashing component " "on this version of MySQL."
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            Author.objects.annotate(
+                md5_alias=MD5("alias"),
+            ).first()

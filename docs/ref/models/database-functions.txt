@@ -1704,6 +1704,11 @@ Usage example:
     >>> print(author.name_md5)
     749fb689816b2db85f5b169c2055b247
 
+.. admonition:: MySQL
+
+    On MySQL 9.6 and later, ``MD5`` requires the legacy hashing component
+    (``component_classic_hashing``) to be installed.
+
 ``Ord``
 -------
 
@@ -1845,6 +1850,11 @@ Usage example:
     >>> author = Author.objects.annotate(name_sha1=SHA1("name")).get()
     >>> print(author.name_sha1)
     b87efd8a6c991c390be5a68e8a7945a7851c7e5c
+
+.. admonition:: MySQL
+
+    On MySQL 9.6 and later, ``SHA1`` requires the legacy hashing component
+    (``component_classic_hashing``) to be installed.
 
 .. admonition:: PostgreSQL
 

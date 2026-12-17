@@ -452,6 +452,9 @@ class BaseDatabaseFeatures:
         ("chunked_cursor", "queries"),
     ]
 
+    # Are the MD5() and SHA1() database functions available?
+    supports_md5_sha1_functions = True
+
     supports_uuid4_function = False
     supports_uuid4_function_in_default = False
     supports_uuid7_function = False
