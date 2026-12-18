@@ -493,6 +493,12 @@ Requests and responses
   scripts or styles without a matching nonce may be blocked or trigger
   violation reports. See :ref:`csp-nonce-generation` for details.
 
+* The multipart parser now ignores :rfc:`2231` extended parameters, such as
+  ``name*`` and ``filename*``, in ``Content-Disposition`` headers. To appear in
+  :attr:`request.FILES <django.http.HttpRequest.FILES>`, an uploaded file must
+  provide a regular ``name`` parameter, and uploaded files must provide a
+  ``filename`` parameter.
+
 Signals
 -------
 

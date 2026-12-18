@@ -8,6 +8,7 @@ file upload handlers for processing.
 import base64
 import binascii
 import collections
+import email.message
 import html
 
 from django.conf import settings
@@ -688,6 +689,20 @@ def exhaust(stream_or_iterable):
     collections.deque(iterator, maxlen=0)  # consume iterator quickly.
 
 
+def _strip_extended_disposition_parameters(value):
+    """
+    Strip RFC 2231 extended parameters (`filename*`) and continuations
+    (`filename*0`, `filename*0*`) before the email parser can turn them into
+    plain parameters.
+    """
+    if "*" not in value:
+        return value
+    parts = email.message._parseparam(value)
+    return ";".join(
+        parts[:1] + [part for part in parts[1:] if "*" not in part.partition("=")[0]]
+    )
+
+
 def parse_boundary_stream(stream, max_header_size):
     """
     Parse one and exactly one stream that encapsulates a boundary.
@@ -731,7 +746,12 @@ def parse_boundary_stream(stream, max_header_size):
         try:
             header_name, value_and_params = line.decode().split(":", 1)
             name = header_name.lower().rstrip(" ")
-            value, params = parse_header_parameters(value_and_params.lstrip(" "))
+            value_and_params = value_and_params.lstrip(" ")
+            if name == "content-disposition":
+                value_and_params = _strip_extended_disposition_parameters(
+                    value_and_params
+                )
+            value, params = parse_header_parameters(value_and_params)
             params = {k: v.encode() for k, v in params.items()}
         except (ValueError, LookupError):  # Invalid header.
             continue
