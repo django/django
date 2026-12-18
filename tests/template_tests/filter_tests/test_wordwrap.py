@@ -66,6 +66,15 @@ class FunctionTests(SimpleTestCase):
     def test_non_string_input(self):
         self.assertEqual(wordwrap(123, 2), "123")
 
+    def test_invalid_arg(self):
+        # Invalid width arguments fail silently, like truncatewords.
+        for arg in ["abc", 0, -1]:
+            with self.subTest(arg=arg):
+                self.assertEqual(
+                    wordwrap("The quick brown fox jumps", arg),
+                    "The quick brown fox jumps",
+                )
+
     def test_wrap_lazy_string(self):
         self.assertEqual(
             wordwrap(
