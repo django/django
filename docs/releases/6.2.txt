@@ -539,6 +539,12 @@ Miscellaneous
   pollution vulnerability in the ``Array`` prototype was fixed in
   `ES5 <https://262.ecma-international.org/5.1/#sec-11.1.4>`_.
 
+* To harden extraction against decompression bombs, the :cli:`startapp` and
+  :cli:`startproject` commands now raise a ``CommandError`` when a
+  ``--template`` archive extracts to more than 50 MB. Use the new
+  ``--size-limit`` option to change the limit in megabytes or pass
+  ``--size-limit=0`` to restore the previous behavior.
+
 * :class:`~django.core.serializers.json.DjangoJSONEncoder` now omits the
   millisecond component of serialized ``datetime.datetime`` and
   ``datetime.time`` objects if they have zero milliseconds. For example,
