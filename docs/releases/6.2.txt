@@ -328,6 +328,14 @@ Templates
 * The :ttag:`now` template tag now supports passing a template variable as the
   format string.
 
+* The :tfilter:`date` and :tfilter:`time` filters now respect the
+  :ttag:`localize` template tag. Inside a ``{% localize off %}`` block, they
+  use the formats from the :ref:`localization settings <settings-l10n>`, such
+  as :setting:`DATE_FORMAT`, instead of the formats of the current locale.
+
+* The new ``needs_use_l10n`` argument of ``Library.filter()`` allows custom
+  filters to :ref:`respect the localize template tag <filters-l10n>`.
+
 Tests
 ~~~~~
 
