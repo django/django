@@ -320,6 +320,14 @@ for the column. The extra index is necessary to correctly perform
 lookups that use the ``LIKE`` operator in their SQL, as is done with the
 ``contains`` and ``startswith`` lookup types.
 
+The extra index is also created for fields with ``unique=True``. Set
+``db_index=False`` to prevent this.
+
+.. versionchanged:: 6.2
+
+    Setting ``db_index=False`` on a field with ``unique=True`` prevents the
+    extra index from being created.
+
 .. _PostgreSQL operator class: https://www.postgresql.org/docs/current/indexes-opclass.html
 
 Migration operation for adding extensions

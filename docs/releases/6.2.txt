@@ -586,6 +586,21 @@ Miscellaneous
   :meth:`~django.contrib.sessions.backends.base.SessionBase.get_expiry_date`
   instead.
 
+* On PostgreSQL, a unique field with a ``varchar`` or ``text`` column, such as
+  ``CharField`` or ``TextField``, no longer has the additional
+  ``varchar_pattern_ops`` or ``text_pattern_ops`` index when it sets
+  ``db_index=False``. Run :cli:`makemigrations` to generate a migration
+  that drops it from existing tables. A ``SlugField``, ``OneToOneField``, or
+  unique ``ForeignKey`` with ``db_index=False`` keeps its existing index,
+  because these fields already included ``db_index=False`` in their migrations
+  and no migration is generated. Drop the index manually if it isn't needed.
+
+* :attr:`.Field.db_index` now defaults to ``None`` rather than ``False``, so
+  that an explicit ``db_index=False`` can be distinguished. Fields that set
+  ``db_index=False`` now include it in their migrations, so
+  :cli:`makemigrations` generates a migration for them, including for
+  models in third-party apps.
+
 .. _deprecated-features-6.2:
 
 Features deprecated in 6.2

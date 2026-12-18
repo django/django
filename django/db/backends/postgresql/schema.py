@@ -80,13 +80,16 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         else:
             yield self._field_data_type(field.base_field)
 
+    def _field_needs_like_index(self, field):
+        return field.db_index or (field.unique and field.db_index is not False)
+
     def _create_like_index_sql(self, model, field):
         """
         Return the statement to create an index with varchar operator pattern
         when the column type is 'varchar' or 'text', otherwise return None.
         """
         db_type = field.db_type(connection=self.connection)
-        if db_type is not None and (field.db_index or field.unique):
+        if db_type is not None and self._field_needs_like_index(field):
             # Fields with database column types of `varchar` and `text` need
             # a second index that specifies their operator class, which is
             # needed when performing correct LIKE queries outside the
@@ -281,9 +284,15 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             new_db_params,
             strict,
         )
+        like_index_name = self._create_index_name(
+            model._meta.db_table, [old_field.column], suffix="_like"
+        )
         # Added an index? Create any PostgreSQL-specific indexes.
         if (
-            (not (old_field.db_index or old_field.unique) and new_field.db_index)
+            (
+                not self._field_needs_like_index(old_field)
+                and self._field_needs_like_index(new_field)
+            )
             or (not old_field.unique and new_field.unique)
             or (
                 self._is_changing_type_of_indexed_text_column(
@@ -293,14 +302,15 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         ):
             like_index_statement = self._create_like_index_sql(model, new_field)
             if like_index_statement is not None:
+                if old_field.unique and not self._field_needs_like_index(old_field):
+                    # Older versions of Django created the index for unique
+                    # fields with db_index=False.
+                    self.execute(self._delete_index_sql(model, like_index_name))
                 self.execute(like_index_statement)
 
         # Removed an index? Drop any PostgreSQL-specific indexes.
-        if old_field.unique and not (new_field.db_index or new_field.unique):
-            index_to_remove = self._create_index_name(
-                model._meta.db_table, [old_field.column], suffix="_like"
-            )
-            self.execute(self._delete_index_sql(model, index_to_remove))
+        if old_field.unique and not self._field_needs_like_index(new_field):
+            self.execute(self._delete_index_sql(model, like_index_name))
 
     def _index_columns(self, table, columns, col_suffixes, opclasses):
         if opclasses:

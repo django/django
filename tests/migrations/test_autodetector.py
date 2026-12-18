@@ -1684,6 +1684,32 @@ class AutodetectorTests(BaseAutodetectorTests):
             changes, "testapp", 0, 0, name="name", preserve_default=True
         )
 
+    def test_alter_field_db_index_false(self):
+        """Setting db_index=False on a unique field generates an AlterField."""
+        before = ModelState(
+            "testapp",
+            "Author",
+            [
+                ("id", models.AutoField(primary_key=True)),
+                ("name", models.CharField(max_length=200, unique=True)),
+            ],
+        )
+        after = ModelState(
+            "testapp",
+            "Author",
+            [
+                ("id", models.AutoField(primary_key=True)),
+                (
+                    "name",
+                    models.CharField(max_length=200, unique=True, db_index=False),
+                ),
+            ],
+        )
+        changes = self.get_changes([before], [after])
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["AlterField"])
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="name")
+
     def test_supports_functools_partial(self):
         def _content_file_name(instance, filename, key, **kwargs):
             return "{}/{}".format(instance, filename)
