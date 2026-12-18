@@ -657,12 +657,6 @@ class RelatedOnlyFieldListFilter(RelatedFieldListFilter):
         )
 
 
-class AutocompleteFieldFilterForm(forms.Form):
-    def __init__(self, field_name, form_field, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields[field_name] = form_field
-
-
 class AutocompleteFieldListFilter(RelatedFieldListFilter):
     """A related field filter that uses the admin autocomplete widget."""
 
@@ -675,7 +669,7 @@ class AutocompleteFieldListFilter(RelatedFieldListFilter):
         return True
 
     def choices(self, changelist):
-        return ()
+        yield from ()
 
     def __init__(self, field, request, params, model, model_admin, field_path):
         from django.contrib.admin.views.main import ERROR_FLAG, PAGE_VAR
@@ -703,14 +697,9 @@ class AutocompleteFieldListFilter(RelatedFieldListFilter):
                 using=model_admin.get_queryset(request).db,
             ),
         )
-        form = AutocompleteFieldFilterForm(
-            self.lookup_kwarg,
-            form_field,
-            initial={self.lookup_kwarg: self.lookup_val},
-        )
+        form = forms.Form(initial={self.lookup_kwarg: self.lookup_val})
+        form.fields[self.lookup_kwarg] = form_field
         self.form_field = form[self.lookup_kwarg]
-        # Match ChangeList.filter_params, which omits pagination and error
-        # parameters.
         self.extra_parameters = [
             (key, value)
             for key, values in request.GET.lists()

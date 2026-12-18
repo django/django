@@ -711,7 +711,7 @@ class ListFiltersTests(TestCase):
 
     def test_autocompletefieldlistfilter_manytomany(self):
         class BookAdmin(ModelAdmin):
-            list_filter = (("contributors", AutocompleteFieldListFilter),)
+            list_filter = [("contributors", AutocompleteFieldListFilter)]
 
         modeladmin = BookAdmin(Book, site)
         request = self.request_factory.get(

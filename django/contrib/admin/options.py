@@ -2439,8 +2439,8 @@ class ModelAdmin(BaseModelAdmin):
         else:
             media = self.media
 
-        for filter_spec in getattr(cl, "filter_specs", ()):
-            media += getattr(filter_spec, "media", forms.Media())
+        for filter_spec in cl.filter_specs:
+            media += filter_spec.media
 
         # Build the action form and populate it with available actions.
         if actions:
