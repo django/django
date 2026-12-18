@@ -647,6 +647,8 @@ class HumanizeTests(SimpleTestCase):
             ('"bad"', "naturaltime depth must be an integer, got 'bad'."),
             ("0", "naturaltime depth must be greater than 0, got 0."),
             ("-1", "naturaltime depth must be greater than 0, got -1."),
+            # int() raises TypeError for a list.
+            ("depth", "naturaltime depth must be an integer, got [1]."),
         ]
         # The depth is checked for values less than a day away too.
         value = now - datetime.timedelta(hours=3)
@@ -658,7 +660,7 @@ class HumanizeTests(SimpleTestCase):
                         "{%% load humanize %%}{{ value|naturaltime:%s }}" % depth
                     )
                     with self.assertRaisesMessage(ValueError, msg):
-                        t.render(Context({"value": value}))
+                        t.render(Context({"value": value, "depth": [1]}))
         finally:
             humanize.datetime = orig_humanize_datetime
 
