@@ -632,6 +632,38 @@ class HumanizeTests(SimpleTestCase):
         finally:
             humanize.datetime = orig_humanize_datetime
 
+    def test_naturaltime_depth_string(self):
+        test_list = [now - datetime.timedelta(days=9, hours=3)]
+        orig_humanize_datetime, humanize.datetime = humanize.datetime, MockDateTime
+        try:
+            with translation.override("en"):
+                # A depth given as a string, e.g. from a context variable.
+                self.humanize_tester(test_list, ["1\xa0week ago"], 'naturaltime:"1"')
+        finally:
+            humanize.datetime = orig_humanize_datetime
+
+    def test_naturaltime_invalid_depth(self):
+        tests = [
+            ('"bad"', "naturaltime depth must be an integer, got 'bad'."),
+            ("0", "naturaltime depth must be greater than 0, got 0."),
+            ("-1", "naturaltime depth must be greater than 0, got -1."),
+            # int() raises TypeError for a list.
+            ("depth", "naturaltime depth must be an integer, got [1]."),
+        ]
+        # The depth is checked for values less than a day away too.
+        value = now - datetime.timedelta(hours=3)
+        orig_humanize_datetime, humanize.datetime = humanize.datetime, MockDateTime
+        try:
+            for depth, msg in tests:
+                with self.subTest(depth=depth):
+                    t = Template(
+                        "{%% load humanize %%}{{ value|naturaltime:%s }}" % depth
+                    )
+                    with self.assertRaisesMessage(ValueError, msg):
+                        t.render(Context({"value": value, "depth": [1]}))
+        finally:
+            humanize.datetime = orig_humanize_datetime
+
     def test_naturaltime_as_documented(self):
         """
         #23340 -- Verify the documented behavior of humanize.naturaltime.
