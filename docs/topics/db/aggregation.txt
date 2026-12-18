@@ -468,6 +468,14 @@ relationship used in such a ``filter()``, or if the ``filter()`` also refers to
 an annotation or an aggregate, the filter's join is used and the annotation is
 computed over the duplicated rows.
 
+The same applies to a queryset combined with another one using the ``&``
+operator: the combined queryset keeps the annotations of the left-hand side
+queryset, and a ``filter()`` that follows the aggregation in either queryset
+affects them only in the cases described above. If the right-hand side
+queryset filters on an aggregate or has no aggregation, or if the querysets
+are combined with the ``|`` or ``^`` operators, its joins may be used, and the
+annotation is then computed over the duplicated rows.
+
 The second query counts the number of books that have a rating exceeding 3.0
 for each publisher. The filter precedes the annotation, so the filter
 constrains the objects considered when calculating the annotation.

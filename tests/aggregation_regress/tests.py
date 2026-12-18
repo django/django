@@ -1788,6 +1788,121 @@ class AggregationTests(TestCase):
         self.assertNotIn(" IN (SELECT", str(combined.query))
         self.assertEqual(combined.count(), 9)
 
+    def test_aggregation_and_combined_with_itself(self):
+        qs = Publisher.objects.annotate(num_books=Count("book"))
+        self.assertCountEqual(
+            (qs & qs).values_list("name", "num_books"),
+            [
+                ("Apress", 2),
+                ("Jonno's House of Books", 0),
+                ("Morgan Kaufmann", 1),
+                ("Prentice Hall", 2),
+                ("Sams", 1),
+            ],
+        )
+
+    def test_filter_after_aggregation_and_combined(self):
+        qs = Publisher.objects.annotate(num_books=Count("book"))
+        combined = qs.filter(book__rating__gte=4) & qs.filter(book__pages__gt=400)
+        self.assertCountEqual(
+            combined.values_list("name", "num_books"),
+            [("Apress", 2), ("Morgan Kaufmann", 1), ("Prentice Hall", 2)],
+        )
+        self.assertEqual(str(combined.query).count(" JOIN "), 3)
+
+    def test_filter_after_aggregation_and_combined_rhs_annotation(self):
+        qs = Publisher.objects.annotate(num_books=Count("book"))
+        rhs = qs.filter(book__pages__gt=400).annotate(max_pages=Max("book__pages"))
+        self.assertCountEqual(
+            (qs.filter(book__rating__gte=4) & rhs).values_list("name", "num_books"),
+            [("Apress", 2), ("Morgan Kaufmann", 1), ("Prentice Hall", 2)],
+        )
+
+    def test_filter_after_aggregation_and_combined_rhs_inner_annotation(self):
+        qs = Publisher.objects.annotate(num_books=Count("book"))
+        rhs = qs.filter(book__rating__gte=4).annotate(max_age=Max("book__contact__age"))
+        self.assertCountEqual(
+            (qs & rhs).values_list("name", "num_books"),
+            [("Apress", 2), ("Morgan Kaufmann", 1), ("Prentice Hall", 2)],
+        )
+
+    def test_filter_after_aggregation_and_combined_reusing_annotation_join(self):
+        lhs = Book.objects.annotate(num_authors=Count("authors"))
+        rhs = lhs.annotate(max_weight=Max("hardbackbook__weight")).filter(
+            Q(store__name__contains="o") | Q(hardbackbook__weight__gt=4)
+        )
+        combined = (lhs & rhs).annotate(raw=RawSQL("1", []))
+        self.assertCountEqual(
+            combined.values_list("pk", flat=True),
+            [self.b1.pk, self.b2.pk, self.b3.pk, self.b4.pk, self.b5.pk, self.b6.pk],
+        )
+
+    def test_filter_after_aggregation_and_combined_joined_to_annotation_join(self):
+        t1 = SelfRefFK.objects.create(name="t1")
+        t2 = SelfRefFK.objects.create(name="t2", parent=t1)
+        SelfRefFK.objects.create(name="t3", parent=t1)
+        SelfRefFK.objects.create(name="t4", parent=t2)
+        qs = SelfRefFK.objects.annotate(
+            num_children=Count("children"), parent_name=Max("parent__name")
+        )
+        rhs = qs.filter(Q(parent__children__name__in=["t2", "t4"]) | Q(pk=None))
+        combined = (qs & rhs).annotate(raw=RawSQL("1", []))
+        self.assertCountEqual(
+            combined.values_list("name", "num_children"),
+            [("t2", 1), ("t3", 0), ("t4", 0)],
+        )
+
+    def test_filter_after_aggregation_and_combined_parent_of_filter_join(self):
+        t1 = SelfRefFK.objects.create(name="t1")
+        t2 = SelfRefFK.objects.create(name="t2", parent=t1)
+        SelfRefFK.objects.create(name="t3", parent=t2)
+        SelfRefFK.objects.create(name="t4", parent=t2)
+        lhs = SelfRefFK.objects.annotate(num_children=Count("children"))
+        rhs = SelfRefFK.objects.annotate(parent_name=Max("parent__name")).filter(
+            Q(parent__parent__name="t1") | Q(pk=None)
+        )
+        self.assertCountEqual(
+            (lhs & rhs).values_list("name", "num_children"),
+            [("t3", 0), ("t4", 0)],
+        )
+
+    def test_filter_after_aggregation_and_combined_outer_ref_to_annotation_join(
+        self,
+    ):
+        lhs = Publisher.objects.annotate(num_books=Count("book"))
+        long_books = Book.objects.filter(pk=OuterRef("book__pk"), pages__gt=400)
+        rhs = Publisher.objects.annotate(max_pages=Max("book__pages")).filter(
+            Exists(long_books)
+        )
+        self.assertCountEqual(
+            (lhs & rhs).values_list("name", "num_books"),
+            [("Apress", 2), ("Sams", 1), ("Prentice Hall", 2), ("Morgan Kaufmann", 1)],
+        )
+
+    def test_aggregation_and_combined_rhs_aggregate_filter(self):
+        lhs = Publisher.objects.annotate(num_books=Count("book"))
+        rhs = Publisher.objects.annotate(
+            num_rows=Count("pk"), max_age=Max("book__authors__age")
+        ).filter(num_rows__lt=3)
+        self.assertCountEqual(
+            (lhs & rhs).values_list("name", "num_books"),
+            [("Sams", 1), ("Morgan Kaufmann", 1), ("Jonno's House of Books", 0)],
+        )
+
+    def test_aggregation_and_combined_keeps_rhs_inner_joins(self):
+        lhs = Book.objects.annotate(num_authors=Count("authors"))
+        rhs = Book.objects.annotate(publisher_name=Max("publisher__name"))
+        self.assertIn(" INNER JOIN ", str((lhs & rhs).query))
+
+    def test_aggregation_combined_with_raw_sql_keeps_rhs_joins(self):
+        qs = Publisher.objects.annotate(num_books=Count("book"))
+        for lhs, rhs in [
+            (qs.annotate(raw=RawSQL("1", [])), qs),
+            (qs, qs.annotate(raw=RawSQL("1", []))),
+        ]:
+            with self.subTest(lhs=lhs.query.annotations.keys()):
+                self.assertEqual(str((lhs & rhs).query).count(" JOIN "), 2)
+
     def test_filter_after_aggregation_or_combined_rhs(self):
         qs = Publisher.objects.annotate(num_books=Count("book"))
         combined = qs.filter(name="Apress") | qs.filter(book__rating__gt=4)

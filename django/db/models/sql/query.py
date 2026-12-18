@@ -784,6 +784,9 @@ class Query(BaseExpression):
         # Now, add the joins from rhs query into the new query (skipping base
         # table).
         rhs_tables = list(rhs.alias_map)[1:]
+        rhs_refcounts = rhs.alias_refcount
+        if conjunction and self._can_discard_annotation_joins(rhs):
+            rhs_refcounts = rhs._refcounts_without_annotations()
         for alias in rhs_tables:
             join = rhs.alias_map[alias]
             # If the left side of the join was already relabeled, use the
@@ -798,14 +801,15 @@ class Query(BaseExpression):
             reuse.discard(new_alias)
             if alias != new_alias:
                 change_map[alias] = new_alias
-            if not rhs.alias_refcount[alias]:
-                # The alias was unused in the rhs query. Unref it so that it
-                # will be unused in the new query, too. We have to add and
+            if not rhs_refcounts[alias]:
+                # The alias was unused in the rhs query, or only referenced
+                # by its annotations, which aren't combined. Unref it so that
+                # it will be unused in the new query, too. We have to add and
                 # unref the alias so that join promotion has information of
                 # the join type for the unused alias.
                 self.unref_alias(new_alias)
             else:
-                self.alias_refcount[new_alias] += rhs.alias_refcount[alias] - 1
+                self.alias_refcount[new_alias] += rhs_refcounts[alias] - 1
         joinpromoter.add_votes(rhs_votes)
         joinpromoter.update_join_types(self)
 
@@ -830,6 +834,92 @@ class Query(BaseExpression):
         # Ordering uses the 'rhs' ordering, unless it has none, in which case
         # the current ordering is used.
         self.order_by = rhs.order_by or self.order_by
+
+    def _can_discard_annotation_joins(self, rhs):
+        """
+        Return True if the joins that only the annotations of rhs reference
+        can be left out when combining rhs into this query. Its annotations
+        aren't combined, so these joins would only duplicate the rows that the
+        aggregates of this query read.
+
+        They're kept if rhs filters on an aggregate, which is computed over the
+        rows that they duplicate, and, as a precaution, if either query
+        contains raw SQL, which may reference an alias without a Col.
+        """
+        return (
+            self.group_by is not None
+            and not rhs.where.contains_aggregate
+            and not (self._has_raw_sql() or rhs._has_raw_sql())
+        )
+
+    def _refcounts_without_annotations(self):
+        """
+        Return the refcount that each alias keeps once the annotations of the
+        query are discarded.
+
+        The aliases that the filters that can use a subquery created keep the
+        references of those filters. See _aliases_kept_without_annotations()
+        for the aliases that keep their whole refcount. The other ones, which
+        only the annotations reference, keep none.
+        """
+        filters = list(self.where.join_or_subquery_leaves())
+        filter_refcounts = Counter()
+        for expr in filters:
+            filter_refcounts.update(expr.refcounts)
+        kept = self._aliases_kept_without_annotations(filters, filter_refcounts)
+        return {
+            alias: count if alias in kept else filter_refcounts[alias]
+            for alias, count in self.alias_refcount.items()
+        }
+
+    def _aliases_kept_without_annotations(self, filters, filter_refcounts):
+        """
+        Return the aliases that keep their whole refcount once the annotations
+        of the query are discarded:
+
+        * those that a selected column, or a condition of the WHERE clause
+          other than a filter that can use a subquery, references,
+        * the inner joins that aren't joined to an alias that such a filter
+          created, as they may restrict the rows,
+        * those that the aliases above are joined to, and those that the
+          aliases that such a filter created are joined to, unless the same
+          filter created them, as the filter may still compile to its joins.
+        """
+        skipped = {id(expr) for expr in filters}
+        exprs = [expr for expr in self.where.leaves() if id(expr) not in skipped]
+        kept = {col.alias for col in self._gen_external_cols([*exprs, *self.select])}
+        for expr in filters:
+            kept.update(
+                col.alias
+                for col in self._gen_external_cols([expr.condition])
+                if col.alias not in expr.refcounts
+            )
+        kept.update(
+            alias
+            for alias, count in self.alias_refcount.items()
+            if count
+            and self.alias_map[alias].join_type == INNER
+            and filter_refcounts.keys().isdisjoint([alias, *self._ancestors(alias)])
+        )
+        for expr in filters:
+            for alias in expr.refcounts:
+                kept.update(self._ancestors(alias) - expr.refcounts.keys())
+        for alias in list(kept):
+            kept.update(self._ancestors(alias))
+        return kept
+
+    @classmethod
+    def _gen_external_cols(cls, exprs):
+        return cls._gen_cols(exprs, include_external=True)
+
+    def _ancestors(self, alias):
+        """Return the aliases that alias is joined to, directly or not."""
+        ancestors = set()
+        while (
+            alias := getattr(self.alias_map[alias], "parent_alias", None)
+        ) is not None:
+            ancestors.add(alias)
+        return ancestors
 
     def _get_defer_select_mask(self, opts, mask, select_mask=None):
         if select_mask is None:
