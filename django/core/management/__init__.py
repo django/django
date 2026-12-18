@@ -236,11 +236,22 @@ class ManagementUtility:
             if self.settings_exception is not None:
                 usage.append(
                     self.style.NOTICE(
-                        "Note that only Django core commands are listed "
-                        "as settings are not properly configured (error: %s)."
-                        % self.settings_exception
+                        "Note that only Django core commands are listed because "
+                        "settings are not properly configured."
                     )
                 )
+                if error := str(self.settings_exception):
+                    usage.append(self.style.NOTICE("Settings error: %s" % error))
+                if self.prog_name != "manage.py":
+                    usage.append(
+                        self.style.NOTICE(
+                            "To list your project's commands, run "
+                            "'python manage.py help' from your project directory, "
+                            "or set the DJANGO_SETTINGS_MODULE environment "
+                            "variable. To create a new project, run "
+                            "'%s startproject <name>'." % self.prog_name
+                        )
+                    )
 
         return "\n".join(usage)
 
