@@ -1,3 +1,4 @@
+from django.template import Context, Engine
 from django.test import SimpleTestCase
 
 from ..utils import setup
@@ -52,6 +53,42 @@ class InvalidStringTests(SimpleTestCase):
             self.assertEqual(output, "INVALID")
         else:
             self.assertEqual(output, "")
+
+    def test_invalidstr_callable_with_required_argument(self):
+        class ContextObject:
+            def method(self, argument):
+                return argument
+
+        engine = Engine(string_if_invalid="INVALID: %s")
+        template = engine.from_string("{{ object.method }}")
+        output = template.render(Context({"object": ContextObject()}))
+        self.assertEqual(output, "INVALID: object.method")
+
+    def test_invalidstr_alters_data_callable(self):
+        class ContextObject:
+            def method(self):
+                return "should not be called"
+
+            method.alters_data = True
+
+        engine = Engine(string_if_invalid="INVALID: %s")
+        template = engine.from_string("{{ object.method }}")
+        output = template.render(Context({"object": ContextObject()}))
+        self.assertEqual(output, "INVALID: object.method")
+
+    def test_invalidstr_silent_property_failure(self):
+        class SilentFailure(Exception):
+            silent_variable_failure = True
+
+        class ContextObject:
+            @property
+            def value(self):
+                raise SilentFailure
+
+        engine = Engine(string_if_invalid="INVALID: %s")
+        template = engine.from_string("{{ item.value }}")
+        output = template.render(Context({"item": ContextObject()}))
+        self.assertEqual(output, "INVALID: item.value")
 
     @setup(
         {
