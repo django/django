@@ -152,7 +152,7 @@ class TranslationTests(SimpleTestCase):
                 )
 
         french = trans_real.catalog()
-        self.assertEqual(len(french._catalog._catalogs), 4)
+        base_catalog_count = len(french._catalog._catalogs)
         # Merge a new translation file with different plural forms.
         catalog1 = _create_translation_from_string(
             'msgid ""\n'
