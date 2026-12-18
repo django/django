@@ -1900,6 +1900,27 @@ non-superuser the ability to edit users, this is ultimately the same as giving
 them superuser status because they will be able to elevate permissions of
 users including themselves!
 
+.. attribute:: admin.UserAdmin.non_superuser_fieldsets
+
+    .. versionadded:: 6.2
+
+    To delegate limited profile editing, set this attribute on a
+    ``UserAdmin`` subclass. For example::
+
+        class ProfileAdmin(UserAdmin):
+            non_superuser_fieldsets = ((None, {"fields": ("first_name", "last_name")}),)
+
+    This replaces the view and change fieldsets for staff who aren't
+    superusers. They still need the usual model permissions. They cannot
+    add or delete users or use the per-user password change view.
+    Superusers keep their usual access. The default, ``None``,
+    leaves the existing behavior unchanged.
+
+    Only include fields that are safe to delegate. In particular, exclude
+    permissions, groups, account status, login identifiers, and password
+    recovery addresses. Separately review permissions for other models
+    such as groups, custom forms, inlines, and admin actions.
+
 Changing passwords
 ------------------
 

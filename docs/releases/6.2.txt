@@ -134,6 +134,9 @@ Minor features
 :mod:`django.contrib.auth`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
+* The new :attr:`~django.contrib.auth.admin.UserAdmin.non_superuser_fieldsets`
+  option lets sites restrict profile editing by staff who aren't superusers.
+
 * The default iteration count for the PBKDF2 password hasher is increased from
   1,500,000 to 1,800,000.
 
