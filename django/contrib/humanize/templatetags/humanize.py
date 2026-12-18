@@ -215,10 +215,10 @@ def naturaltime(value, depth=2):
     """
     try:
         depth = int(depth)
-    except (ValueError, TypeError):
-        return value  # Fail silently for an invalid depth.
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"naturaltime depth must be an integer, got {depth!r}.") from e
     if depth <= 0:
-        return value
+        raise ValueError(f"naturaltime depth must be greater than 0, got {depth}.")
     return NaturalTimeFormatter.string_for(value, depth=depth)
 
 

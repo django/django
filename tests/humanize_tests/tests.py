@@ -632,23 +632,33 @@ class HumanizeTests(SimpleTestCase):
         finally:
             humanize.datetime = orig_humanize_datetime
 
-    def test_naturaltime_depth_string_and_invalid(self):
+    def test_naturaltime_depth_string(self):
         test_list = [now - datetime.timedelta(days=9, hours=3)]
         orig_humanize_datetime, humanize.datetime = humanize.datetime, MockDateTime
         try:
             with translation.override("en"):
                 # A depth given as a string, e.g. from a context variable.
                 self.humanize_tester(test_list, ["1\xa0week ago"], 'naturaltime:"1"')
-                # Invalid depths fail silently and return the value unchanged,
-                # like other built-in filters.
-                unchanged = Template("{{ value }}").render(
-                    Context({"value": test_list[0]})
-                )
-                for depth in ['"bad"', "0", "-1"]:
-                    with self.subTest(depth=depth):
-                        self.humanize_tester(
-                            test_list, [unchanged], f"naturaltime:{depth}", str
-                        )
+        finally:
+            humanize.datetime = orig_humanize_datetime
+
+    def test_naturaltime_invalid_depth(self):
+        tests = [
+            ('"bad"', "naturaltime depth must be an integer, got 'bad'."),
+            ("0", "naturaltime depth must be greater than 0, got 0."),
+            ("-1", "naturaltime depth must be greater than 0, got -1."),
+        ]
+        # The depth is checked for values less than a day away too.
+        value = now - datetime.timedelta(hours=3)
+        orig_humanize_datetime, humanize.datetime = humanize.datetime, MockDateTime
+        try:
+            for depth, msg in tests:
+                with self.subTest(depth=depth):
+                    t = Template(
+                        "{%% load humanize %%}{{ value|naturaltime:%s }}" % depth
+                    )
+                    with self.assertRaisesMessage(ValueError, msg):
+                        t.render(Context({"value": value}))
         finally:
             humanize.datetime = orig_humanize_datetime
 
