@@ -513,7 +513,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
         return super().close_if_health_check_failed()
 
     @contextmanager
-    def _nodb_cursor(self):
+    def _nodb_cursor(self, fallback_database_name=None):
         cursor = None
         try:
             with super()._nodb_cursor() as cursor:
@@ -534,10 +534,16 @@ class DatabaseWrapper(BaseDatabaseWrapper):
                     connection.vendor == "postgresql"
                     and connection.settings_dict["NAME"] != "postgres"
                 ):
+                    database_name = connection.settings_dict["NAME"]
+                    if (
+                        fallback_database_name is not None
+                        and database_name == self.settings_dict["NAME"]
+                    ):
+                        database_name = fallback_database_name
                     conn = self.__class__(
                         {
                             **self.settings_dict,
-                            "NAME": connection.settings_dict["NAME"],
+                            "NAME": database_name,
                         },
                         alias=self.alias,
                     )
