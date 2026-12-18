@@ -51,6 +51,18 @@ class BaseGenericInlineFormSet(BaseModelFormSet):
             return 0
         return super().initial_form_count()
 
+    def _construct_form(self, i, **kwargs):
+        form = super()._construct_form(i, **kwargs)
+        if self.instance is not None:
+            # Set the content type and object id here so that the form can do
+            # its validation.
+            content_type = ContentType.objects.get_for_model(
+                self.instance, for_concrete_model=self.for_concrete_model
+            )
+            setattr(form.instance, self.ct_field.attname, content_type.pk)
+            setattr(form.instance, self.ct_fk_field.attname, self.instance.pk)
+        return form
+
     @classmethod
     def get_default_prefix(cls):
         opts = cls.model._meta
