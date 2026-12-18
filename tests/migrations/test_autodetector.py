@@ -1605,6 +1605,186 @@ class AutodetectorTests(BaseAutodetectorTests):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
         self.assertOperationAttributes(changes, "testapp", 0, 1, name="name")
 
+    def _generated_field_author(self, **kwargs):
+        kwargs = {
+            "expression": Upper("name"),
+            "db_persist": True,
+            "output_field": models.CharField(),
+            **kwargs,
+        }
+        return ModelState(
+            "testapp",
+            "Author",
+            [
+                ("name", models.CharField(max_length=20)),
+                ("upper_name", models.GeneratedField(**kwargs)),
+            ],
+        )
+
+    def test_alter_generated_field_expression(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [self._generated_field_author(expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+
+    def test_alter_generated_field_column_definition(self):
+        for kwargs in (
+            {"db_persist": False},
+            {"output_field": models.TextField()},
+        ):
+            with self.subTest(**kwargs):
+                changes = self.get_changes(
+                    [self._generated_field_author()],
+                    [self._generated_field_author(**kwargs)],
+                )
+                self.assertNumberMigrations(changes, "testapp", 1)
+                self.assertOperationTypes(
+                    changes, "testapp", 0, ["RemoveField", "AddField"]
+                )
+
+    def test_alter_field_to_generated_field(self):
+        changes = self.get_changes(
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("name", models.CharField(max_length=20)),
+                        ("upper_name", models.CharField(max_length=20, default="")),
+                    ],
+                )
+            ],
+            [self._generated_field_author()],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+
+    def test_alter_generated_field_to_field(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("name", models.CharField(max_length=20)),
+                        ("upper_name", models.CharField(max_length=20, default="")),
+                    ],
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+
+    def test_alter_generated_field_non_db_attrs(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [self._generated_field_author(help_text="Uppercased name.", null=True)],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["AlterField"])
+
+    def test_rename_field_used_in_generated_field_expression(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("title", models.CharField(max_length=20)),
+                        (
+                            "upper_name",
+                            models.GeneratedField(
+                                expression=Upper("title"),
+                                db_persist=True,
+                                output_field=models.CharField(),
+                            ),
+                        ),
+                    ],
+                )
+            ],
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        # The generated field is recreated around the rename as some databases
+        # don't allow renaming a column used by a generated column.
+        self.assertOperationTypes(
+            changes, "testapp", 0, ["RemoveField", "RenameField", "AddField"]
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 1, old_name="name", new_name="title"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+
+    def test_rename_field_used_in_multiple_generated_field_expressions(self):
+        def author_state(field_name):
+            return ModelState(
+                "testapp",
+                "Author",
+                [
+                    (field_name, models.CharField(max_length=20)),
+                    ("weight", models.IntegerField()),
+                    (
+                        "double_weight",
+                        models.GeneratedField(
+                            expression=models.F("weight") * 2,
+                            db_persist=True,
+                            output_field=models.IntegerField(),
+                        ),
+                    ),
+                    (
+                        "upper_name",
+                        models.GeneratedField(
+                            expression=Upper(field_name),
+                            db_persist=True,
+                            output_field=models.CharField(),
+                        ),
+                    ),
+                    (
+                        "lower_name",
+                        models.GeneratedField(
+                            expression=Lower(field_name),
+                            db_persist=True,
+                            output_field=models.CharField(),
+                        ),
+                    ),
+                ],
+            )
+
+        changes = self.get_changes(
+            [author_state("name")],
+            [author_state("title")],
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        # Generated fields referencing the renamed field are recreated; the
+        # unrelated one is left alone.
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            [
+                "RemoveField",
+                "RemoveField",
+                "RenameField",
+                "AddField",
+                "AddField",
+            ],
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="lower_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 2, old_name="name", new_name="title"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 3, name="lower_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 4, name="upper_name")
+
     def test_remove_generated_field_before_multiple_base_fields(self):
         initial_state = [
             ModelState(
