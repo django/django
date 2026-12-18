@@ -632,6 +632,26 @@ class HumanizeTests(SimpleTestCase):
         finally:
             humanize.datetime = orig_humanize_datetime
 
+    def test_naturaltime_depth_string_and_invalid(self):
+        test_list = [now - datetime.timedelta(days=9, hours=3)]
+        orig_humanize_datetime, humanize.datetime = humanize.datetime, MockDateTime
+        try:
+            with translation.override("en"):
+                # A depth given as a string, e.g. from a context variable.
+                self.humanize_tester(test_list, ["1\xa0week ago"], 'naturaltime:"1"')
+                # Invalid depths fail silently and return the value unchanged,
+                # like other built-in filters.
+                unchanged = Template("{{ value }}").render(
+                    Context({"value": test_list[0]})
+                )
+                for depth in ['"bad"', "0", "-1"]:
+                    with self.subTest(depth=depth):
+                        self.humanize_tester(
+                            test_list, [unchanged], f"naturaltime:{depth}", str
+                        )
+        finally:
+            humanize.datetime = orig_humanize_datetime
+
     def test_naturaltime_as_documented(self):
         """
         #23340 -- Verify the documented behavior of humanize.naturaltime.
