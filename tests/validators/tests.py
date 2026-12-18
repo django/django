@@ -731,6 +731,26 @@ class TestValidators(SimpleTestCase):
                 else:
                     self.assertEqual(expected, validator(value))
 
+    def test_url_validator_hostnames(self):
+        validator = URLValidator(hostnames=["myhost", "otherhost"])
+        for value in [
+            "http://myhost/",
+            "http://myhost:8000/path",
+            "http://MYHOST/",
+            "http://otherhost/",
+        ]:
+            with self.subTest(value=value):
+                self.assertIsNone(validator(value))
+
+        # Hostnames not in the allowlist remain invalid, and the default
+        # validation behaviour is unchanged.
+        for value in ["http://example", "http://123", "http://unknownhost/"]:
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError):
+                    validator(value)
+        with self.assertRaises(ValidationError):
+            URLValidator()("http://myhost/")
+
     def test_single_message(self):
         v = ValidationError("Not Valid")
         self.assertEqual(str(v), "['Not Valid']")

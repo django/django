@@ -158,10 +158,26 @@ class URLValidator(RegexValidator):
     unsafe_chars = frozenset("\t\r\n\x00")
     max_length = MAX_URL_LENGTH
 
-    def __init__(self, schemes=None, **kwargs):
+    def __init__(self, schemes=None, hostnames=None, **kwargs):
         super().__init__(**kwargs)
         if schemes is not None:
             self.schemes = schemes
+        self.hostnames = hostnames
+        if hostnames:
+            # Allow additional hostnames (for example, hosts on a LAN that
+            # don't have a domain or TLD) to be considered valid, without
+            # relaxing validation for all other values.
+            hostname_alternatives = "|".join(re.escape(host) for host in hostnames)
+            host_re = f"({hostname_alternatives}|{self.host_re[1:-1]})"
+            self.regex = _lazy_re_compile(
+                r"^(?:[a-z0-9.+-]*)://"  # scheme is validated separately
+                r"(?:[^\s:@/]+(?::[^\s:@/]*)?@)?"  # user:pass authentication
+                r"(?:" + self.ipv4_re + "|" + self.ipv6_re + "|" + host_re + ")"
+                r"(?::[0-9]{1,5})?"  # port
+                r"(?:[/?#][^\s]*)?"  # resource path
+                r"\Z",
+                re.IGNORECASE,
+            )
 
     def __call__(self, value):
         if not isinstance(value, str) or len(value) > self.max_length:
