@@ -15,12 +15,13 @@ from django.contrib.sessions.backends.cache import SessionStore as CacheSession
 from django.contrib.sessions.backends.cached_db import SessionStore as CacheDBSession
 from django.contrib.sessions.backends.db import SessionStore as DatabaseSession
 from django.contrib.sessions.backends.file import SessionStore as FileSession
+from django.contrib.sessions.backends.hashed_db import SessionStore as HashedDBSession
 from django.contrib.sessions.backends.signed_cookies import (
     SessionStore as CookieSession,
 )
 from django.contrib.sessions.exceptions import InvalidSessionKey, SessionInterrupted
 from django.contrib.sessions.middleware import SessionMiddleware
-from django.contrib.sessions.models import Session
+from django.contrib.sessions.models import HashedSession, Session
 from django.contrib.sessions.serializers import JSONSerializer
 from django.core import management
 from django.core.cache import caches
@@ -658,6 +659,101 @@ class SessionTestsMixin:
             await s1.asave()
 
         self.assertEqual(await s1.aload(), {})
+
+
+@override_settings(SESSION_ENGINE="django.contrib.sessions.backends.hashed_db")
+class HashedDatabaseSessionTests(TestCase):
+    def test_cookie_round_trip(self):
+        def increment(request):
+            request.session["visits"] = request.session.get("visits", 0) + 1
+            return HttpResponse(str(request.session["visits"]))
+
+        middleware = SessionMiddleware(increment)
+        factory = RequestFactory()
+        response = middleware(factory.get("/"))
+        cookie = response.cookies[settings.SESSION_COOKIE_NAME].value
+        stored = HashedSession.objects.get()
+        self.assertNotEqual(cookie, stored.pk)
+        self.assertEqual(stored.get_decoded(), {"visits": 1})
+        for key, expected in ((cookie, b"2"), (stored.pk, b"1")):
+            request = factory.get("/")
+            request.COOKIES[settings.SESSION_COOKIE_NAME] = key
+            self.assertEqual(middleware(request).content, expected)
+
+    def test_clear_expired(self):
+        for backend in (DatabaseSession, HashedDBSession):
+            expired = backend()
+            expired.set_expiry(-60)
+            expired.create()
+            active = backend()
+            active.create()
+            management.call_command("clearsessions")
+            self.assertFalse(backend().exists(expired.session_key))
+            self.assertTrue(backend().exists(active.session_key))
+
+    def test_update_after_deletion(self):
+        session = HashedDBSession()
+        session["visits"] = 1
+        session.save()
+        other = HashedDBSession(session.session_key)
+        other["visits"] = 2
+        session.flush()
+        with self.assertRaises(UpdateError):
+            other.save()
+        self.assertFalse(HashedSession.objects.exists())
+
+    def test_rollback_isolation(self):
+        current = HashedDBSession()
+        current["visits"] = 1
+        current.save()
+        row = HashedSession.objects.get()
+        for key in (row.pk, current.session_key):
+            with self.subTest(key=key):
+                self.assertEqual(DatabaseSession(key).load(), {})
+                DatabaseSession().delete(key)
+        self.assertEqual(HashedDBSession(current.session_key).load(), {"visits": 1})
+
+    async def test_cleanup_both_tables(self):
+        for backend in (DatabaseSession, HashedDBSession):
+            expired = backend()
+            await expired.aset_expiry(-60)
+            await expired.acreate()
+            await backend().acreate()
+        await HashedDBSession.aclear_expired()
+        self.assertEqual(await Session.objects.acount(), 1)
+        self.assertEqual(await HashedSession.objects.acount(), 1)
+
+    def test_legacy_session_and_rotation(self):
+        legacy = DatabaseSession()
+        legacy["visits"] = 1
+        legacy.save()
+        session = HashedDBSession(legacy.session_key)
+        self.assertEqual(session["visits"], 1)
+        session["visits"] = 2
+        session.save()
+        self.assertEqual(DatabaseSession(legacy.session_key)["visits"], 2)
+        session.cycle_key()
+        self.assertFalse(session.exists(legacy.session_key))
+        self.assertTrue(session.exists(session.session_key))
+        self.assertEqual(HashedDBSession(session.session_key)["visits"], 2)
+        session.flush()
+        self.assertFalse(HashedSession.objects.exists())
+
+    async def test_async_lifecycle(self):
+        session = HashedDBSession()
+        await session.aset("visits", 1)
+        await session.asave()
+        cookie = session.session_key
+        stored = await HashedSession.objects.aget()
+        self.assertNotEqual(stored.pk, cookie)
+        self.assertEqual(await HashedDBSession(stored.pk).aload(), {})
+        reloaded = HashedDBSession(cookie)
+        self.assertEqual(await reloaded.aget("visits"), 1)
+        await reloaded.acycle_key()
+        self.assertFalse(await reloaded.aexists(cookie))
+        self.assertTrue(await reloaded.aexists(reloaded.session_key))
+        await reloaded.aflush()
+        self.assertFalse(await HashedSession.objects.aexists())
 
 
 class DatabaseSessionTests(SessionTestsMixin, TestCase):

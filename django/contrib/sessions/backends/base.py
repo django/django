@@ -194,16 +194,19 @@ class SessionBase:
         except AttributeError:
             return True
 
+    def _random_session_key(self):
+        return get_random_string(32, VALID_KEY_CHARS)
+
     def _get_new_session_key(self):
         "Return session key that isn't being used."
         while True:
-            session_key = get_random_string(32, VALID_KEY_CHARS)
+            session_key = self._random_session_key()
             if not self.exists(session_key):
                 return session_key
 
     async def _aget_new_session_key(self):
         while True:
-            session_key = get_random_string(32, VALID_KEY_CHARS)
+            session_key = self._random_session_key()
             if not await self.aexists(session_key):
                 return session_key
 

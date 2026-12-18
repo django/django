@@ -45,7 +45,33 @@ If you want to use a database-backed session, you need to add
 ``'django.contrib.sessions'`` to your :setting:`INSTALLED_APPS` setting.
 
 Once you have configured your installation, run ``manage.py migrate``
-to install the single database table that stores session data.
+to create the session tables.
+
+.. _hashed-db-sessions:
+
+Storing hashes of database session keys
+---------------------------------------
+
+.. versionadded:: 6.2
+
+To store a hash of each new session key, run ``manage.py migrate`` and set
+:setting:`SESSION_ENGINE` in your settings file::
+
+    SESSION_ENGINE = "django.contrib.sessions.backends.hashed_db"
+
+The browser keeps the original session key. Django uses its hash to look up
+the session in ``django_hashed_session``. This keeps the cookie value out of
+the table. The session data itself isn't encrypted.
+
+The migration creates the extra table even if you use the default database
+backend. Existing sessions in ``django_session`` keep their original keys
+until they expire or Django rotates their keys. Use the configured
+``SessionStore`` to look up sessions by cookie value.
+
+Switch all application instances together. If you switch back to the default
+database backend, users with sessions in ``django_hashed_session`` may need
+to sign in again. Before switching to ``hashed_db`` again, clear the remaining
+rows in that table to prevent old sessions from resuming.
 
 .. _cached-sessions-backend:
 
@@ -765,7 +791,9 @@ Technical details
 * The session dictionary accepts any :mod:`json` serializable value when using
   :class:`~django.contrib.sessions.serializers.JSONSerializer`.
 
-* Session data is stored in a database table named ``django_session`` .
+* The default database backend stores sessions in ``django_session``. The
+  :ref:`hashed database backend <hashed-db-sessions>` stores new sessions in
+  ``django_hashed_session`` and clears expired sessions from both tables.
 
 * Django only sends a cookie if it needs to. If you don't set any session
   data, it won't send a session cookie.

@@ -29,23 +29,30 @@ class SessionStore(SessionBase):
     def model(self):
         return self.get_model_class()
 
+    def _model_and_key(self, session_key):
+        return self.model, session_key
+
     def _get_session_from_db(self):
+        model, key = self._model_and_key(self.session_key)
         try:
-            return self.model.objects.get(
-                session_key=self.session_key, expire_date__gt=timezone.now()
+            return model.objects.get(
+                session_key=key,
+                expire_date__gt=timezone.now(),
             )
-        except (self.model.DoesNotExist, SuspiciousOperation) as e:
+        except (model.DoesNotExist, SuspiciousOperation) as e:
             if isinstance(e, SuspiciousOperation):
                 logger = logging.getLogger("django.security.%s" % e.__class__.__name__)
                 logger.warning(str(e))
             self._session_key = None
 
     async def _aget_session_from_db(self):
+        model, key = self._model_and_key(self.session_key)
         try:
-            return await self.model.objects.aget(
-                session_key=self.session_key, expire_date__gt=timezone.now()
+            return await model.objects.aget(
+                session_key=key,
+                expire_date__gt=timezone.now(),
             )
-        except (self.model.DoesNotExist, SuspiciousOperation) as e:
+        except (model.DoesNotExist, SuspiciousOperation) as e:
             if isinstance(e, SuspiciousOperation):
                 logger = logging.getLogger("django.security.%s" % e.__class__.__name__)
                 logger.warning(str(e))
@@ -60,10 +67,12 @@ class SessionStore(SessionBase):
         return self.decode(s.session_data) if s else {}
 
     def exists(self, session_key):
-        return self.model.objects.filter(session_key=session_key).exists()
+        model, key = self._model_and_key(session_key)
+        return model.objects.filter(session_key=key).exists()
 
     async def aexists(self, session_key):
-        return await self.model.objects.filter(session_key=session_key).aexists()
+        model, key = self._model_and_key(session_key)
+        return await model.objects.filter(session_key=key).aexists()
 
     def create(self):
         while True:
@@ -97,16 +106,18 @@ class SessionStore(SessionBase):
         current session state. Intended to be used for saving the session data
         to the database.
         """
-        return self.model(
-            session_key=self._get_or_create_session_key(),
+        model, key = self._model_and_key(self._get_or_create_session_key())
+        return model(
+            session_key=key,
             session_data=self.encode(data),
             expire_date=self.get_expiry_date(),
         )
 
     async def acreate_model_instance(self, data):
         """See create_model_instance()."""
-        return self.model(
-            session_key=await self._aget_or_create_session_key(),
+        model, key = self._model_and_key(await self._aget_or_create_session_key())
+        return model(
+            session_key=key,
             session_data=self.encode(data),
             expire_date=await self.aget_expiry_date(),
         )
@@ -121,7 +132,7 @@ class SessionStore(SessionBase):
             return self.create()
         data = self._get_session(no_load=must_create)
         obj = self.create_model_instance(data)
-        using = router.db_for_write(self.model, instance=obj)
+        using = router.db_for_write(type(obj), instance=obj)
         try:
             with transaction.atomic(using=using):
                 obj.save(
@@ -142,7 +153,7 @@ class SessionStore(SessionBase):
             return await self.acreate()
         data = await self._aget_session(no_load=must_create)
         obj = await self.acreate_model_instance(data)
-        using = router.db_for_write(self.model, instance=obj)
+        using = router.db_for_write(type(obj), instance=obj)
         try:
             # This code MUST run in a transaction, so it requires
             # @sync_to_async wrapping until transaction.atomic() supports
@@ -171,9 +182,10 @@ class SessionStore(SessionBase):
             if self.session_key is None:
                 return
             session_key = self.session_key
+        model, key = self._model_and_key(session_key)
         try:
-            self.model.objects.get(session_key=session_key).delete()
-        except self.model.DoesNotExist:
+            model.objects.get(session_key=key).delete()
+        except model.DoesNotExist:
             pass
 
     async def adelete(self, session_key=None):
@@ -181,10 +193,11 @@ class SessionStore(SessionBase):
             if self.session_key is None:
                 return
             session_key = self.session_key
+        model, key = self._model_and_key(session_key)
         try:
-            obj = await self.model.objects.aget(session_key=session_key)
+            obj = await model.objects.aget(session_key=key)
             await obj.adelete()
-        except self.model.DoesNotExist:
+        except model.DoesNotExist:
             pass
 
     @classmethod
