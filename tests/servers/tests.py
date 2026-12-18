@@ -42,7 +42,11 @@ class LiveServerBase(LiveServerTestCase):
     fixtures = ["testdata.json"]
 
     def urlopen(self, url):
-        return urlopen(self.live_server_url + url)
+        try:
+            return urlopen(self.live_server_url + url)
+        except HTTPError as e:
+            e.close()
+            raise
 
 
 class CloseConnectionTestServer(ThreadedWSGIServer):

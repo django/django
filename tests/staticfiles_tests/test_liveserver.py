@@ -5,6 +5,7 @@ django.test.LiveServerTestCase.
 """
 
 import os
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -65,7 +66,11 @@ class StaticLiveServerChecks(LiveServerBase):
 
 class StaticLiveServerView(LiveServerBase):
     def urlopen(self, url):
-        return urlopen(self.live_server_url + url)
+        try:
+            return urlopen(self.live_server_url + url)
+        except HTTPError as e:
+            e.close()
+            raise
 
     # The test is going to access a static file stored in this application.
     @modify_settings(INSTALLED_APPS={"append": "staticfiles_tests.apps.test"})
