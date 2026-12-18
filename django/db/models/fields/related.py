@@ -2069,6 +2069,28 @@ class ManyToManyField(RelatedField):
             ):
                 setattr(self, cache_attr, getattr(f, attr))
                 return getattr(self, cache_attr)
+        if link_field_name is not None:
+            raise exceptions.FieldError(
+                "The through model '%s' of ManyToManyField '%s.%s' has no "
+                "field named '%s' pointing to '%s'."
+                % (
+                    self.remote_field.through._meta.label,
+                    self.model._meta.label,
+                    self.name,
+                    link_field_name,
+                    related.related_model._meta.label,
+                )
+            )
+        raise exceptions.FieldError(
+            "The through model '%s' of ManyToManyField '%s.%s' has no "
+            "foreign key to '%s'."
+            % (
+                self.remote_field.through._meta.label,
+                self.model._meta.label,
+                self.name,
+                related.related_model._meta.label,
+            )
+        )
 
     def _get_m2m_reverse_attr(self, related, attr):
         """
