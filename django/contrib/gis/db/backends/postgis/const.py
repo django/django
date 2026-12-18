@@ -6,7 +6,7 @@ PostGIS to GDAL conversion constant definitions
 GDAL_TO_POSTGIS = [None, 4, 6, 5, 8, 7, 10, 11, None, None, None, None]
 
 # Lookup to convert pixel type values from PostGIS to GDAL
-POSTGIS_TO_GDAL = [1, 1, 1, 3, 1, 3, 2, 5, 4, None, 6, 7, None, None]
+POSTGIS_TO_GDAL = [1, 1, 1, None, 1, 3, 2, 5, 4, None, 6, 7, None, None]
 
 # Struct pack structure for raster header, the raster header has the
 # following structure:
@@ -61,3 +61,4 @@ STRUCT_SIZE = {
 # https://trac.osgeo.org/postgis/wiki/WKTRaster/RFC/RFC1_V0SerialFormat#Pixeltypeandstorageflag
 BANDTYPE_PIXTYPE_MASK = 0x0F
 BANDTYPE_FLAG_HASNODATA = 1 << 6
+BANDTYPE_FLAG_OFFLINE = 1 << 7
