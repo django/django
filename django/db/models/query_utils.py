@@ -115,6 +115,34 @@ class Q(tree.Node):
         query.promote_joins(joins)
         return clause
 
+    def prefix_references(self, prefix):
+        def prefix_value(value):
+            if isinstance(value, models.F):
+                value = value.copy()
+                value.name = f"{prefix}{value.name}"
+            elif isinstance(value, models.QuerySet):
+                value = value.all()
+                value.query = value.query.prefix_references(prefix)
+            elif hasattr(value, "prefix_references"):
+                return value.prefix_references(prefix)
+            elif isinstance(value, (list, tuple)):
+                # Lookups such as __in and __range can contain expressions.
+                values = (prefix_value(item) for item in value)
+                if hasattr(type(value), "_make"):  # namedtuple
+                    return type(value)(*values)
+                return type(value)(values)
+            return value
+
+        clone = self.create(connector=self.connector, negated=self.negated)
+        for child in self.children:
+            if isinstance(child, tuple):
+                lookup, value = child
+                child = (f"{prefix}{lookup}", prefix_value(value))
+            else:
+                child = prefix_value(child)
+            clone.children.append(child)
+        return clone
+
     def replace_expressions(self, replacements):
         if not replacements:
             return self
