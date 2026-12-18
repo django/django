@@ -3,6 +3,7 @@ from django.contrib.messages.storage import default_storage
 
 __all__ = (
     "add_message",
+    "clear_messages",
     "get_messages",
     "get_level",
     "set_level",
@@ -38,6 +39,24 @@ def add_message(request, level, message, extra_tags="", fail_silently=False):
             )
     else:
         return messages.add(level, message, extra_tags)
+
+
+def clear_messages(request):
+    """
+    Remove all messages from the message storage on the request.
+
+    Return ``True`` if messages were cleared, or ``False`` if the messages
+    middleware isn't installed.
+    """
+    try:
+        messages = request._messages
+    except AttributeError:
+        if not hasattr(request, "META"):
+            raise
+        return False
+
+    messages.clear()
+    return True
 
 
 def get_messages(request):
