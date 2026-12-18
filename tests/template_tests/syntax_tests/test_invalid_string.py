@@ -76,6 +76,20 @@ class InvalidStringTests(SimpleTestCase):
         output = template.render(Context({"object": ContextObject()}))
         self.assertEqual(output, "INVALID: object.method")
 
+    def test_invalidstr_silent_property_failure(self):
+        class SilentFailure(Exception):
+            silent_variable_failure = True
+
+        class ContextObject:
+            @property
+            def value(self):
+                raise SilentFailure
+
+        engine = Engine(string_if_invalid="INVALID: %s")
+        template = engine.from_string("{{ item.value }}")
+        output = template.render(Context({"item": ContextObject()}))
+        self.assertEqual(output, "INVALID: item.value")
+
     @setup(
         {
             "invalidstr07": (
