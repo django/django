@@ -14,6 +14,7 @@ from django.contrib.gis.gdal.driver import Driver
 from django.contrib.gis.geos import GEOSGeometry
 from django.contrib.gis.measure import D
 from django.contrib.gis.shortcuts import numpy
+from django.core.exceptions import ValidationError
 from django.db import connection
 from django.db.models import F, Func, Q
 from django.forms import modelform_factory
@@ -116,6 +117,114 @@ class RasterFieldTest(TransactionTestCase):
             band = band.flatten().tolist()
         self.assertEqual(band, [no_data])
         self.assertEqual(r.rast.bands[0].nodata_value, no_data)
+
+    def test_deserialize_unsupported_signed_byte(self):
+        with connection.cursor() as cursor:
+            cursor.execute("""
+                SELECT ST_AsBinary(
+                    ST_AddBand(
+                        ST_MakeEmptyRaster(
+                            2, 2, 0, 0, 1, -1, 0, 0, 4326
+                        ),
+                        '8BSI'::text,
+                        -5::double precision,
+                        -128::double precision
+                    )
+                )
+                """)
+            raster = bytes(cursor.fetchone()[0]).hex()
+
+        from django.contrib.gis.db.backends.postgis.pgraster import (
+            from_pgraster,
+        )
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "Unsupported PostGIS raster pixel type: 3.",
+        ):
+            from_pgraster(raster)
+
+    def test_deserialize_unsupported_pixel_types(self):
+        from django.contrib.gis.db.backends.postgis.const import (
+            POSTGIS_HEADER_STRUCTURE,
+        )
+        from django.contrib.gis.db.backends.postgis.pgraster import (
+            from_pgraster,
+            pack,
+        )
+
+        header = pack(
+            POSTGIS_HEADER_STRUCTURE,
+            (1, 0, 1, 1, -1, 0, 0, 0, 0, 4326, 1, 1),
+        ).hex()
+
+        for pixeltype in (3, 9, 12, 13, 14, 15):
+            with self.subTest(pixeltype=pixeltype):
+                with self.assertRaisesMessage(
+                    ValidationError,
+                    f"Unsupported PostGIS raster pixel type: {pixeltype}.",
+                ):
+                    from_pgraster(header + bytes([pixeltype]).hex())
+
+    def test_deserialize_out_of_database_band(self):
+        from django.contrib.gis.db.backends.postgis.const import (
+            BANDTYPE_FLAG_OFFLINE,
+            POSTGIS_HEADER_STRUCTURE,
+        )
+        from django.contrib.gis.db.backends.postgis.pgraster import (
+            from_pgraster,
+            pack,
+        )
+
+        header = pack(
+            POSTGIS_HEADER_STRUCTURE,
+            (1, 0, 1, 1, -1, 0, 0, 0, 0, 4326, 1, 1),
+        ).hex()
+
+        band = bytes([BANDTYPE_FLAG_OFFLINE | 4]).hex()
+
+        with self.assertRaisesMessage(
+            ValidationError,
+            "Out-of-database raster bands are not supported.",
+        ):
+            from_pgraster(header + band)
+
+    def test_deserialize_sub_byte_pixel_types(self):
+        from django.contrib.gis.db.backends.postgis.pgraster import (
+            from_pgraster,
+        )
+
+        for pixeltype, maximum in (
+            ("1BB", 1),
+            ("2BUI", 3),
+            ("4BUI", 15),
+        ):
+            with self.subTest(pixeltype=pixeltype):
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        SELECT ST_AsBinary(
+                            ST_AddBand(
+                                ST_MakeEmptyRaster(
+                                    2, 2, 0, 0, 1, -1, 0, 0, 4326
+                                ),
+                                %s::text,
+                                %s::double precision,
+                                0::double precision
+                            )
+                        )
+                        """,
+                        [pixeltype, maximum],
+                    )
+                    raster = bytes(cursor.fetchone()[0]).hex()
+
+                result = from_pgraster(raster)
+                self.assertEqual(result["datatype"], 1)
+                self.assertEqual(
+                    result["bands"][0]["data"],
+                    bytes([maximum] * 4),
+                )
+                self.assertEqual(result["bands"][0]["nodata_value"], 0)
 
     def test_model_creation(self):
         """
