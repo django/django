@@ -701,3 +701,65 @@ class ModelInheritanceTest(TestCase):
         Senator.objects.create()
         Senator.objects.update(title="senator 1")
         self.assertEqual(Senator.objects.get().title, "senator 1")
+
+    def test_defer_fetch_peers_custom_primary_key(self):
+        Place.objects.create(name="Unrelated", address="111 Main")
+        ParkingLot3.objects.create(name="Lot 1", address="123 First")
+        ParkingLot3.objects.create(name="Lot 2", address="456 Second")
+
+        lot1, lot2 = (
+            ParkingLot3.objects.fetch_mode(FETCH_PEERS).defer("name").order_by("pk")
+        )
+        with self.assertNumQueries(1):
+            self.assertEqual(lot1.name, "Lot 1")
+        with self.assertNumQueries(0):
+            self.assertEqual(lot2.name, "Lot 2")
+
+        lot1, lot2 = (
+            ParkingLot3.objects.fetch_mode(FETCH_PEERS)
+            .only("primary_key")
+            .order_by("pk")
+        )
+        with self.assertNumQueries(1):
+            self.assertEqual(lot1.name, "Lot 1")
+        with self.assertNumQueries(0):
+            self.assertEqual(lot2.name, "Lot 2")
+
+    def test_defer_fetch_peers_custom_primary_key_no_matching_parent_pk(self):
+        DerivedM.objects.create(
+            customPK=100, base_name="Base 1", derived_name="Derived 1"
+        )
+        DerivedM.objects.create(
+            customPK=200, base_name="Base 2", derived_name="Derived 2"
+        )
+
+        d1, d2 = (
+            DerivedM.objects.fetch_mode(FETCH_PEERS).defer("base_name").order_by("pk")
+        )
+        with self.assertNumQueries(1):
+            self.assertEqual(d1.base_name, "Base 1")
+        with self.assertNumQueries(0):
+            self.assertEqual(d2.base_name, "Base 2")
+
+    def test_defer_fetch_peers_multiple_inheritance(self):
+        Politician.objects.create(title="Unrelated 1")
+        Politician.objects.create(title="Unrelated 2")
+        Congressman.objects.create(state="PA", name="John", title="Representative 1")
+        Congressman.objects.create(state="NY", name="Jane", title="Representative 2")
+
+        c1, c2 = (
+            Congressman.objects.fetch_mode(FETCH_PEERS).defer("title").order_by("pk")
+        )
+        with self.assertNumQueries(1):
+            self.assertEqual(c1.title, "Representative 1")
+        with self.assertNumQueries(0):
+            self.assertEqual(c2.title, "Representative 2")
+
+        Senator.objects.create(state="CA", name="Alice", title="Senator 1")
+        Senator.objects.create(state="TX", name="Bob", title="Senator 2")
+
+        s1, s2 = Senator.objects.fetch_mode(FETCH_PEERS).defer("title").order_by("pk")
+        with self.assertNumQueries(1):
+            self.assertEqual(s1.title, "Senator 1")
+        with self.assertNumQueries(0):
+            self.assertEqual(s2.title, "Senator 2")
