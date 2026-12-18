@@ -28,6 +28,7 @@ from .models import (
     BookWithCustomPK,
     BookWithOptionalAltEditor,
     ClassyMexicanRestaurant,
+    Contestant,
     CustomPrimaryKey,
     Location,
     Membership,
@@ -1855,6 +1856,59 @@ class ModelFormsetTest(TestCase):
         # Must be exactly ("pk",), not ("pk", "pk").
         self.assertEqual(queryset.query.order_by, ("pk",))
         self.assertIs(queryset.totally_ordered, True)
+
+    def test_prevent_duplicates_unique_constraint_violation_error_message(self):
+        FormSet = modelformset_factory(Team, fields="__all__", extra=2)
+        data = {
+            "form-TOTAL_FORMS": 2,
+            "form-INITIAL_FORMS": 0,
+            "form-MAX_NUM_FORMS": "",
+            "form-0-name": "Dynamos",
+            "form-1-name": "Dynamos",
+        }
+        formset = FormSet(data)
+        self.assertFalse(formset.is_valid())
+        self.assertEqual(
+            formset._non_form_errors, ["A team with this name already exists."]
+        )
+
+    def test_prevent_duplicates_unique_constraint_on_unique_field(self):
+        FormSet = modelformset_factory(Contestant, fields="__all__", extra=2)
+        data = {
+            "form-TOTAL_FORMS": 2,
+            "form-INITIAL_FORMS": 0,
+            "form-MAX_NUM_FORMS": "",
+            "form-0-email": "team@example.com",
+            "form-0-event": "Club Cup",
+            "form-0-number": "1",
+            "form-1-email": "team@example.com",
+            "form-1-event": "Club Cup",
+            "form-1-number": "2",
+        }
+        formset = FormSet(data)
+        self.assertFalse(formset.is_valid())
+        self.assertEqual(
+            formset._non_form_errors, ["This email is already registered."]
+        )
+
+    def test_prevent_duplicates_unique_constraint_on_unique_together_fields(self):
+        FormSet = modelformset_factory(Contestant, fields="__all__", extra=2)
+        data = {
+            "form-TOTAL_FORMS": 2,
+            "form-INITIAL_FORMS": 0,
+            "form-MAX_NUM_FORMS": "",
+            "form-0-email": "first@example.com",
+            "form-0-event": "Club Cup",
+            "form-0-number": "1",
+            "form-1-email": "second@example.com",
+            "form-1-event": "Club Cup",
+            "form-1-number": "1",
+        }
+        formset = FormSet(data)
+        self.assertFalse(formset.is_valid())
+        self.assertEqual(
+            formset._non_form_errors, ["This number is taken for this event."]
+        )
 
     def test_prevent_duplicates_from_with_the_same_formset(self):
         FormSet = modelformset_factory(Product, fields="__all__", extra=2)
