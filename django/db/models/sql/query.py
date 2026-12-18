@@ -1887,6 +1887,62 @@ class Query(BaseExpression):
                 break
         return path, final_field, targets, names[pos + 1 :]
 
+    def _resolve_joins(self, names, opts, allow_many=True):
+        """
+        Resolve field names and transforms without adding joins to the query.
+        """
+        # The transform can't be applied yet, as joins must be trimmed later.
+        # To avoid making every caller of this method look up transforms
+        # directly, compute transforms here and create a partial that converts
+        # fields to the appropriate wrapped version.
+
+        def final_transformer(field, alias):
+            if not self.alias_cols:
+                alias = None
+            return field.get_col(alias)
+
+        # Try resolving all the names as fields first. If there's an error,
+        # treat trailing names as lookups until a field can be resolved.
+        last_field_exception = None
+        for pivot in range(len(names), 0, -1):
+            try:
+                path, final_field, targets, _ = self.names_to_path(
+                    names[:pivot],
+                    opts,
+                    allow_many,
+                    fail_on_missing=True,
+                )
+            except FieldError as exc:
+                if pivot == 1:
+                    # The first item cannot be a lookup, so it's safe
+                    # to raise the field error here.
+                    raise
+                else:
+                    last_field_exception = exc
+            else:
+                # The transforms are the remaining items that couldn't be
+                # resolved into fields.
+                transforms = names[pivot:]
+                break
+        for name in transforms:
+
+            def transform(field, alias, *, name, previous):
+                try:
+                    wrapped = previous(field, alias)
+                    return self.try_transform(wrapped, name)
+                except FieldError:
+                    # FieldError is raised if the transform doesn't exist.
+                    if isinstance(final_field, Field) and last_field_exception:
+                        raise last_field_exception
+                    else:
+                        raise
+
+            final_transformer = functools.partial(
+                transform, name=name, previous=final_transformer
+            )
+            final_transformer.has_transforms = True
+        return path, final_field, targets, final_transformer
+
     def setup_joins(
         self,
         names,
@@ -1923,56 +1979,9 @@ class Query(BaseExpression):
         key field for example).
         """
         joins = [alias]
-        # The transform can't be applied yet, as joins must be trimmed later.
-        # To avoid making every caller of this method look up transforms
-        # directly, compute transforms here and create a partial that converts
-        # fields to the appropriate wrapped version.
-
-        def final_transformer(field, alias):
-            if not self.alias_cols:
-                alias = None
-            return field.get_col(alias)
-
-        # Try resolving all the names as fields first. If there's an error,
-        # treat trailing names as lookups until a field can be resolved.
-        last_field_exception = None
-        for pivot in range(len(names), 0, -1):
-            try:
-                path, final_field, targets, rest = self.names_to_path(
-                    names[:pivot],
-                    opts,
-                    allow_many,
-                    fail_on_missing=True,
-                )
-            except FieldError as exc:
-                if pivot == 1:
-                    # The first item cannot be a lookup, so it's safe
-                    # to raise the field error here.
-                    raise
-                else:
-                    last_field_exception = exc
-            else:
-                # The transforms are the remaining items that couldn't be
-                # resolved into fields.
-                transforms = names[pivot:]
-                break
-        for name in transforms:
-
-            def transform(field, alias, *, name, previous):
-                try:
-                    wrapped = previous(field, alias)
-                    return self.try_transform(wrapped, name)
-                except FieldError:
-                    # FieldError is raised if the transform doesn't exist.
-                    if isinstance(final_field, Field) and last_field_exception:
-                        raise last_field_exception
-                    else:
-                        raise
-
-            final_transformer = functools.partial(
-                transform, name=name, previous=final_transformer
-            )
-            final_transformer.has_transforms = True
+        path, final_field, targets, final_transformer = self._resolve_joins(
+            names, opts, allow_many=allow_many
+        )
         # Then, add the path to the query's joins. Note that we can't trim
         # joins at this stage - we will need the information about join type
         # of the trimmed joins.
@@ -2344,9 +2353,18 @@ class Query(BaseExpression):
                 if item in self.annotations:
                     continue
                 names_to_join = self.get_names_to_join(item)
-                # names_to_path() validates the lookup. A descriptive
-                # FieldError will be raise if it's not.
-                self.names_to_path(names_to_join, self.model._meta)
+                if expr := self.annotations.get(names_to_join[0]):
+                    for name in names_to_join[1:]:
+                        expr = self.try_transform(expr, name)
+                else:
+                    # _resolve_joins() validates the lookup, including
+                    # transforms, without adding joins to the query.
+                    _, _, targets, transform_function = self._resolve_joins(
+                        names_to_join, self.model._meta
+                    )
+                    if getattr(transform_function, "has_transforms", False):
+                        for target in targets:
+                            transform_function(target, None)
             elif not hasattr(item, "resolve_expression"):
                 errors.append(item)
             if getattr(item, "contains_aggregate", False):
