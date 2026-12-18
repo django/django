@@ -1,3 +1,4 @@
+asgiref
 pyenchant
 Sphinx>=8.2.0
 pydata-sphinx-theme
