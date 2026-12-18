@@ -1083,10 +1083,14 @@ Methods
     values you used in ``set_cookie()`` -- otherwise the cookie may not be
     deleted.
 
-.. method:: HttpResponse.close()
+.. method:: HttpResponse.close(request_finished=True)
 
     This method is called at the end of the request directly by the WSGI
     or ASGI server.
+
+    ``request_finished`` should indicate whether this is the end of the
+    request-response cycle, or the response being closed to be replaced
+    with another.
 
 .. method:: HttpResponse.write(content)
 
