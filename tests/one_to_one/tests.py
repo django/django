@@ -1,3 +1,5 @@
+from unittest import mock
+
 from django.core.exceptions import FieldFetchBlocked
 from django.db import IntegrityError, connection, transaction
 from django.db.models import FETCH_PEERS, FETCH_RAISE
@@ -14,11 +16,14 @@ from .models import (
     Pointer,
     RelatedModel,
     Restaurant,
+    SandBar,
     School,
     Target,
+    TikiBar,
     ToFieldPointer,
     UndergroundBar,
     Waiter,
+    get_sandbar_default,
 )
 
 
@@ -695,3 +700,73 @@ class OneToOneTests(TestCase):
             p1.restaurant._state.fetch_mode,
             FETCH_PEERS,
         )
+
+    def test_related_default_value(self):
+        # confirm self.p1.tikibar gives the default of None
+        self.assertIsNone(self.p1.tikibar)
+        # confirm normal behavior when tikibar exists
+        tiki = TikiBar.objects.create(place=self.p1)
+        self.assertEqual(self.p1.tikibar, tiki)
+
+    def test_related_default_callable(self):
+        # confirm self.p1.sandbar gives the callable default of DEFAULT_VALUE
+        self.assertEqual(self.p1.sandbar, "DEFAULT_VALUE")
+        # confirm normal behavior when sandbar exists
+        sandy = SandBar.objects.create(place=self.p1)
+        self.assertEqual(self.p1.sandbar, sandy)
+
+    def test_related_default_callable_called_each_time(self):
+        field = SandBar._meta.get_field("place")
+        with mock.patch.object(
+            field.remote_field, "related_default", side_effect=["first", "second"]
+        ) as mocked_default:
+            self.assertEqual(self.p1.sandbar, "first")
+            self.assertEqual(self.p1.sandbar, "second")
+        self.assertEqual(mocked_default.call_count, 2)
+
+    def test_related_default_hasattr(self):
+        self.assertTrue(hasattr(self.p1, "tikibar"))
+        self.assertTrue(hasattr(self.p1, "sandbar"))
+        self.assertFalse(hasattr(self.p2, "restaurant"))
+
+    def test_related_default_unsaved_instance(self):
+        place = Place(name="Unsaved", address="123 Main St")
+        self.assertIsNone(place.tikibar)
+        self.assertEqual(place.sandbar, "DEFAULT_VALUE")
+
+    def test_related_default_select_related(self):
+        with self.assertNumQueries(1):
+            place = Place.objects.select_related("tikibar", "sandbar").get(
+                pk=self.p1.pk
+            )
+            self.assertIsNone(place.tikibar)
+            self.assertEqual(place.sandbar, "DEFAULT_VALUE")
+
+    def test_related_default_prefetch_related(self):
+        with self.assertNumQueries(3):
+            place = Place.objects.prefetch_related("tikibar", "sandbar").get(
+                pk=self.p1.pk
+            )
+            self.assertIsNone(place.tikibar)
+            self.assertEqual(place.sandbar, "DEFAULT_VALUE")
+
+    def test_related_default_after_delete(self):
+        tiki = TikiBar.objects.create(place=self.p1)
+        self.assertEqual(self.p1.tikibar, tiki)
+        tiki.delete()
+        self.p1.refresh_from_db()
+        self.assertIsNone(self.p1.tikibar)
+
+    def test_related_default_deconstruct(self):
+        _, _, _, kwargs = Bar._meta.get_field("place").deconstruct()
+        self.assertNotIn("related_default", kwargs)
+
+        _, _, _, kwargs = TikiBar._meta.get_field("place").deconstruct()
+        self.assertIn("related_default", kwargs)
+        self.assertIsNone(kwargs["related_default"])
+
+        _, _, _, kwargs = SandBar._meta.get_field("place").deconstruct()
+        self.assertIs(kwargs["related_default"], get_sandbar_default)
+
+        cloned = TikiBar._meta.get_field("place").clone()
+        self.assertIsNone(cloned.remote_field.related_default)
