@@ -527,6 +527,8 @@ class In(FieldGetDbPrepValueIterableMixin, BuiltinLookup):
                     self.rhs_contains_none = True
                     rhs.discard(None)
             except TypeError:  # Unhashable items in self.rhs
+                rhs = list(self.rhs)
+                self.rhs_contains_none = any(r is None for r in rhs)
                 rhs = [r for r in self.rhs if r is not None]
 
             self.rhs = rhs
