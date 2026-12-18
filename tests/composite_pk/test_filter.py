@@ -467,6 +467,13 @@ class CompositePKFilterTests(TestCase):
         queryset = Comment.objects.filter(user__in=subquery)
         self.assertSequenceEqual(queryset, (self.comment_3,))
 
+    def test_exclude_comments_by_users_subquery(self):
+        subquery = User.objects.filter(pk=self.user_2.pk)
+        queryset = Comment.objects.exclude(user__in=subquery)
+        self.assertCountEqual(
+            queryset, [self.comment_1, self.comment_2, self.comment_4, self.comment_5]
+        )
+
     def test_cannot_cast_pk(self):
         msg = "Cast expression does not support composite primary keys."
         with self.assertRaisesMessage(ValueError, msg):
@@ -625,6 +632,29 @@ class CompositePKFilterTupleLookupFallbackTests(CompositePKFilterTests):
         )
         self.enterContext(feature_patch_1)
         self.enterContext(feature_patch_2)
+
+    def assert_combined_subquery_not_supported(self, subquery):
+        msg = "Filtering against a combined query is not supported."
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            list(Comment.objects.filter(user__in=subquery))
+
+    @skipUnlessDBFeature("supports_select_union")
+    def test_filter_comments_by_users_union(self):
+        qs1 = User.objects.filter(pk=self.user_1.pk)
+        qs2 = User.objects.filter(pk=self.user_2.pk)
+        self.assert_combined_subquery_not_supported(qs1.union(qs2))
+
+    @skipUnlessDBFeature("supports_select_intersection")
+    def test_filter_comments_by_users_intersection(self):
+        qs1 = User.objects.filter(pk=self.user_1.pk)
+        qs2 = User.objects.filter(tenant=self.tenant_1)
+        self.assert_combined_subquery_not_supported(qs1.intersection(qs2))
+
+    @skipUnlessDBFeature("supports_select_difference")
+    def test_filter_comments_by_users_difference(self):
+        qs1 = User.objects.filter(tenant=self.tenant_1)
+        qs2 = User.objects.filter(pk=self.user_2.pk)
+        self.assert_combined_subquery_not_supported(qs1.difference(qs2))
 
 
 class CompositePKExcludeNoneTests(TestCase):

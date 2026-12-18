@@ -8,6 +8,7 @@ from django.db.models import (
     F,
     IntegerField,
     OuterRef,
+    Q,
     Subquery,
     Transform,
     Value,
@@ -867,6 +868,15 @@ class QuerySetSetOperationTests(TestCase):
             with self.subTest(combinator=combinator):
                 with self.assertRaisesMessage(NotSupportedError, msg % combinator):
                     getattr(qs, combinator)(qs).get(num=2)
+
+    def test_complex_filter_unsupported_on_combined_qs(self):
+        qs = Number.objects.all()
+        combined = qs.union(qs)
+        msg = "Filtering against a combined query is not supported."
+        for filter_obj in (Q(num=2), {"num": 2}):
+            with self.subTest(filter_obj=filter_obj):
+                with self.assertRaisesMessage(NotSupportedError, msg):
+                    combined.complex_filter(filter_obj)
 
     def test_operator_on_combined_qs_error(self):
         qs = Number.objects.all()
