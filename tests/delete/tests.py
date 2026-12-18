@@ -487,6 +487,28 @@ class DeletionTests(TestCase):
         models.signals.post_delete.disconnect(log_post_delete)
         models.signals.pre_delete.disconnect(log_pre_delete)
 
+    def test_relational_post_delete_signals_do_not_make_additional_query(self):
+        relations = []
+
+        def access_foreign_relation(instance, **kwargs):
+            self.assertIs(type(instance), S)
+            self.assertIs(type(instance.r), R)
+            relations.append(instance.r.pk)
+
+        r = R.objects.create()
+        s = S.objects.create(r=r)
+        models.signals.post_delete.connect(access_foreign_relation, sender=S)
+
+        try:
+            S.objects.fetch_mode(models.FETCH_RAISE).select_related("r").filter(
+                id=s.id
+            ).delete()
+        finally:
+            models.signals.post_delete.disconnect(access_foreign_relation)
+
+        self.assertEqual(len(relations), 1)
+        self.assertEqual(relations[0], r.pk)
+
     def test_relational_post_delete_signals_happen_before_parent_object(self):
         deletions = []
 
