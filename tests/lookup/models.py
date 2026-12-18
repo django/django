@@ -109,3 +109,7 @@ class Freebie(models.Model):
         to_fields=["id", "product"],
         on_delete=models.CASCADE,
     )
+
+
+class ExampleData(models.Model):
+    data = models.JSONField(null=True)

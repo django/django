@@ -40,6 +40,7 @@ from django.utils.deprecation import (
 from .models import (
     Article,
     Author,
+    ExampleData,
     Freebie,
     Game,
     IsNullWithNoneAsRHS,
@@ -1283,6 +1284,12 @@ class LookupTests(TestCase):
                 Q(author__name=None) | Q(author__name=self.au1.name)
             ),
         )
+
+    def test_in_none_with_unhashable_item(self):
+        ExampleData.objects.create(data=None)
+        ExampleData.objects.create(data={"a": 1})
+        qs = ExampleData.objects.filter(data__in=[None, {"a": 1}])
+        assert {"data": None} in qs.values("data")
 
     def test_in_negated_none(self):
         articles = Article.objects.exclude(author__name__in=[None])
