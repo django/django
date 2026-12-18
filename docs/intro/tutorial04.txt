@@ -75,7 +75,7 @@ create a real version. Add the following to ``polls/views.py``:
     :caption: ``polls/views.py``
 
     from django.db.models import F
-    from django.http import HttpResponse, HttpResponseRedirect
+    from django.http import HttpResponse, HttpResponseNotAllowed, HttpResponseRedirect
     from django.shortcuts import get_object_or_404, render
     from django.urls import reverse
 
@@ -83,7 +83,18 @@ create a real version. Add the following to ``polls/views.py``:
 
 
     # ...
-    def vote(request, question_id):
+    def vote(request, question_id: int):
+        match request.method:
+            case "GET":
+                question = get_object_or_404(Question, pk=question_id)
+                return render(request, "polls/detail.html", {"question": question})
+            case "POST":
+                return save_vote(request, question_id)
+            case _:
+                return HttpResponseNotAllowed(["GET", "POST"])
+
+
+    def save_vote(request, question_id):
         question = get_object_or_404(Question, pk=question_id)
         try:
             selected_choice = question.choice_set.get(pk=request.POST["choice"])
@@ -104,6 +115,11 @@ create a real version. Add the following to ``polls/views.py``:
             # with POST data. This prevents data from being posted twice if a
             # user hits the Back button.
             return HttpResponseRedirect(reverse("polls:results", args=(question.id,)))
+
+The ``match`` statement chooses what to do based on the HTTP method. A GET
+request displays the form without changing anything. A POST request calls
+``save_vote()`` to process the submission. Other methods receive a 405 (Method
+Not Allowed) response.
 
 This code includes a few things we haven't covered yet in this tutorial:
 
