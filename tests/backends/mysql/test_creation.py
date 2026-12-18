@@ -58,25 +58,34 @@ class DatabaseCreationTests(SimpleTestCase):
                 _clone_db.assert_not_called()
 
     def test_clone_test_db_options_ordering(self):
-        creation = DatabaseCreation(connection)
-        mock_subprocess_call = mock.MagicMock()
-        mock_subprocess_call.returncode = 0
-        try:
-            saved_settings = connection.settings_dict
-            connection.settings_dict = {
-                "NAME": "source_db",
-                "USER": "",
-                "PASSWORD": "",
-                "PORT": "",
-                "HOST": "",
-                "ENGINE": "django.db.backends.mysql",
-                "OPTIONS": {
-                    "read_default_file": "my.cnf",
-                },
-            }
-            with mock.patch.object(subprocess, "Popen") as mocked_popen:
-                mocked_popen.return_value.__enter__.return_value = mock_subprocess_call
+        settings = {
+            "NAME": "source_db",
+            "USER": "",
+            "PASSWORD": "",
+            "PORT": "",
+            "HOST": "",
+            "ENGINE": "django.db.backends.mysql",
+            "OPTIONS": {"read_default_file": "my.cnf"},
+        }
+        for help_output, dump_options in (
+            (b"--set-gtid-purged[=name]", ["--set-gtid-purged=OFF"]),
+            (b"--gtid", []),
+        ):
+            with (
+                self.subTest(help_output=help_output),
+                mock.patch.object(
+                    subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, help_output),
+                ) as mocked_run,
+                mock.patch.object(subprocess, "Popen") as mocked_popen,
+            ):
+                creation = DatabaseCreation(mock.Mock(settings_dict=settings))
+                mocked_popen.return_value.__enter__.return_value.returncode = 0
                 creation._clone_db("source_db", "target_db")
+                mocked_run.assert_called_once_with(
+                    ["mysqldump", "--no-defaults", "--help"], capture_output=True
+                )
                 mocked_popen.assert_has_calls(
                     [
                         mock.call(
@@ -85,6 +94,7 @@ class DatabaseCreationTests(SimpleTestCase):
                                 "--defaults-file=my.cnf",
                                 "--routines",
                                 "--events",
+                                *dump_options,
                                 "source_db",
                             ],
                             stdout=subprocess.PIPE,
@@ -93,10 +103,11 @@ class DatabaseCreationTests(SimpleTestCase):
                         ),
                     ]
                 )
-        finally:
-            connection.settings_dict = saved_settings
 
-    def test_clone_test_db_subprocess_mysqldump_error(self):
+    @mock.patch.object(
+        subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"")
+    )
+    def test_clone_test_db_subprocess_mysqldump_error(self, mocked_run):
         creation = DatabaseCreation(connection)
         mock_subprocess_call = mock.MagicMock()
         mock_subprocess_call.returncode = 0
@@ -118,7 +129,10 @@ class DatabaseCreationTests(SimpleTestCase):
             err.getvalue(),
         )
 
-    def test_clone_test_db_subprocess_mysql_error(self):
+    @mock.patch.object(
+        subprocess, "run", return_value=subprocess.CompletedProcess([], 0, b"")
+    )
+    def test_clone_test_db_subprocess_mysql_error(self, mocked_run):
         creation = DatabaseCreation(connection)
         mock_subprocess_call = mock.MagicMock()
         mock_subprocess_call.returncode = 0
