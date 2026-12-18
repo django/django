@@ -5,7 +5,6 @@ from django.core.exceptions import EmptyResultSet
 from django.db import NotSupportedError, models
 from django.db.models.expressions import (
     ColPairs,
-    Exists,
     Func,
     ResolvedOuterRef,
     Subquery,
@@ -379,11 +378,6 @@ class TupleIn(TupleLookupMixin, In):
         if not rhs:
             raise EmptyResultSet
         if isinstance(rhs, Query):
-            if rhs.combinator:
-                raise NotSupportedError(
-                    "Composite __in lookups with combined querysets are not supported "
-                    "on this database backend."
-                )
             rhs_exprs = itertools.chain.from_iterable(
                 (
                     select_expr
@@ -396,7 +390,10 @@ class TupleIn(TupleLookupMixin, In):
             rhs.add_q(
                 models.Q(*[Exact(col, val) for col, val in zip(self.lhs, rhs_exprs)])
             )
-            return compiler.compile(Exists(rhs))
+            rhs = rhs.exists()
+            rhs.subquery = True
+            sql, params = compiler.compile(rhs)
+            return f"EXISTS{sql}", params
         elif not self.rhs_is_direct_value():
             return super(TupleLookupMixin, self).as_sql(compiler, connection)
 

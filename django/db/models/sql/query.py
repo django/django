@@ -1664,6 +1664,10 @@ class Query(BaseExpression):
         A preprocessor for the internal _add_q(). Responsible for doing final
         join promotion.
         """
+        if self.combinator:
+            raise NotSupportedError(
+                "Filtering against a combined query is not supported."
+            )
         # For join promotion this case is doing an AND for the added q_object
         # and existing conditions. So, any existing inner join forces the join
         # type to remain inner. Existing outer joins can however be demoted.
