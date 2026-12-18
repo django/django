@@ -120,6 +120,9 @@ class Q(tree.Node):
             if isinstance(value, models.F):
                 value = value.copy()
                 value.name = f"{prefix}{value.name}"
+            elif isinstance(value, models.QuerySet):
+                value = value.all()
+                value.query = value.query.prefix_references(prefix)
             elif hasattr(value, "prefix_references"):
                 return value.prefix_references(prefix)
             elif isinstance(value, (list, tuple)):
