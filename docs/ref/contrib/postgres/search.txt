@@ -140,8 +140,24 @@ order by relevancy:
     >>> Entry.objects.annotate(rank=SearchRank(vector, query)).order_by("-rank")
     <QuerySet [<Entry: Cheese on Toast recipes>, <Entry: Pizza recipes>]>
 
+``vector`` can also be the name of a field or annotation. A name that refers to
+a :class:`SearchVectorField` or to a search vector annotation is used as is.
+Any other name is wrapped in :class:`SearchVector`:
+
+.. code-block:: pycon
+
+    >>> Entry.objects.annotate(
+    ...     rank=SearchRank("search_vector", SearchQuery("cheese"))
+    ... ).order_by("-rank")
+
 See :ref:`postgresql-fts-weighting-queries` for an explanation of the
 ``weights`` parameter.
+
+.. versionchanged:: 6.2
+
+    Support for the name of a :class:`SearchVectorField` or of a search vector
+    annotation as ``vector`` was added. Previously, such a name was wrapped in
+    :class:`SearchVector`, which ranked the text form of the stored vector.
 
 Set the ``cover_density`` parameter to ``True`` to enable the cover density
 ranking, which means that the proximity of matching query terms is taken into
