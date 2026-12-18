@@ -2611,6 +2611,64 @@ class ExecuteFromCommandLine(SimpleTestCase):
                 self.assertEqual(err.getvalue(), "")
 
 
+class TemplateSizeLimit(AdminScriptTestCase):
+    template_path = os.path.join(custom_templates_dir, "project_template.tgz")
+
+    def start(self, command, target_dir, *args):
+        call_command(
+            command,
+            "sized_template",
+            target_dir,
+            *args,
+            template=self.template_path,
+            verbosity=0,
+        )
+
+    @mock.patch("django.utils.archive.get_size", return_value=60 * 1024 * 1024)
+    def test_default_size_limit(self, mocked_get_size):
+        for command, kind in (("startproject", "project"), ("startapp", "app")):
+            with self.subTest(command=command):
+                target_dir = os.path.join(self.test_dir, command)
+                msg = (
+                    f"{kind} template {self.template_path} extracts to 60.0 MB, "
+                    "more than the 50 MB limit. Use --size-limit to increase "
+                    "the limit for a template you trust."
+                )
+                with self.assertRaisesMessage(CommandError, msg):
+                    self.start(command, target_dir)
+                self.assertFalse(os.path.exists(os.path.join(target_dir, "run.py")))
+
+    @mock.patch("django.utils.archive.get_size", return_value=2 * 1024 * 1024)
+    def test_custom_size_limit(self, mocked_get_size):
+        with self.assertRaisesMessage(CommandError, "more than the 1 MB limit"):
+            self.start("startapp", self.test_dir, "--size-limit=1")
+        self.assertFalse(os.path.exists(os.path.join(self.test_dir, "run.py")))
+
+    @mock.patch("django.utils.archive.get_size", return_value=60 * 1024 * 1024)
+    def test_at_size_limit(self, mocked_get_size):
+        self.start("startproject", self.test_dir, "--size-limit=60")
+        self.assertTrue(os.path.exists(os.path.join(self.test_dir, "run.py")))
+
+    @mock.patch("django.utils.archive.get_size")
+    def test_zero_size_limit(self, mocked_get_size):
+        for command in ("startproject", "startapp"):
+            with self.subTest(command=command):
+                target_dir = os.path.join(self.test_dir, command)
+                self.start(command, target_dir, "--size-limit=0")
+                self.assertTrue(os.path.exists(os.path.join(target_dir, "run.py")))
+        mocked_get_size.assert_not_called()
+
+    def test_negative_size_limit(self):
+        msg = "--size-limit must be a non-negative integer."
+        with self.assertRaisesMessage(CommandError, msg):
+            self.start("startproject", self.test_dir, "--size-limit=-1")
+
+    def test_unrecognized_archive(self):
+        self.template_path = __file__
+        with self.assertRaisesMessage(CommandError, "Path not a recognized archive"):
+            self.start("startproject", self.test_dir)
+
+
 @override_settings(ROOT_URLCONF="admin_scripts.urls")
 class StartProject(LiveServerTestCase, AdminScriptTestCase):
     available_apps = [
