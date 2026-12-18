@@ -5,6 +5,7 @@ basis for other serializers.
 """
 
 from django.apps import apps
+from django.core.exceptions import FieldDoesNotExist
 from django.core.serializers import base
 from django.db import DEFAULT_DB_ALIAS, models
 from django.db.models import CompositePrimaryKey
@@ -171,7 +172,12 @@ class Deserializer(base.Deserializer):
                 # skip fields no longer on model
                 continue
 
-            field = Model._meta.get_field(field_name)
+            try:
+                field = Model._meta.get_field(field_name)
+            except FieldDoesNotExist as e:
+                raise base.DeserializationError.WithData(
+                    e, obj["model"], obj.get("pk"), field_value
+                ) from e
 
             # Handle M2M relations
             if field.remote_field and isinstance(
