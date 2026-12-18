@@ -1,5 +1,6 @@
 from datetime import datetime
 from operator import attrgetter
+from unittest.mock import patch
 
 from django.core.exceptions import FieldError
 from django.db.models import (
@@ -13,6 +14,7 @@ from django.db.models import (
     Max,
     OrderBy,
     OuterRef,
+    Q,
     Subquery,
     Value,
     When,
@@ -649,6 +651,41 @@ class OrderingTests(TestCase):
             OrderedByExpressionChild.objects.order_by("parent"),
             [c1, c2, c3],
         )
+
+    def test_order_by_related_conditional_expression(self):
+        parents = [
+            OrderedByExpression.objects.create(name=name) for name in ("a", "b", "c")
+        ]
+        children = [
+            OrderedByExpressionChild.objects.create(parent=parent) for parent in parents
+        ]
+        grandchildren = [
+            OrderedByExpressionGrandChild.objects.create(parent=child)
+            for child in children
+        ]
+        for condition in (
+            When(name="b", then=0),
+            When(~(Q(name="a") | Q(name="c")) & Q(name=F("name")), then=0),
+            When(name__in=[Upper("name"), F("name")], name="b", then=0),
+            When(name__range=(F("name"), "b"), name__gt="a", then=0),
+        ):
+            ordering = [Case(condition, default=1), "name"]
+            with (
+                self.subTest(condition=condition),
+                patch.object(OrderedByExpression._meta, "ordering", ordering),
+            ):
+                self.assertSequenceEqual(
+                    OrderedByExpressionGrandChild.objects.order_by("parent"),
+                    [grandchildren[1], grandchildren[0], grandchildren[2]],
+                )
+                self.assertSequenceEqual(
+                    OrderedByExpressionChild.objects.order_by("-parent"),
+                    [children[2], children[0], children[1]],
+                )
+                self.assertSequenceEqual(
+                    OrderedByExpression.objects.all(),
+                    [parents[1], parents[0], parents[2]],
+                )
 
     def test_order_by_grandparent_fk_with_expression_in_default_ordering(self):
         p3 = OrderedByExpression.objects.create(name="oBJ 3")
