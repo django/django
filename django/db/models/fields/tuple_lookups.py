@@ -379,6 +379,11 @@ class TupleIn(TupleLookupMixin, In):
         if not rhs:
             raise EmptyResultSet
         if isinstance(rhs, Query):
+            if rhs.combinator:
+                raise NotSupportedError(
+                    "Composite __in lookups with combined querysets are not supported "
+                    "on this database backend."
+                )
             rhs_exprs = itertools.chain.from_iterable(
                 (
                     select_expr
