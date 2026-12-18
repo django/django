@@ -641,12 +641,19 @@ Then, add the following required settings to your Django settings file:
   the site, or some other string that is unique to this Django instance, to
   prevent key collisions. Use an empty string if you don't care.
 
-``FetchFromCacheMiddleware`` caches GET and HEAD responses with status 200,
-where the request and response headers allow. Responses to requests for the
-same URL with different query parameters are considered to be unique pages and
-are cached separately. This middleware expects that a HEAD request is answered
-with the same response headers as the corresponding GET request; in which case
-it can return a cached GET response for HEAD request.
+The cache middleware caches ``GET``, ``HEAD``, and ``QUERY`` (:rfc:`10008`)
+responses with status 200, where the request and response headers allow.
+Responses to requests for the same URL with different query parameters are
+considered to be unique pages and are cached separately. A ``HEAD`` request may
+receive a cached ``GET`` response for the same URL when the response headers
+for both methods are the same. ``QUERY`` responses are cached separately from
+``GET`` and ``HEAD`` responses for the same URL and use a separate ``Vary``
+header list, so they can vary on different request headers. ``QUERY`` requests
+whose body exceeds :setting:`DATA_UPLOAD_MAX_MEMORY_SIZE` aren't cached.
+
+.. versionchanged:: 6.2
+
+    Caching of ``QUERY`` responses was added.
 
 Additionally, ``UpdateCacheMiddleware`` automatically sets a few headers in
 each :class:`~django.http.HttpResponse` which affect :ref:`downstream caches
@@ -705,8 +712,12 @@ multiplied by 60 seconds per minute.)
 The cache timeout set by ``cache_page`` takes precedence over the ``max-age``
 directive from the ``Cache-Control`` header.
 
-The per-view cache, like the per-site cache, is keyed off of the URL. If
-multiple URLs point at the same view, each URL will be cached separately.
+The per-view cache, like the per-site cache, uses the request URL and method to
+identify cache entries. Request headers named in the response's ``Vary`` header
+are also taken into account. For ``QUERY`` requests, the request content,
+``Content-Type``, and ``Content-Encoding`` are included in the cache key.
+``QUERY`` responses are cached separately from ``GET`` and ``HEAD`` responses.
+
 Continuing the ``my_view`` example, if your URLconf looks like this::
 
     urlpatterns = [
@@ -753,6 +764,10 @@ Additionally, ``cache_page`` automatically sets ``Cache-Control`` and
     middleware, ensure it runs before the response is cached. For example, when
     caching views containing CSRF-protected forms, follow
     :ref:`csrf-cache-page` to ensure the ``Vary`` header is set first.
+
+.. versionchanged:: 6.2
+
+    Caching of ``QUERY`` responses was added.
 
 Specifying per-view cache in the URLconf
 ----------------------------------------
