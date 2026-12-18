@@ -275,3 +275,25 @@ class CheckboxSelectMultipleTest(WidgetTest):
             'name="field" value="R" id="id_field_3">'
             "Ringo</label></div></div></fieldset></div>",
         )
+
+    def test_option_attrs(self):
+        self.check_html(
+            self.widget(
+                choices=self.beatles,
+                option_attrs={"option-attr": "test"},
+            ),
+            "beatles",
+            ["J"],
+            html="""
+            <div>
+            <div><label><input option-attr="test" checked type="checkbox"
+             name="beatles" value="J"> John</label></div>
+            <div><label><input option-attr="test" type="checkbox"
+             name="beatles" value="P"> Paul</label></div>
+            <div><label><input option-attr="test" type="checkbox"
+             name="beatles" value="G"> George</label></div>
+            <div><label><input option-attr="test" type="checkbox"
+             name="beatles" value="R"> Ringo</label></div>
+            </div>
+        """,
+        )
