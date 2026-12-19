@@ -266,6 +266,7 @@ class GenericForeignKeyDescriptor:
                 return rel_obj
             else:
                 rel_obj = None
+                self.field.delete_cached_value(instance)
 
         instance._state.fetch_mode.fetch(self, instance)
         return self.field.get_cached_value(instance)
