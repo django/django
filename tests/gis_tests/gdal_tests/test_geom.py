@@ -1,6 +1,8 @@
 import json
 import pickle
+from ctypes import c_ubyte
 from pathlib import Path
+from unittest import mock
 
 from django.contrib.gis.gdal import (
     CoordTransform,
@@ -116,6 +118,35 @@ class OGRGeomTest(SimpleTestCase, TestDataMixin):
             # Constructing w/WKB.
             geom2 = OGRGeometry(wkb)
             self.assertEqual(geom1, geom2)
+
+    def test_wkb_size_larger_than_c_int(self):
+        """
+        The WKB isn't truncated when its size doesn't fit in a C int (larger
+        than 2GB).
+        """
+        geom = OGRGeometry("POINT (1 2)")
+        wkb = bytes(geom.wkb)
+        # A C int truncates this size to 1.
+        large_size = 2**32 + 1
+
+        class BufferType:
+            # Allocate a buffer of the real size instead of large_size.
+            def __mul__(self, size):
+                self.size = size
+                return c_ubyte * len(wkb)
+
+        buffer_type = BufferType()
+        with (
+            mock.patch.object(
+                OGRGeometry,
+                "wkb_size",
+                new_callable=mock.PropertyMock,
+                return_value=large_size,
+            ),
+            mock.patch("django.contrib.gis.gdal.geometries.c_ubyte", buffer_type),
+        ):
+            self.assertEqual(bytes(geom.wkb), wkb)
+        self.assertEqual(buffer_type.size, large_size)
 
     def test_json(self):
         "Testing GeoJSON input/output."
