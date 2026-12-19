@@ -372,7 +372,7 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     def _configure_role(self, connection):
         if new_role := self.settings_dict["OPTIONS"].get("assume_role"):
             with connection.cursor() as cursor:
-                query = sql.SQL("SET ROLE {}").format(sql.Identifier(new_role))
+                query = sql.SQL("SET ROLE {role}").format(role=sql.Identifier(new_role))
                 cursor.execute(query)
             return True
         return False
