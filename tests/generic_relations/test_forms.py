@@ -252,6 +252,7 @@ class GenericInlineFormsetTests(TestCase):
         self.assertTrue(formset.is_valid())
         (new_obj,) = formset.save()
         self.assertEqual(new_obj.obj, instance)
+        self.assertQuerySetEqual(Formset(instance=instance).get_queryset(), [new_obj])
 
     def test_save_new_for_concrete(self):
         Formset = generic_inlineformset_factory(
