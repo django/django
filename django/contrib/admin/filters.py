@@ -392,7 +392,12 @@ class BooleanFieldListFilter(FieldListFilter):
 
 
 FieldListFilter.register(
-    lambda f: isinstance(f, models.BooleanField), BooleanFieldListFilter
+    lambda f: isinstance(f, models.BooleanField)
+    or (
+        isinstance(f, models.GeneratedField)
+        and isinstance(f.output_field, models.BooleanField)
+    ),
+    BooleanFieldListFilter,
 )
 
 
