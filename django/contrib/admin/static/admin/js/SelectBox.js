@@ -7,16 +7,17 @@
             const box = document.getElementById(id);
             SelectBox.cache[id] = [];
             const cache = SelectBox.cache[id];
-            for (const node of box.options) {
+            for (const [index, node] of Array.from(box.options).entries()) {
                 const group = getOptionGroupName(node);
                 cache.push({
                     group,
                     value: node.value,
                     text: node.text,
                     displayed: 1,
+                    order: index,
                 });
             }
-            // Only sort if there are any groups (to preserve existing behavior for non-grouped selects)
+            // Ungrouped options are already in their original order.
             if (cache.some((item) => item.group)) {
                 SelectBox.sort(id);
             }
@@ -75,15 +76,11 @@
             return cache.filter((node) => node.displayed === 0).length;
         },
         delete_from_cache: function (id, value) {
-            let delete_index = null;
             const cache = SelectBox.cache[id];
-            for (const [i, node] of cache.entries()) {
-                if (node.value === value) {
-                    delete_index = i;
-                    break;
-                }
+            const index = cache.findIndex((item) => item.value === value);
+            if (index !== -1) {
+                return cache.splice(index, 1)[0];
             }
-            cache.splice(delete_index, 1);
         },
         add_to_cache: function (id, option) {
             SelectBox.cache[id].push({
@@ -91,63 +88,37 @@
                 value: option.value,
                 text: option.text,
                 displayed: 1,
+                // Options added via the related object popup go last.
+                order: option.order ?? Number.MAX_SAFE_INTEGER,
             });
         },
-        cache_contains: function (id, value) {
-            // Check if an item is contained in the cache
-            for (const node of SelectBox.cache[id]) {
-                if (node.value === value) {
-                    return true;
-                }
-            }
-            return false;
-        },
-        move: function (from, to) {
+        move: function (from, to, moveAll = false) {
             const from_box = document.getElementById(from);
             for (const option of from_box.options) {
-                const option_value = option.value;
-                if (
-                    option.selected &&
-                    SelectBox.cache_contains(from, option_value)
-                ) {
-                    const group = getOptionGroupName(option);
+                if (!moveAll && !option.selected) {
+                    continue;
+                }
+                const cached = SelectBox.delete_from_cache(from, option.value);
+                if (cached) {
                     SelectBox.add_to_cache(to, {
-                        group,
-                        value: option_value,
+                        group: getOptionGroupName(option),
+                        value: option.value,
                         text: option.text,
-                        displayed: 1,
+                        order: cached.order,
                     });
-                    SelectBox.delete_from_cache(from, option_value);
                 }
             }
-            // Only sort if there are any groups (to preserve existing behavior for non-grouped selects)
+            // Keep grouped options alphabetical and ungrouped options in their original order.
             if (SelectBox.cache[to].some((item) => item.group)) {
                 SelectBox.sort(to);
+            } else {
+                SelectBox.cache[to].sort((a, b) => a.order - b.order);
             }
             SelectBox.redisplay(from);
             SelectBox.redisplay(to);
         },
         move_all: function (from, to) {
-            const from_box = document.getElementById(from);
-            for (const option of from_box.options) {
-                const option_value = option.value;
-                if (SelectBox.cache_contains(from, option_value)) {
-                    const group = getOptionGroupName(option);
-                    SelectBox.add_to_cache(to, {
-                        group,
-                        value: option_value,
-                        text: option.text,
-                        displayed: 1,
-                    });
-                    SelectBox.delete_from_cache(from, option_value);
-                }
-            }
-            // Only sort if there are any groups (to preserve existing behavior for non-grouped selects)
-            if (SelectBox.cache[to].some((item) => item.group)) {
-                SelectBox.sort(to);
-            }
-            SelectBox.redisplay(from);
-            SelectBox.redisplay(to);
+            SelectBox.move(from, to, true);
         },
         sort: function (id) {
             SelectBox.cache[id].sort(function (a, b) {
