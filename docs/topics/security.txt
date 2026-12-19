@@ -19,14 +19,60 @@ on securing a Django-powered site.
     mind particularly when assessing individual points in security audits.
 
 .. _sanitize-user-input:
+.. _user-controlled-data-safety:
 
-Always sanitize user input
-==========================
+Handle user-controlled data safely
+==================================
 
-The golden rule of web application security is to never trust user-controlled
-data. Hence, all user input should be sanitized before being used in your
-application. See the :doc:`forms documentation </topics/forms/index>` for
-details on validating user inputs in Django.
+The golden rule of web application security is to **never trust user-controlled
+data**. Such data can include malicious content, and the vulnerabilities it
+tries to exploit may not be obvious.
+
+Treat all data from outside your control as untrusted. That includes anything
+received in an HTTP request: form fields, query parameters, uploaded files,
+headers, cookies, and API payloads. It also includes data retrieved from
+external services, inbound email, or other sources. Consider where data comes
+from, and when in doubt, assume it is untrusted.
+
+There are two important techniques for handling untrusted data safely: format
+and content validation on input combined with context-specific neutralization
+at the point of use.
+
+* **Validate input**: Ensure input data adheres to your expected format and
+  content validation rules before storing or processing. Django's :doc:`form
+  validation </ref/forms/validation>` and :doc:`validators </ref/validators>`
+  are a starting point.
+
+  Format validation alone does not make data safe or trustworthy. A validly
+  formatted URL could point to a phishing site. Valid formatting in an email
+  field doesn't ensure the address belongs to the person who entered it. You
+  will often need additional content verification and business-rule validation
+  appropriate for your application.
+
+* **Neutralize at use**: Prevent user-supplied data from being interpreted as
+  code or control syntax at the point where it is used. This is critical to
+  avoid injection attacks. The right technique depends on the usage. Some ways
+  to neutralize untrusted data are escaping or encoding special characters,
+  filtering or sanitizing content (keeping only parts known to be safe, such as
+  a limited set of HTML tags), and parameterizing queries.
+
+  Context matters: HTML, CSS, JavaScript, JSON, SQL, URLs, HTTP headers, email,
+  shell commands, and other formats each have different rules, so they need
+  different tools. Because the techniques for one context don't protect others,
+  data must be neutralized where the usage context is known. For example,
+  :func:`.html.escape` is right for HTML text, but it won't make a value safe
+  inside JavaScript or CSS or an HTTP header.
+
+  Django provides protections for many common contexts, such as automatic HTML
+  escaping in templates and SQL parameterization through the ORM. These
+  features (and some important limitations) are described below. When using
+  untrusted data in other contexts, you are responsible for choosing the
+  appropriate tool. Prefer purpose-built, well-tested code -- such as utilities
+  from Python's standard library, Django, or other reputable third-party
+  packages -- to homegrown solutions.
+
+These two techniques are complementary. Treat input validation as a first line
+of defense, and then always neutralize data for the context where it is used.
 
 .. _cross-site-scripting:
 
