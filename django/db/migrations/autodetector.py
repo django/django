@@ -1202,6 +1202,22 @@ class MigrationAutodetector:
         ):
             self._generate_removed_field(app_label, model_name, field_name)
 
+    def _is_generated_field_change(self, old_field, new_field):
+        """
+        Return True if the difference between old_field and new_field involves
+        a generated column and therefore can't be expressed as an AlterField.
+        """
+        if not (old_field.generated or new_field.generated):
+            return False
+        if old_field.generated != new_field.generated:
+            return True
+        old_field_dec = self.deep_deconstruct(old_field)
+        new_field_dec = self.deep_deconstruct(new_field)
+        # null doesn't affect the definition of a generated column.
+        old_field_dec[2].pop("null", None)
+        new_field_dec[2].pop("null", None)
+        return old_field_dec != new_field_dec
+
     def _generate_removed_field(self, app_label, model_name, field_name):
         self.add_operation(
             app_label,
@@ -1325,6 +1341,12 @@ class MigrationAutodetector:
             # db_column was allowed to change which generate_renamed_fields()
             # already accounts for by adding an AlterField operation.
             if old_field_dec != new_field_dec and old_field_name == field_name:
+                if self._is_generated_field_change(old_field, new_field):
+                    # Generated columns can't be altered, so the field is
+                    # removed and re-added with its new definition.
+                    self._generate_removed_field(app_label, model_name, field_name)
+                    self._generate_added_field(app_label, model_name, field_name)
+                    continue
                 both_m2m = old_field.many_to_many and new_field.many_to_many
                 neither_m2m = not old_field.many_to_many and not new_field.many_to_many
                 target_changed = (
