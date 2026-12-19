@@ -2690,9 +2690,7 @@ class LookupCollisionTests(SimpleTestCase):
             pass
 
         class Other(models.Model):
-            fk = models.ForeignKey(
-                Author, models.CASCADE, related_query_name="exact"
-            )
+            fk = models.ForeignKey(Author, models.CASCADE, related_query_name="exact")
 
         class Book(models.Model):
             author = models.ForeignKey(Author, models.CASCADE)
