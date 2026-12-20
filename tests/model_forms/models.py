@@ -102,6 +102,10 @@ def default_category():
     return 3
 
 
+def default_file():
+    return "default_callable.txt"
+
+
 class PublicationDefaults(models.Model):
     MODE_CHOICES = (("di", "direct"), ("de", "delayed"))
     CATEGORY_CHOICES = ((1, "Games"), (2, "Comics"), (3, "Novel"))
@@ -112,6 +116,7 @@ class PublicationDefaults(models.Model):
     category = models.IntegerField(choices=CATEGORY_CHOICES, default=default_category)
     active = models.BooleanField(default=True)
     file = models.FileField(default="default.txt")
+    file_callable = models.FileField(default=default_file)
 
 
 class Author(models.Model):
