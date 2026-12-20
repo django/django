@@ -208,6 +208,14 @@ class IntegerFieldTests(TestCase):
                 with self.assertRaisesMessage(exception, msg):
                     self.model.objects.create(value=value)
 
+    def test_to_python_infinity(self):
+        field = self.model._meta.get_field("value")
+        for value in (float("inf"), float("-inf")):
+            with self.subTest(value):
+                with self.assertRaises(ValidationError) as cm:
+                    field.clean(value, None)
+                self.assertEqual(cm.exception.code, "invalid")
+
     def test_rel_db_type(self):
         field = self.model._meta.get_field("value")
         rel_db_type = field.rel_db_type(connection)
