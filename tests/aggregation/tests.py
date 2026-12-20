@@ -1759,6 +1759,13 @@ class AggregateTestCase(TestCase):
             places=4,
         )
 
+    @skipUnlessDBFeature("supports_any_value")
+    def test_any_value_ignores_nulls(self):
+        result = Publisher.objects.aggregate(
+            value=AnyValue(Case(When(name="Sams", then="num_awards"))),
+        )
+        self.assertEqual(result, {"value": 1})
+
     @skipIfDBFeature("supports_any_value")
     def test_any_value_not_supported(self):
         message = "ANY_VALUE is not supported on this database backend."
@@ -2030,6 +2037,33 @@ class AggregateTestCase(TestCase):
                     value=Aggregate("age", default=Value(5) * Value(7)),
                 )
                 self.assertEqual(result["value"], 35)
+
+    def test_statistical_aggregates_ignore_nulls(self):
+        Publisher.objects.create(name="No awards")
+        publishers = Publisher.objects.filter(name__in=["Apress", "Sams", "No awards"])
+        self.assertEqual(
+            publishers.aggregate(
+                stddev=StdDev("num_awards"),
+                stddev_sample=StdDev("num_awards", sample=True),
+                variance=Variance("num_awards"),
+                variance_sample=Variance("num_awards", sample=True),
+            ),
+            {
+                "stddev": Approximate(1.0),
+                "stddev_sample": Approximate(math.sqrt(2)),
+                "variance": Approximate(1.0),
+                "variance_sample": Approximate(2.0),
+            },
+        )
+
+    def test_sample_statistical_aggregates_single_value(self):
+        self.assertEqual(
+            Publisher.objects.filter(name="Apress").aggregate(
+                stddev=StdDev("num_awards", sample=True),
+                variance=Variance("num_awards", sample=True),
+            ),
+            {"stddev": None, "variance": None},
+        )
 
     def test_stringagg_default_value(self):
         result = Author.objects.filter(age__gt=100).aggregate(

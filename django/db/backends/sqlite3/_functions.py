@@ -517,40 +517,49 @@ def _sqlite_uuid7():
 
 
 class ListAggregate(list):
-    step = list.append
+    def step(self, value):
+        # Like SQL aggregate functions, ignore NULL values.
+        if value is not None:
+            self.append(value)
 
 
-class StdDevPop(ListAggregate):
-    finalize = statistics.pstdev
+class StatisticsAggregate(ListAggregate):
+    function = None
+
+    def finalize(self):
+        try:
+            return self.function(self)
+        except statistics.StatisticsError:
+            # Too few values, e.g. a sample of one.
+            return None
 
 
-class StdDevSamp(ListAggregate):
-    finalize = statistics.stdev
+class StdDevPop(StatisticsAggregate):
+    function = staticmethod(statistics.pstdev)
 
 
-class VarPop(ListAggregate):
-    finalize = statistics.pvariance
+class StdDevSamp(StatisticsAggregate):
+    function = staticmethod(statistics.stdev)
 
 
-class VarSamp(ListAggregate):
-    finalize = statistics.variance
+class VarPop(StatisticsAggregate):
+    function = staticmethod(statistics.pvariance)
+
+
+class VarSamp(StatisticsAggregate):
+    function = staticmethod(statistics.variance)
 
 
 class AnyValue(ListAggregate):
     def finalize(self):
-        return self[0]
+        return self[0] if self else None
 
 
 class BitAggregate(ListAggregate):
     bit_operator = None
 
     def finalize(self):
-        items = (item for item in self if item is not None)
-        try:
-            return functools.reduce(self.bit_operator, items)
-        except TypeError:
-            # items may be an empty iterator when all elements are None.
-            return None
+        return functools.reduce(self.bit_operator, self) if self else None
 
 
 class BitAnd(BitAggregate):
