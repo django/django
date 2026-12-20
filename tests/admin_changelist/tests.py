@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from unittest import mock
 
 from playwright_tests import AdminPlaywrightTestCase
@@ -1003,6 +1004,32 @@ class ChangeListTests(TestCase):
 
         cl = m.get_changelist_instance(request)
         self.assertCountEqual(cl.queryset, [obj_int])
+
+    def test_exact_lookup_skips_values_rejected_by_the_field(self):
+        """
+        Search terms that the form field accepts but the model field rejects
+        are skipped instead of crashing the changelist. DecimalField accepts
+        "NaN" in forms but rejects it in get_prep_value().
+        """
+        obj = MixedFieldsModel.objects.create(
+            name="widget", int_field=1, decimal_field=Decimal("1.50")
+        )
+        MixedFieldsModel.objects.create(name="other", int_field=2)
+        m = admin.ModelAdmin(MixedFieldsModel, custom_site)
+        m.search_fields = ["int_field__exact", "decimal_field__exact"]
+
+        for term in ["NaN", "Infinity", "-Infinity", "sNaN", "widget NaN"]:
+            with self.subTest(term=term):
+                request = self.factory.get("/", data={SEARCH_VAR: term})
+                request.user = self.superuser
+                cl = m.get_changelist_instance(request)
+                self.assertCountEqual(cl.queryset, [])
+
+        # Values the field accepts still search normally.
+        request = self.factory.get("/", data={SEARCH_VAR: "1.50"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [obj])
 
     def test_exact_lookup_for_choices_field(self):
         """
