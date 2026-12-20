@@ -38,12 +38,22 @@ from .models import (
     Restaurant,
     SmallAutoFieldModel,
     State,
+    TimestampPrimaryKey,
     TwoFields,
     UpsertConflict,
 )
 
 
 class BulkCreateTests(TestCase):
+    def test_auto_now_add_primary_key(self):
+        obj = TimestampPrimaryKey()
+        self.assertIsNone(obj.pk)
+        TimestampPrimaryKey.objects.bulk_create([obj])
+        self.assertIsInstance(obj.pk, datetime)
+        self.assertFalse(obj._state.adding)
+        self.assertEqual(obj._state.db, connection.alias)
+        self.assertEqual(TimestampPrimaryKey.objects.get(), obj)
+
     def setUp(self):
         self.data = [
             Country(name="United States of America", iso_two_letter="US"),
