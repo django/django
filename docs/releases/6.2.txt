@@ -436,6 +436,10 @@ backends.
   registered in the admin. Staff users may need additional model delete
   permissions to perform deletions that previously succeeded.
 
+* :meth:`.ModelAdmin.lookup_allowed` now disallows lookups on the ``password``
+  field of user models, even when the model is not registered with
+  ``UserAdmin``.
+
 :mod:`django.contrib.gis`
 -------------------------
 
