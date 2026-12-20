@@ -2,11 +2,11 @@
 
 The following test databases are provided under [this license][0]:
 
-- `GeoIP2-City-Test.mmdb`
-- `GeoIP2-Country-Test.mmdb`
-- `GeoLite2-ASN-Test.mmdb`
-- `GeoLite2-City-Test.mmdb`
-- `GeoLite2-Country-Test.mmdb`
+* `GeoIP2-City-Test.mmdb`
+* `GeoIP2-Country-Test.mmdb`
+* `GeoLite2-ASN-Test.mmdb`
+* `GeoLite2-City-Test.mmdb`
+* `GeoLite2-Country-Test.mmdb`
 
 Updates can be found in [this repository][1].
 
@@ -17,8 +17,8 @@ Updates can be found in [this repository][1].
 
 The following test databases are provided under [this license][2]:
 
-- `dbip-city-lite-test.mmdb`
-- `dbip-country-lite-test.mmdb`
+* `dbip-city-lite-test.mmdb`
+* `dbip-country-lite-test.mmdb`
 
 They have been modified to strip them down to a minimal dataset for testing.
 
