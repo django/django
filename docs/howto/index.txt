@@ -38,6 +38,7 @@ Project configuration and management
    logging
    error-reporting
    delete-app
+   custom-project-and-app-templates
 
 Installing, deploying and upgrading
 ===================================

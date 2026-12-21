@@ -1,0 +1,174 @@
+=============================================
+How to write custom project and app templates
+=============================================
+
+:cli:`startproject` and :cli:`startapp` build new projects and apps by copying
+a template directory. Django ships with :source:`a default project template
+<django/conf/project_template>` and :source:`a default app template
+<django/conf/app_template>`, but both commands accept a
+:option:`--template <startapp --template>` option pointing at your own. This
+is useful when every project or app you start needs the same extra files, such
+as a ``urls.py``, a ``tests`` package, or deployment configuration.
+
+How the commands use a template
+===============================
+
+When you run one of these commands with a template, Django walks every file and
+directory in it and copies them into the new project or app. Along the way:
+
+* Any file or directory whose name contains ``project_name`` (for
+  :cli:`startproject`) or ``app_name`` (for :cli:`startapp`) has that part of
+  its name replaced with the name passed to the command. A directory named
+  ``app_name`` becomes ``blog``, and a file named ``project_name_settings.py``
+  becomes ``mysite_settings.py``.
+
+* Files ending in ``.py-tpl`` are renamed to end in ``.py``. Using this suffix
+  for Python files that contain template syntax stops packaging tools from
+  trying to byte-compile them.
+
+* Files with a ``.py`` extension (after renaming) are rendered with the Django
+  template engine. Other files are copied unchanged unless you list their
+  extensions with :option:`--extension <startapp --extension>` or their names
+  with :option:`--name <startapp --name>`.
+
+* Directories named ``__pycache__`` or starting with a dot are skipped, as are
+  files ending in ``.pyc``, ``.pyo``, or ``.py.class``. If you pass
+  :option:`--exclude <startapp --exclude>`, only ``.git``, ``__pycache__``,
+  and the directories you list are skipped, so other hidden directories such
+  as ``.github`` are copied.
+
+Rendered files can use the variables described in the :cli:`startapp` and
+:cli:`startproject` reference, such as ``{{ app_name }}``,
+``{{ camel_case_app_name }}``, ``{{ project_name }}``, and
+``{{ secret_key }}``. To keep template syntax in a rendered file as it is, for
+example in an HTML template, wrap it in :ttag:`verbatim`.
+
+Django doesn't check that the generated code works. The default templates are
+updated with each Django release, so compare your template against them when
+you upgrade.
+
+Example: an app template
+========================
+
+Suppose every app you create needs a ``urls.py`` with an app namespace, tests
+split into separate modules, and a templates directory. Start by copying
+:source:`django/conf/app_template` and then change it to this layout:
+
+.. code-block:: text
+
+    my_app_template/
+        __init__.py-tpl
+        admin.py-tpl
+        apps.py-tpl
+        migrations/
+            __init__.py-tpl
+        models.py-tpl
+        README.md
+        templates/
+            app_name/
+                index.html
+        tests/
+            __init__.py-tpl
+            test_models.py-tpl
+            test_views.py-tpl
+        urls.py-tpl
+        views.py-tpl
+
+The new ``urls.py-tpl`` sets the namespace from the app's name:
+
+.. code-block:: text
+    :caption: ``my_app_template/urls.py-tpl``
+
+    from django.urls import path
+
+    from . import views
+
+    app_name = "{{ app_name }}"
+
+    urlpatterns = []
+
+The test modules name their test cases after the app:
+
+.. code-block:: text
+    :caption: ``my_app_template/tests/test_views.py-tpl``
+
+    from django.test import TestCase
+
+
+    class {{ camel_case_app_name }}ViewTests(TestCase):
+        pass
+
+The HTML template keeps its ``{% extends %}`` tag for the app to use later,
+while the heading is filled in when the app is created:
+
+.. code-block:: html+django
+    :caption: ``my_app_template/templates/app_name/index.html``
+
+    {% verbatim %}{% extends "base.html" %}{% endverbatim %}
+    <h1>{{ app_name }}</h1>
+
+``README.md`` contains ``# {{ app_name }}``.
+
+Create an app from the template, rendering Markdown files and the HTML
+template as well as Python files:
+
+.. console::
+
+    $ python manage.py startapp --template=/path/to/my_app_template --extension=py,md --name=index.html blog
+
+The result is:
+
+.. code-block:: text
+
+    blog/
+        __init__.py
+        admin.py
+        apps.py
+        migrations/
+            __init__.py
+        models.py
+        README.md
+        templates/
+            blog/
+                index.html
+        tests/
+            __init__.py
+            test_models.py
+            test_views.py
+        urls.py
+        views.py
+
+``blog/urls.py`` contains ``app_name = "blog"``, ``blog/tests/test_views.py``
+defines ``BlogViewTests``, and ``blog/templates/blog/index.html`` contains
+``{% extends "base.html" %}`` followed by ``<h1>blog</h1>``.
+
+Project templates
+=================
+
+Project templates work the same way. Start from
+:source:`django/conf/project_template`, which contains ``manage.py-tpl`` and a
+``project_name`` directory holding the settings and URL configuration. Keep the
+``{{ secret_key }}`` variable in your settings file so that each new project
+gets its own :setting:`SECRET_KEY`.
+
+If you move files around, update the references between them. For example, if
+you move ``settings.py`` out of the ``project_name`` directory and up next to
+``manage.py``, change the ``DJANGO_SETTINGS_MODULE`` default in ``manage.py``
+to ``"settings"``, and change :setting:`ROOT_URLCONF` and
+:setting:`WSGI_APPLICATION` in the settings file to match the new module paths.
+
+Sharing a template
+==================
+
+The :option:`--template <startapp --template>` option accepts a directory, a
+local archive, or a URL to an archive. If every file in an archive is inside a
+single top-level directory, Django strips that directory, so an archive of
+``my_app_template/`` and an archive of its contents give the same result.
+
+A URL must point at an archive, not a directory. For a template kept in a Git
+repository, you can use the archive URL that many hosting services provide for
+a branch or tag. That archive contains the whole repository, so the template
+must be at the repository's root.
+
+Django doesn't look up templates by package name. To use a template that is
+installed as part of a Python package, pass the path to its directory.
