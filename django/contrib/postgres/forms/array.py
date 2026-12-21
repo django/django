@@ -29,8 +29,18 @@ class SimpleArrayField(forms.CharField):
             self.max_length = max_length
             self.validators.append(ArrayMaxLengthValidator(int(max_length)))
 
+    @property
+    def _base_field_coerces(self):
+        base_field = self.base_field
+        while isinstance(base_field, SimpleArrayField):
+            base_field = base_field.base_field
+        return isinstance(base_field, forms.TypedChoiceField)
+
     def clean(self, value):
         value = super().clean(value)
+        if self._base_field_coerces:
+            # Items were already cleaned in to_python().
+            return value
         return [self.base_field.clean(val) for val in value]
 
     def prepare_value(self, value):
@@ -47,11 +57,17 @@ class SimpleArrayField(forms.CharField):
             items = value.split(self.delimiter)
         else:
             items = []
+        # A coerced value may be neither a valid choice nor valid input for
+        # coerce, so items must be fully cleaned from their raw value, once.
+        if self._base_field_coerces:
+            convert = self.base_field.clean
+        else:
+            convert = self.base_field.to_python
         errors = []
         values = []
         for index, item in enumerate(items):
             try:
-                values.append(self.base_field.to_python(item))
+                values.append(convert(item))
             except ValidationError as error:
                 errors.append(
                     prefix_validation_error(
@@ -67,6 +83,8 @@ class SimpleArrayField(forms.CharField):
 
     def validate(self, value):
         super().validate(value)
+        if self._base_field_coerces:
+            return
         errors = []
         for index, item in enumerate(value):
             try:
@@ -85,6 +103,8 @@ class SimpleArrayField(forms.CharField):
 
     def run_validators(self, value):
         super().run_validators(value)
+        if self._base_field_coerces:
+            return
         errors = []
         for index, item in enumerate(value):
             try:

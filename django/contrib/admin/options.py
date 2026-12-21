@@ -1381,17 +1381,14 @@ class ModelAdmin(BaseModelAdmin):
                             elif isinstance(formfield, forms.BooleanField):
                                 # Avoid the coercion of most strings to True.
                                 value = formfields.StrictBooleanField().to_python(bit)
-                            elif isinstance(
-                                formfield,
-                                (
-                                    forms.TypedChoiceField,
-                                    forms.TypedMultipleChoiceField,
-                                ),
-                            ):
-                                # Workaround for issue #34156.
-                                value = formfield.clean(bit)
                             else:
                                 value = formfield.to_python(bit)
+                                if isinstance(formfield, forms.TypedChoiceField) and (
+                                    value == ""
+                                    or (value is None and formfield.required)
+                                ):
+                                    # to_python() doesn't reject empty input.
+                                    continue
                         except ValidationError:
                             # Skip this lookup for invalid types.
                             continue

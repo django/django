@@ -1163,6 +1163,57 @@ class TestSimpleFormField(PostgreSQLSimpleTestCase):
         with self.assertRaisesMessage(exceptions.ValidationError, msg):
             field.clean("a,b,")
 
+    def test_typed_choice_base_field_empty_value_is_valid_choice(self):
+        choices = [(0, "Zero"), (1, "One")]
+        field = SimpleArrayField(
+            forms.TypedChoiceField(choices=choices, coerce=int, empty_value=0)
+        )
+        self.assertEqual(field.clean("0,1"), [0, 1])
+        msg = "Item 2 in the array did not validate: This field is required."
+        with self.assertRaisesMessage(exceptions.ValidationError, msg):
+            field.clean("1,,1")
+        field = SimpleArrayField(
+            forms.TypedChoiceField(
+                choices=choices, coerce=int, empty_value=0, required=False
+            )
+        )
+        self.assertEqual(field.clean("1,,1"), [1, 0, 1])
+
+    def test_typed_choice_base_field_coerces_once(self):
+        base_field = forms.TypedChoiceField(
+            choices=[("True", "Yes"), ("False", "No")],
+            coerce=lambda value: value == "True",
+        )
+        field = SimpleArrayField(base_field)
+        self.assertEqual(field.clean("True,False"), [True, False])
+        self.assertIs(field.has_changed([True, False], "True,False"), False)
+        nested_field = SimpleArrayField(field, delimiter="|")
+        self.assertEqual(nested_field.clean("True,False|True"), [[True, False], [True]])
+
+    def test_typed_choice_base_field_coerced_value_not_in_choices(self):
+        class Color(enum.Enum):
+            RED = "r"
+            BLUE = "b"
+
+        field = SimpleArrayField(
+            forms.TypedChoiceField(choices=[("r", "Red"), ("b", "Blue")], coerce=Color),
+            max_length=2,
+        )
+        self.assertEqual(field.clean("r,b"), [Color.RED, Color.BLUE])
+        msg = (
+            "Item 2 in the array did not validate: Select a valid choice. x is not "
+            "one of the available choices."
+        )
+        with self.assertRaisesMessage(exceptions.ValidationError, msg):
+            field.clean("r,x")
+        msg = "List contains 3 items, it should contain no more than 2."
+        with self.assertRaisesMessage(exceptions.ValidationError, msg):
+            field.clean("r,b,r")
+        with self.assertRaisesMessage(
+            exceptions.ValidationError, "This field is required."
+        ):
+            field.clean("")
+
     def test_validate_fail_base_field_error_params(self):
         field = SimpleArrayField(forms.CharField(max_length=2))
         with self.assertRaises(exceptions.ValidationError) as cm:

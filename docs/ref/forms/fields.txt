@@ -1112,9 +1112,26 @@ For each field, we describe the default widget used if you don't specify
 
         A function that takes one argument and returns a coerced value.
         Examples include the built-in ``int``, ``float``, ``bool`` and other
-        types. Defaults to an identity function. Note that coercion happens
-        after input validation, so it is possible to coerce to a value not
-        present in ``choices``.
+        types. Defaults to an identity function. Note that ``choices`` are
+        validated against the input rather than the coerced value, so it is
+        possible to coerce to a value not present in ``choices``.
+
+        The function receives the raw value, which isn't always a string. For
+        example, it receives the initial value if the field is
+        :attr:`~Field.disabled`. It should therefore also accept values that
+        have already been coerced and return them unchanged. For example, use
+        ``lambda value: value in (True, "True")`` rather than
+        ``lambda value: value == "True"``.
+
+        Data submitted by a browser is always a string, so to coerce to a
+        member of an ``IntegerChoices`` enumeration ``Suit``, use
+        ``lambda value: Suit(int(value))`` rather than ``Suit``.
+
+        .. versionchanged:: 6.2
+
+            In older versions, ``coerce`` was applied in ``clean()`` to the
+            string representation of the value, ``to_python()`` returned a
+            string, and validators received a string.
 
     .. attribute:: empty_value
 

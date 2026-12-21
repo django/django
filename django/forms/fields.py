@@ -241,8 +241,6 @@ class Field:
             return False
         try:
             data = self.to_python(data)
-            if hasattr(self, "_coerce"):
-                return self._coerce(data) != self._coerce(initial)
         except ValidationError:
             return True
         # For purposes of seeing whether something has changed, None is
@@ -917,6 +915,17 @@ class ChoiceField(Field):
         return False
 
 
+# Exceptions raised by coerce functions, e.g. int(), decimal.Decimal(), or a
+# mapping lookup, for invalid input.
+COERCE_ERRORS = (
+    ArithmeticError,
+    LookupError,
+    TypeError,
+    ValueError,
+    ValidationError,
+)
+
+
 class TypedChoiceField(ChoiceField):
     def __init__(self, *, coerce=lambda val: val, empty_value="", **kwargs):
         self.coerce = coerce
@@ -932,7 +941,7 @@ class TypedChoiceField(ChoiceField):
             return self.empty_value
         try:
             value = self.coerce(value)
-        except (ValueError, TypeError, ValidationError):
+        except COERCE_ERRORS:
             raise ValidationError(
                 self.error_messages["invalid_choice"],
                 code="invalid_choice",
@@ -940,9 +949,33 @@ class TypedChoiceField(ChoiceField):
             )
         return value
 
-    def clean(self, value):
-        value = super().clean(value)
+    def to_python(self, value):
         return self._coerce(value)
+
+    def clean(self, value):
+        # Validate the string representation of the input, not the coerced
+        # value, since coerce may return a value that isn't in choices.
+        text_value = super().to_python(value)
+        self.validate(text_value)
+        value = self.to_python(value)
+        # empty_value may be a value that validators would reject.
+        if text_value not in self.empty_values:
+            self.run_validators(value)
+        return value
+
+    def has_changed(self, initial, data):
+        if self.disabled:
+            return False
+        try:
+            data = self.to_python(data)
+            if data == initial:
+                return False
+            # Don't coerce an initial value that's already coerced.
+            if isinstance(initial, str) or not isinstance(initial, type(data)):
+                initial = self.to_python(initial)
+            return data != initial
+        except ValidationError:
+            return True
 
 
 class MultipleChoiceField(ChoiceField):
@@ -1009,7 +1042,7 @@ class TypedMultipleChoiceField(MultipleChoiceField):
         for choice in value:
             try:
                 new_value.append(self.coerce(choice))
-            except (ValueError, TypeError, ValidationError):
+            except COERCE_ERRORS:
                 raise ValidationError(
                     self.error_messages["invalid_choice"],
                     code="invalid_choice",
@@ -1017,9 +1050,41 @@ class TypedMultipleChoiceField(MultipleChoiceField):
                 )
         return new_value
 
-    def clean(self, value):
-        value = super().clean(value)
+    def to_python(self, value):
+        if not value:
+            return self.empty_value
+        if not isinstance(value, (list, tuple)):
+            raise ValidationError(
+                self.error_messages["invalid_list"], code="invalid_list"
+            )
         return self._coerce(value)
+
+    def clean(self, value):
+        # Validate the string representation of the input, not the coerced
+        # value, since coerce may return a value that isn't in choices.
+        text_value = super().to_python(value)
+        self.validate(text_value)
+        value = self.to_python(value)
+        # empty_value may be a value that validators would reject.
+        if text_value not in self.empty_values:
+            self.run_validators(value)
+        return value
+
+    def has_changed(self, initial, data):
+        if self.disabled:
+            return False
+        if not isinstance(initial, (list, tuple)) and initial == self.empty_value:
+            initial = []
+        if not super().has_changed(initial, data):
+            return False
+        try:
+            coerced_data = self.to_python(data)
+        except ValidationError:
+            return True
+        if not data:
+            return coerced_data != initial
+        # initial may already be coerced.
+        return super().has_changed(initial, coerced_data)
 
     def validate(self, value):
         if value != self.empty_value:
