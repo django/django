@@ -3214,53 +3214,22 @@ class SquashMigrationsTests(MigrationTestBase):
         are not, then migrate should not fail with
         InconsistentMigrationHistory.
         """
+
+        def call(*args):
+            # Each command must see the files created by the previous one,
+            # but the import system may cache directory listings (#23850).
+            importlib.invalidate_caches()
+            call_command(*args, interactive=False, verbosity=0)
+
         with self.temporary_migration_module():
-            call_command(
-                "makemigrations",
-                "migrations",
-                "--empty",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command(
-                "makemigrations",
-                "migrations",
-                "--empty",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command(
-                "makemigrations",
-                "migrations",
-                "--empty",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command(
-                "makemigrations",
-                "migrations",
-                "--empty",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command("migrate", "migrations", interactive=False, verbosity=0)
-            call_command(
-                "squashmigrations",
-                "migrations",
-                "0001",
-                "0002",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command(
-                "squashmigrations",
-                "migrations",
-                "0001_initial_squashed",
-                "0003",
-                interactive=False,
-                verbosity=0,
-            )
-            call_command("migrate", "migrations", interactive=False, verbosity=0)
+            call("makemigrations", "migrations", "--empty")
+            call("makemigrations", "migrations", "--empty")
+            call("makemigrations", "migrations", "--empty")
+            call("makemigrations", "migrations", "--empty")
+            call("migrate", "migrations")
+            call("squashmigrations", "migrations", "0001", "0002")
+            call("squashmigrations", "migrations", "0001_initial_squashed", "0003")
+            call("migrate", "migrations")
 
     def test_squashmigrations_initial_attribute(self):
         with self.temporary_migration_module(
