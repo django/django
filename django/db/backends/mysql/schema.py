@@ -99,6 +99,31 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 [effective_default],
             )
 
+    def _is_null_column_added(self, field):
+        """Return whether adding the field leaves all existing rows NULL."""
+        return (
+            field.null
+            and not field.has_db_default()
+            and self.effective_default(field) is None
+        )
+
+    def _get_sql_create_column_inline_fk(self, field):
+        # Adding a column along with its foreign key requires ALGORITHM=COPY.
+        if self._is_null_column_added(field):
+            return None
+        return super()._get_sql_create_column_inline_fk(field)
+
+    def _add_field_fk(self, model, field, suffix):
+        # Adding a foreign key requires foreign_key_checks to be disabled to
+        # use ALGORITHM=INPLACE, which skips the validation of existing rows.
+        # That's only safe while all values of the new column are NULL, so the
+        # constraint creation isn't deferred.
+        self.execute("SET foreign_key_checks = 0", None)
+        try:
+            self.execute(self._create_fk_sql(model, field, suffix), None)
+        finally:
+            self.execute("SET foreign_key_checks = 1", None)
+
     def remove_constraint(self, model, constraint):
         if (
             isinstance(constraint, UniqueConstraint)
