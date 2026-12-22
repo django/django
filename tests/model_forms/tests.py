@@ -889,6 +889,21 @@ class ModelFormBaseTest(TestCase):
         m2 = mf2.save(commit=False)
         self.assertEqual(m2.file.name, "name")
 
+    def test_default_filefield_callable(self):
+        # A callable default is evaluated, also on save (#24823).
+        class PubForm(forms.ModelForm):
+            class Meta:
+                model = PublicationDefaults
+                fields = ("title", "file_callable")
+
+        for data in ({"title": "a"}, {"title": "b", "initial-file_callable": ""}):
+            with self.subTest(data=data):
+                form = PubForm(data)
+                self.assertEqual(form.errors, {})
+                obj = form.save()
+                obj.refresh_from_db()
+                self.assertEqual(obj.file_callable.name, "default_callable.txt")
+
     def test_default_selectdatewidget(self):
         class PubForm(forms.ModelForm):
             date_published = forms.DateField(
