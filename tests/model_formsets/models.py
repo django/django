@@ -141,6 +141,27 @@ class Price(models.Model):
         return "%s for %s" % (self.quantity, self.price)
 
 
+class Contestant(models.Model):
+    email = models.EmailField(unique=True)
+    event = models.CharField(max_length=50)
+    number = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = [("event", "number")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["email"],
+                name="unique_contestant_email",
+                violation_error_message="This email is already registered.",
+            ),
+            models.UniqueConstraint(
+                fields=["number", "event"],
+                name="unique_contestant_event_number",
+                violation_error_message="This number is taken for this event.",
+            ),
+        ]
+
+
 class MexicanRestaurant(Restaurant):
     serves_tacos = models.BooleanField(default=False)
 
@@ -188,6 +209,15 @@ class Membership(models.Model):
 # models for testing a null=True fk to a parent
 class Team(models.Model):
     name = models.CharField(max_length=100)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["name"],
+                name="unique_team_name",
+                violation_error_message="A team with this name already exists.",
+            )
+        ]
 
 
 class Player(models.Model):
