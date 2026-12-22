@@ -153,10 +153,20 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         self, model, old_field, new_field, new_type, old_collation, new_collation
     ):
         # Drop indexes on varchar/text/citext columns that are changing to a
-        # different type.
+        # different type, or on varchar/text columns changing to a
+        # non-deterministic collation (which don't support *_pattern_ops).
         old_db_params = old_field.db_parameters(connection=self.connection)
         old_type = old_db_params["type"]
-        if self._is_changing_type_of_indexed_text_column(old_field, old_type, new_type):
+        if self._is_changing_type_of_indexed_text_column(
+            old_field, old_type, new_type
+        ) or (
+            old_collation != new_collation
+            and new_collation
+            and (old_field.db_index or old_field.unique)
+            and old_type.startswith(("varchar", "text"))
+            and "[" not in old_type
+            and self._is_collation_deterministic(new_collation) is False
+        ):
             index_name = self._create_index_name(
                 model._meta.db_table, [old_field.column], suffix="_like"
             )

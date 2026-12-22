@@ -1713,6 +1713,141 @@ class SchemaTests(TransactionTestCase):
 
     @isolate_apps("schema")
     @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    @skipUnlessDBFeature(
+        "supports_collation_on_charfield",
+        "supports_non_deterministic_collations",
+    )
+    def test_add_collation_to_indexed_text_fields(self):
+        ci_collation = self._add_ci_collation()
+        det_collation = connection.features.test_collations["deterministic"]
+
+        class CollatedModel(Model):
+            unique_char = CharField(max_length=64, unique=True)
+            indexed_char = CharField(max_length=64, db_index=True)
+            unique_text = TextField(unique=True)
+            det_char = CharField(max_length=64, unique=True)
+
+            class Meta:
+                app_label = "schema"
+
+        with connection.schema_editor() as editor:
+            editor.create_model(CollatedModel)
+        self.isolated_local_models = [CollatedModel]
+        table = CollatedModel._meta.db_table
+        cases = [
+            (
+                "unique_char",
+                CharField(max_length=64, unique=True, db_collation=ci_collation),
+                False,
+            ),
+            (
+                "indexed_char",
+                CharField(max_length=64, db_index=True, db_collation=ci_collation),
+                False,
+            ),
+            (
+                "unique_text",
+                TextField(unique=True, db_collation=ci_collation),
+                False,
+            ),
+            (
+                "det_char",
+                CharField(max_length=64, unique=True, db_collation=det_collation),
+                True,
+            ),
+        ]
+        for field_name, new_field, keeps_like in cases:
+            with self.subTest(field=field_name):
+                old_field = CollatedModel._meta.get_field(field_name)
+                new_field.model = CollatedModel
+                new_field.set_attributes_from_name(field_name)
+                with connection.schema_editor() as editor:
+                    like_index = editor._create_index_name(
+                        table, [field_name], suffix="_like"
+                    )
+                    editor.alter_field(CollatedModel, old_field, new_field, strict=True)
+                self.assertEqual(
+                    self.get_column_collation(table, field_name), new_field.db_collation
+                )
+                constraints = self.get_constraints_for_column(CollatedModel, field_name)
+                if keeps_like:
+                    self.assertIn(like_index, constraints)
+                else:
+                    self.assertNotIn(like_index, constraints)
+                preserved = (
+                    self.get_uniques(table)
+                    if new_field.unique
+                    else self.get_indexes(table)
+                )
+                self.assertIn(field_name, preserved)
+
+    @isolate_apps("schema")
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    @skipUnlessDBFeature(
+        "supports_collation_on_charfield",
+        "supports_non_deterministic_collations",
+    )
+    def test_add_non_deterministic_collation_to_pk_with_fk(self):
+        from django.db.migrations.operations.fields import AlterField
+        from django.db.migrations.state import ModelState, ProjectState
+
+        ci_collation = self._add_ci_collation()
+        from_state = ProjectState()
+        from_state.add_model(
+            ModelState(
+                "schema",
+                "CollationParent",
+                [("name", CharField(max_length=64, primary_key=True))],
+            )
+        )
+        from_state.add_model(
+            ModelState(
+                "schema",
+                "CollationChild",
+                [
+                    ("id", BigAutoField(primary_key=True)),
+                    ("parent", ForeignKey("schema.CollationParent", CASCADE)),
+                ],
+            )
+        )
+        parent = from_state.apps.get_model("schema", "CollationParent")
+        child = from_state.apps.get_model("schema", "CollationChild")
+        with connection.schema_editor() as editor:
+            editor.create_model(parent)
+            editor.create_model(child)
+        self.isolated_local_models = [child, parent]
+
+        operation = AlterField(
+            "CollationParent",
+            "name",
+            CharField(max_length=64, primary_key=True, db_collation=ci_collation),
+        )
+        to_state = from_state.clone()
+        operation.state_forwards("schema", to_state)
+        with connection.schema_editor() as editor:
+            parent_like = editor._create_index_name(
+                parent._meta.db_table, ["name"], suffix="_like"
+            )
+            child_like = editor._create_index_name(
+                child._meta.db_table, ["parent_id"], suffix="_like"
+            )
+            operation.database_forwards("schema", editor, from_state, to_state)
+
+        self.assertEqual(
+            self.get_column_collation(parent._meta.db_table, "name"), ci_collation
+        )
+        self.assertEqual(
+            self.get_column_collation(child._meta.db_table, "parent_id"), ci_collation
+        )
+        self.assertEqual(self.get_primary_key(parent._meta.db_table), "name")
+        self.assertIn("parent_id", self.get_indexes(child._meta.db_table))
+        self.assertNotIn(parent_like, self.get_constraints_for_column(parent, "name"))
+        self.assertNotIn(
+            child_like, self.get_constraints_for_column(child, "parent_id")
+        )
+
+    @isolate_apps("schema")
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
     @skipUnlessDBFeature("supports_collation_on_charfield")
     def test_unique_with_deterministic_collation_charfield(self):
         deterministic_collation = connection.features.test_collations.get(
