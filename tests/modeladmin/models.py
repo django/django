@@ -54,3 +54,15 @@ class ValidationTestModel(models.Model):
 
 class ValidationTestInlineModel(models.Model):
     parent = models.ForeignKey(ValidationTestModel, models.CASCADE)
+
+
+class ParentUser(models.Model):
+    password = models.CharField(max_length=128)
+
+
+class ChildUser(ParentUser):
+    pass
+
+
+class MinimalPasswordUser(models.Model):
+    password = models.CharField(max_length=128)
