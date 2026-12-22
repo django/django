@@ -2727,6 +2727,21 @@ class StartProject(LiveServerTestCase, AdminScriptTestCase):
             "won't replace conflicting files.",
         )
 
+    def test_temporary_files_removed_after_conflict(self):
+        """
+        Extracted template files are removed if a destination file exists.
+        """
+        template_path = os.path.join(custom_templates_dir, "project_template.tgz")
+        args = ["startproject", "--template", template_path, "testproject", "dest"]
+        os.mkdir(os.path.join(self.test_dir, "dest"))
+        self.run_django_admin(args)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with mock.patch.dict(os.environ, {"TMPDIR": temp_dir}):
+                out, err = self.run_django_admin(args)
+            self.assertOutput(err, "already exists.")
+            self.assertEqual(os.listdir(temp_dir), [])
+
     def test_custom_project_template(self):
         """
         The startproject management command is able to use a different project

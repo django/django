@@ -160,77 +160,78 @@ class TemplateCommand(BaseCommand):
         template_dir = self.handle_template(options["template"], base_subdir)
         prefix_length = len(template_dir) + 1
 
-        for root, dirs, files in os.walk(template_dir):
-            path_rest = root[prefix_length:]
-            relative_dir = path_rest.replace(base_name, name)
-            if relative_dir:
-                target_dir = os.path.join(top_dir, relative_dir)
-                os.makedirs(target_dir, exist_ok=True)
+        try:
+            for root, dirs, files in os.walk(template_dir):
+                path_rest = root[prefix_length:]
+                relative_dir = path_rest.replace(base_name, name)
+                if relative_dir:
+                    target_dir = os.path.join(top_dir, relative_dir)
+                    os.makedirs(target_dir, exist_ok=True)
 
-            for dirname in dirs[:]:
-                if "exclude" not in options:
-                    if dirname.startswith(".") or dirname == "__pycache__":
+                for dirname in dirs[:]:
+                    if "exclude" not in options:
+                        if dirname.startswith(".") or dirname == "__pycache__":
+                            dirs.remove(dirname)
+                    elif dirname in excluded_directories:
                         dirs.remove(dirname)
-                elif dirname in excluded_directories:
-                    dirs.remove(dirname)
 
-            for filename in files:
-                if filename.endswith((".pyo", ".pyc", ".py.class")):
-                    # Ignore some files as they cause various breakages.
-                    continue
-                old_path = os.path.join(root, filename)
-                new_path = os.path.join(
-                    top_dir, relative_dir, filename.replace(base_name, name)
-                )
-                for old_suffix, new_suffix in self.rewrite_template_suffixes:
-                    if new_path.endswith(old_suffix):
-                        new_path = new_path.removesuffix(old_suffix) + new_suffix
-                        break  # Only rewrite once
+                for filename in files:
+                    if filename.endswith((".pyo", ".pyc", ".py.class")):
+                        # Ignore some files as they cause various breakages.
+                        continue
+                    old_path = os.path.join(root, filename)
+                    new_path = os.path.join(
+                        top_dir, relative_dir, filename.replace(base_name, name)
+                    )
+                    for old_suffix, new_suffix in self.rewrite_template_suffixes:
+                        if new_path.endswith(old_suffix):
+                            new_path = new_path.removesuffix(old_suffix) + new_suffix
+                            break  # Only rewrite once
 
-                if os.path.exists(new_path):
-                    raise CommandError(
-                        "%s already exists. Overlaying %s %s into an existing "
-                        "directory won't replace conflicting files."
-                        % (
-                            new_path,
-                            self.a_or_an,
-                            app_or_project,
+                    if os.path.exists(new_path):
+                        raise CommandError(
+                            "%s already exists. Overlaying %s %s into an existing "
+                            "directory won't replace conflicting files."
+                            % (
+                                new_path,
+                                self.a_or_an,
+                                app_or_project,
+                            )
                         )
-                    )
 
-                # Only render the Python files, as we don't want to
-                # accidentally render Django templates files
-                if new_path.endswith(extensions) or filename in extra_files:
-                    with open(old_path, encoding="utf-8") as template_file:
-                        content = template_file.read()
-                    template = Engine().from_string(content)
-                    content = template.render(context)
-                    with open(new_path, "w", encoding="utf-8") as new_file:
-                        new_file.write(content)
-                else:
-                    shutil.copyfile(old_path, new_path)
+                    # Only render the Python files, as we don't want to
+                    # accidentally render Django templates files
+                    if new_path.endswith(extensions) or filename in extra_files:
+                        with open(old_path, encoding="utf-8") as template_file:
+                            content = template_file.read()
+                        template = Engine().from_string(content)
+                        content = template.render(context)
+                        with open(new_path, "w", encoding="utf-8") as new_file:
+                            new_file.write(content)
+                    else:
+                        shutil.copyfile(old_path, new_path)
 
+                    if self.verbosity >= 2:
+                        self.stdout.write("Creating %s" % new_path)
+                    try:
+                        self.apply_umask(old_path, new_path)
+                        self.make_writeable(new_path)
+                    except OSError:
+                        self.stderr.write(
+                            "Notice: Couldn't set permission bits on %s. You're "
+                            "probably using an uncommon filesystem setup. No "
+                            "problem." % new_path,
+                            self.style.NOTICE,
+                        )
+        finally:
+            if self.paths_to_remove:
                 if self.verbosity >= 2:
-                    self.stdout.write("Creating %s" % new_path)
-                try:
-                    self.apply_umask(old_path, new_path)
-                    self.make_writeable(new_path)
-                except OSError:
-                    self.stderr.write(
-                        "Notice: Couldn't set permission bits on %s. You're "
-                        "probably using an uncommon filesystem setup. No "
-                        "problem." % new_path,
-                        self.style.NOTICE,
-                    )
-
-        if self.paths_to_remove:
-            if self.verbosity >= 2:
-                self.stdout.write("Cleaning up temporary files.")
-            for path_to_remove in self.paths_to_remove:
-                if os.path.isfile(path_to_remove):
-                    os.remove(path_to_remove)
-                else:
-                    shutil.rmtree(path_to_remove)
+                    self.stdout.write("Cleaning up temporary files.")
+                for path_to_remove in self.paths_to_remove:
+                    if os.path.isfile(path_to_remove):
+                        os.remove(path_to_remove)
+                    else:
+                        shutil.rmtree(path_to_remove)
 
         run_formatters([top_dir], **formatter_paths, stderr=self.stderr)
 
