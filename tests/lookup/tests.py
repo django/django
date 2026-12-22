@@ -20,7 +20,7 @@ from django.db.models import (
     When,
 )
 from django.db.models.expressions import RawSQL
-from django.db.models.functions import Abs, Cast, Length, Substr
+from django.db.models.functions import Abs, Cast, Length, Lower, Substr
 from django.db.models.lookups import (
     Exact,
     GreaterThan,
@@ -1285,11 +1285,17 @@ class LookupTests(TestCase):
             ),
         )
 
+    @skipUnlessDBFeature("supports_json_field")
     def test_in_none_with_unhashable_item(self):
         ExampleData.objects.create(data=None)
         ExampleData.objects.create(data={"a": 1})
-        qs = ExampleData.objects.filter(data__in=[None, {"a": 1}])
-        assert {"data": None} in qs.values("data")
+        qs1 = ExampleData.objects.filter(data__in=[None, {"a": 1}])
+        self.assertIn({"data": None}, qs1.values("data"))
+        # generator case
+        qs2 = Author.objects.annotate(x=Lower("name")).filter(
+            x__in=(n for n in [None, {"u": 1}, "author 1"])
+        )
+        self.assertSequenceEqual(["author 1"], list(qs2.values_list("x", flat=True)))
 
     def test_in_negated_none(self):
         articles = Article.objects.exclude(author__name__in=[None])

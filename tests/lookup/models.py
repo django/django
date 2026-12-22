@@ -113,3 +113,6 @@ class Freebie(models.Model):
 
 class ExampleData(models.Model):
     data = models.JSONField(null=True)
+
+    class Meta:
+        required_db_features = {"supports_json_field"}
