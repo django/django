@@ -209,7 +209,10 @@ Cache
 CSP
 ~~~
 
-* ...
+* A new ``security.W028`` system check warns when :setting:`SECURE_CSP` or
+  :setting:`SECURE_CSP_REPORT_ONLY` is set to a non-empty dictionary but
+  :class:`~django.middleware.csp.ContentSecurityPolicyMiddleware` is not in
+  :setting:`MIDDLEWARE`.
 
 CSRF
 ~~~~

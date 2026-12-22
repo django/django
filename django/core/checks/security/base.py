@@ -1,7 +1,9 @@
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
 from django.core.exceptions import ImproperlyConfigured
+from django.middleware.csp import ContentSecurityPolicyMiddleware
 from django.utils.csp import _csp_policy_contains_nonce
+from django.utils.module_loading import import_string
 
 CROSS_ORIGIN_OPENER_POLICY_VALUES = {
     "same-origin",
@@ -159,6 +161,18 @@ W027 = Warning(
     id="security.W027",
 )
 
+W028 = Warning(
+    "You do not have "
+    "'django.middleware.csp.ContentSecurityPolicyMiddleware' in your "
+    "MIDDLEWARE, so the SECURE_CSP and SECURE_CSP_REPORT_ONLY settings "
+    "will have no effect.",
+    hint=(
+        "Add 'django.middleware.csp.ContentSecurityPolicyMiddleware' to "
+        "your MIDDLEWARE setting."
+    ),
+    id="security.W028",
+)
+
 
 def _security_middleware():
     return "django.middleware.security.SecurityMiddleware" in settings.MIDDLEWARE
@@ -171,9 +185,18 @@ def _xframe_middleware():
 
 
 def _csp_middleware():
-    return (
-        "django.middleware.csp.ContentSecurityPolicyMiddleware" in settings.MIDDLEWARE
-    )
+    for middleware in settings.MIDDLEWARE:
+        if middleware == "django.middleware.csp.ContentSecurityPolicyMiddleware":
+            return True
+        try:
+            middleware_class = import_string(middleware)
+        except (AttributeError, ImportError):
+            continue
+        if isinstance(middleware_class, type) and issubclass(
+            middleware_class, ContentSecurityPolicyMiddleware
+        ):
+            return True
+    return False
 
 
 def _csp_context_processor_configured():
@@ -345,4 +368,14 @@ def check_csp_nonce_context_processor(app_configs, **kwargs):
         and not _csp_context_processor_configured()
     ):
         return [W027]
+    return []
+
+
+@register(Tags.security)
+def check_csp_middleware(app_configs, **kwargs):
+    if not _csp_middleware() and any(
+        isinstance(value := getattr(settings, name, None), dict) and value
+        for name in ("SECURE_CSP", "SECURE_CSP_REPORT_ONLY")
+    ):
+        return [W028]
     return []
