@@ -68,6 +68,8 @@ class LocaleMiddleware(MiddlewareMixin):
                 language_url = request.get_full_path(
                     force_append_slash=path_needs_slash
                 ).replace(script_prefix, "%s%s/" % (script_prefix, language), 1)
+                # Close the original request to release resources.
+                response.close(request_finished=False)
                 # Redirect to the language-specific URL as detected by
                 # get_language_from_request(). HTTP caches may cache this
                 # redirect, so add the Vary header.
