@@ -78,6 +78,14 @@ class TestValidation(SimpleTestCase):
             "It must be in [DD] [[HH:]MM:]ss[.uuuuuu] format.",
         )
 
+    def test_out_of_range(self):
+        field = models.DurationField()
+        for value in ("1000000000 00:00:00", "9" * 20, "P999999999999D"):
+            with self.subTest(value):
+                with self.assertRaises(exceptions.ValidationError) as cm:
+                    field.clean(value, None)
+                self.assertEqual(cm.exception.code, "invalid")
+
 
 class TestFormField(SimpleTestCase):
     # Tests for forms.DurationField are in the forms_tests app.

@@ -1961,7 +1961,7 @@ class DurationField(Field):
             return value
         try:
             parsed = parse_duration(value)
-        except ValueError:
+        except (ValueError, OverflowError):
             pass
         else:
             if parsed is not None:
@@ -2223,7 +2223,7 @@ class IntegerField(Field):
             return value
         try:
             return int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             raise exceptions.ValidationError(
                 self.error_messages["invalid"],
                 code="invalid",
