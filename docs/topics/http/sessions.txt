@@ -93,6 +93,22 @@ up or the cache server is restarted, and it will mean session data is lost,
 including logging out users. To use this backend, set :setting:`SESSION_ENGINE`
 to ``"django.contrib.sessions.backends.cache"``.
 
+If the cache raises an error while a session is loaded with this backend, for
+example because the cache can't be reached, the error is logged via the
+:ref:`sessions logger <django-contrib-sessions-logger>` and the request is
+handled with an empty session. Unless the session is modified or deleted,
+:class:`~django.contrib.sessions.middleware.SessionMiddleware` leaves the
+session cookie in place and marks the response as not to be cached, so that
+the session is found again once the cache is back. This relies on the error
+being raised: a cache backend or client that ignores errors gives no such
+indication, so the session is treated as missing and its cookie is deleted.
+Avoid options that ignore errors for the cache that stores sessions.
+
+.. versionchanged:: 6.2
+
+  In earlier versions, the session cookie was deleted when the cache raised
+  an error while the session was loaded, and the error wasn't logged.
+
 The cache backend can be made persistent by using a persistent cache, such as
 Redis with appropriate configuration. But unless your cache is definitely
 configured for sufficient persistence, opt for the cached database backend.
