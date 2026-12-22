@@ -157,3 +157,4 @@ class MixedFieldsModel(models.Model):
     decimal_field = models.DecimalField(
         max_digits=10, decimal_places=2, null=True, blank=True
     )
+    datetime_field = models.DateTimeField(null=True, blank=True)

@@ -1008,25 +1008,83 @@ class ChangeListTests(TestCase):
     def test_exact_lookup_skips_values_rejected_by_the_field(self):
         """
         Search terms that the form field accepts but the model field rejects
-        are skipped instead of crashing the changelist. DecimalField accepts
-        "NaN" in forms but rejects it in get_prep_value().
+        are skipped instead of crashing the changelist, and the text search
+        fields still match the term.
         """
         obj = MixedFieldsModel.objects.create(
             name="widget", int_field=1, decimal_field=Decimal("1.50")
         )
+        nan_obj = MixedFieldsModel.objects.create(name="widget NaN")
         MixedFieldsModel.objects.create(name="other", int_field=2)
         m = admin.ModelAdmin(MixedFieldsModel, custom_site)
-        m.search_fields = ["int_field__exact", "decimal_field__exact"]
+        m.search_fields = ["name", "int_field__exact", "decimal_field__exact"]
 
-        for term in ["NaN", "Infinity", "-Infinity", "sNaN", "widget NaN"]:
+        # These values pass forms.DecimalField.to_python() but are rejected by
+        # models.DecimalField.get_prep_value().
+        for term, expected in [
+            ("NaN", [nan_obj]),
+            ("Infinity", []),
+            ("-Infinity", []),
+            ("sNaN", []),
+        ]:
             with self.subTest(term=term):
                 request = self.factory.get("/", data={SEARCH_VAR: term})
                 request.user = self.superuser
                 cl = m.get_changelist_instance(request)
-                self.assertCountEqual(cl.queryset, [])
+                self.assertCountEqual(cl.queryset, expected)
+
+        # The invalid lookups are skipped, the text match still applies.
+        request = self.factory.get("/", data={SEARCH_VAR: "widget NaN"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [nan_obj])
 
         # Values the field accepts still search normally.
         request = self.factory.get("/", data={SEARCH_VAR: "1.50"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [obj])
+
+    @override_settings(USE_TZ=True, TIME_ZONE="Europe/Paris")
+    def test_exact_lookup_skips_datetime_that_overflows_in_utc(self):
+        """
+        A datetime term that overflows when the backend converts it to UTC
+        raises OverflowError, so the lookup is skipped (#37562).
+        """
+        obj = MixedFieldsModel.objects.create(name="widget")
+        m = admin.ModelAdmin(MixedFieldsModel, custom_site)
+        m.search_fields = ["name", "datetime_field__exact"]
+
+        request = self.factory.get("/", data={SEARCH_VAR: "0001-01-01"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [])
+
+        # Other search terms still work.
+        request = self.factory.get("/", data={SEARCH_VAR: "widget"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [obj])
+
+    @override_settings(USE_TZ=False)
+    def test_exact_lookup_skips_aware_datetime_when_use_tz_is_false(self):
+        """
+        A datetime term with a UTC offset raises ValueError from the backend
+        when USE_TZ is False, so the lookup is skipped (#37562).
+        """
+        obj = MixedFieldsModel.objects.create(
+            name="widget", datetime_field=datetime.datetime(2020, 1, 1, 12, 0)
+        )
+        m = admin.ModelAdmin(MixedFieldsModel, custom_site)
+        m.search_fields = ["name", "datetime_field__exact"]
+
+        request = self.factory.get("/", data={SEARCH_VAR: "2020-01-01T00:00+05:00"})
+        request.user = self.superuser
+        cl = m.get_changelist_instance(request)
+        self.assertCountEqual(cl.queryset, [])
+
+        # Naive values the field accepts still search normally.
+        request = self.factory.get("/", data={SEARCH_VAR: "2020-01-01T12:00"})
         request.user = self.superuser
         cl = m.get_changelist_instance(request)
         self.assertCountEqual(cl.queryset, [obj])
