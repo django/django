@@ -203,6 +203,14 @@ class AggregationTests(TestCase):
         )
         self.assertEqual(qs.order_by("?").count(), len(qs.order_by("?")))
 
+    def test_count_preserve_group_by_composite_field(self):
+        qs = (
+            Book.objects.alias(info=Book.objects.values("name", "pages"))
+            .values("info__name", "info__pages")
+            .annotate(publications=Count("id"))
+        )
+        self.assertEqual(qs.order_by("info").count(), len(qs.order_by("info")))
+
     def test_annotation_with_value(self):
         values = (
             Book.objects.filter(
