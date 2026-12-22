@@ -206,7 +206,7 @@ def templatize(src, origin=None):
                         out.write(" gettext({p}{!r}) ".format(g, p=raw_prefix))
                 elif bmatch:
                     for fmatch in constant_re.findall(t.contents):
-                        out.write(" _(%s) " % fmatch)
+                        out.write(" _(%s) " % fmatch.replace("%", "%%"))
                     if bmatch[1]:
                         # A context is provided
                         context_match = context_re.match(bmatch[1])
@@ -222,7 +222,7 @@ def templatize(src, origin=None):
                     plural = []
                 elif cmatches:
                     for cmatch in cmatches:
-                        out.write(" _(%s) " % cmatch)
+                        out.write(" _(%s) " % cmatch.replace("%", "%%"))
                 elif t.contents == "comment":
                     incomment = True
                 else:
@@ -231,10 +231,10 @@ def templatize(src, origin=None):
                 parts = t.contents.split("|")
                 cmatch = constant_re.match(parts[0])
                 if cmatch:
-                    out.write(" _(%s) " % cmatch[1])
+                    out.write(" _(%s) " % cmatch[1].replace("%", "%%"))
                 for p in parts[1:]:
                     if p.find(":_(") >= 0:
-                        out.write(" %s " % p.split(":", 1)[1])
+                        out.write(" %s " % p.split(":", 1)[1].replace("%", "%%"))
                     else:
                         out.write(blankout(p, "F"))
             elif t.token_type == TokenType.COMMENT:
