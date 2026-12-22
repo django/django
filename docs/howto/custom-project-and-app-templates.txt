@@ -29,7 +29,10 @@ directory in it and copies them into the new project or app. Along the way:
 * Files with a ``.py`` extension (after renaming) are rendered with the Django
   template engine. Other files are copied unchanged unless you list their
   extensions with :option:`--extension <startapp --extension>` or their names
-  with :option:`--name <startapp --name>`.
+  with :option:`--name <startapp --name>`. The ``--name`` option matches the
+  original filename before renaming, while ``--extension`` matches the
+  filename after renaming. For example, use ``--name=app_name.txt`` to render
+  ``app_name.txt`` when creating an app named ``blog``.
 
 * Directories named ``__pycache__`` or starting with a dot are skipped, as are
   files ending in ``.pyc``, ``.pyo``, or ``.py.class``. If you pass
