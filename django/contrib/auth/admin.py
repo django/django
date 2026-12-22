@@ -58,6 +58,7 @@ class UserAdmin(admin.ModelAdmin):
         ),
         (_("Important dates"), {"fields": ("last_login", "date_joined")}),
     )
+    non_superuser_fieldsets = None
     add_fieldsets = (
         (
             None,
@@ -79,9 +80,26 @@ class UserAdmin(admin.ModelAdmin):
         "user_permissions",
     )
 
+    def _restricted_staff(self, request):
+        return (
+            self.non_superuser_fieldsets is not None and not request.user.is_superuser
+        )
+
+    def has_add_permission(self, request):
+        return not self._restricted_staff(request) and super().has_add_permission(
+            request
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return not self._restricted_staff(request) and super().has_delete_permission(
+            request, obj
+        )
+
     def get_fieldsets(self, request, obj=None):
         if not obj:
             return self.add_fieldsets
+        if self._restricted_staff(request):
+            return self.non_superuser_fieldsets
         return super().get_fieldsets(request, obj)
 
     def get_form(self, request, obj=None, **kwargs):
@@ -149,7 +167,9 @@ class UserAdmin(admin.ModelAdmin):
     @method_decorator(sensitive_post_parameters())
     def user_change_password(self, request, id, form_url=""):
         user = self.get_object(request, unquote(id))
-        if not self.has_change_permission(request, user):
+        if self._restricted_staff(request) or not self.has_change_permission(
+            request, user
+        ):
             raise PermissionDenied
         if user is None:
             raise Http404(
