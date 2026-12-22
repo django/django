@@ -957,6 +957,12 @@ class MigrationAutodetector:
                             app_label,
                             model_name,
                             name,
+                            OperationDependency.Type.ALTER_FOO_TOGETHER,
+                        ),
+                        OperationDependency(
+                            app_label,
+                            model_name,
+                            name,
                             OperationDependency.Type.REMOVE_INDEX_OR_CONSTRAINT,
                         ),
                     ],
