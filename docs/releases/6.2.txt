@@ -297,6 +297,13 @@ Models
 
 * ...
 
+Pagination
+~~~~~~~~~~
+
+* The new ``count`` argument of :class:`~django.core.paginator.Paginator` and
+  :class:`~django.core.paginator.AsyncPaginator` lets you pass a known total
+  and skip the count query.
+
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~
 
