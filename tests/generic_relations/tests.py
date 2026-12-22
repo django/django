@@ -812,6 +812,24 @@ class GenericRelationsTests(TestCase):
             self.assertEqual(platypus_tag.content_object, self.platypus)
             self.assertEqual(quartz_tag.content_object, self.quartz)
 
+    def test_fetch_mode_fetch_peers_stale_cache(self):
+        TaggedItem.objects.bulk_create(
+            [
+                TaggedItem(tag="lion1", content_object=self.lion),
+                TaggedItem(tag="lion2", content_object=self.lion),
+            ]
+        )
+        tag1, tag2 = TaggedItem.objects.fetch_mode(FETCH_PEERS).order_by("-pk")[:2]
+        self.assertEqual(tag1.content_object, self.lion)
+        self.assertEqual(tag2.content_object, self.lion)
+
+        tag1.object_id = self.platypus.pk
+        self.assertEqual(tag1.content_object, self.platypus)
+
+        tag1.content_type = ContentType.objects.get_for_model(self.quartz)
+        tag1.object_id = self.quartz.pk
+        self.assertEqual(tag1.content_object, self.quartz)
+
     def test_fetch_mode_raise(self):
         tag = TaggedItem.objects.fetch_mode(FETCH_RAISE).get(tag="yellow")
         msg = "Fetching of TaggedItem.content_object blocked."
