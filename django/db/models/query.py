@@ -790,7 +790,50 @@ class QuerySet(AltersData):
 
         obj = self.model(**kwargs)
         self._for_write = True
-        obj.save(force_insert=True, using=self.db)
+        force_insert = True
+        opts = self.model._meta.concrete_model._meta
+        if opts.parents:
+            inherited_keys = []
+            linked_parents = set()
+            for model in (opts.model, *opts.all_parents):
+                model_opts = model._meta
+                for parent, parent_link in model_opts.parents.items():
+                    if parent_link is None:
+                        continue
+                    parent_opts = parent._meta
+                    parent_pk = parent_opts.pk
+                    link_value = getattr(obj, parent_link.attname)
+                    if link_value is not None and not isinstance(
+                        link_value, DatabaseDefault
+                    ):
+                        # A link can attach an ancestor shared across paths.
+                        linked_parents.add(parent)
+                        linked_parents.update(parent_opts.all_parents)
+                    elif (
+                        parent_link is model_opts.pk
+                        and parent_link.target_field is parent_pk
+                        and (parent_pk.name in kwargs or parent_pk.attname in kwargs)
+                        and obj._is_pk_set(parent_opts)
+                    ):
+                        inherited_keys.append((model, parent))
+            insert_parents = tuple(
+                parent
+                for model, parent in inherited_keys
+                if model not in linked_parents
+            )
+            # Like _save_parents(), include subclasses of the parents that
+            # define the supplied keys. Exclude linked parents and their
+            # ancestors, even when another path shares the same key.
+            force_insert = (
+                tuple(
+                    parent
+                    for parent in opts.all_parents
+                    if parent not in linked_parents
+                    and issubclass(parent, insert_parents)
+                )
+                or True
+            )
+        obj.save(force_insert=force_insert, using=self.db)
         obj._state.fetch_mode = self._fetch_mode
         return obj
 
