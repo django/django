@@ -1,6 +1,7 @@
 import operator
 from functools import cached_property
 
+from django.db import DatabaseError
 from django.db.backends.base.features import BaseDatabaseFeatures
 
 
@@ -246,3 +247,18 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         if self.connection.mysql_is_mariadb:
             return self.connection.mysql_version >= (11, 7)
         return False
+
+    @cached_property
+    def supports_md5_sha1_functions(self):
+        if self.connection.mysql_is_mariadb or self.connection.mysql_version < (9, 6):
+            return True
+
+        try:
+            with self.connection.cursor() as cursor:
+                cursor.execute("SELECT MD5(''), SHA1('')")
+        except DatabaseError as e:
+            if e.args and e.args[0] == 1305:
+                return False
+            raise
+
+        return True

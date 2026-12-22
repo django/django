@@ -15,6 +15,16 @@ class MySQLSHA2Mixin:
         )
 
 
+class MySQLHashMixin:
+    def as_mysql(self, compiler, connection, **extra_context):
+        if not connection.features.supports_md5_sha1_functions:
+            raise NotSupportedError(
+                f"{self.function} requires the legacy hashing component "
+                "on this version of MySQL."
+            )
+        return super().as_sql(compiler, connection, **extra_context)
+
+
 class OracleHashMixin:
     def as_oracle(self, compiler, connection, **extra_context):
         return super().as_sql(
@@ -213,7 +223,7 @@ class LTrim(Transform):
     lookup_name = "ltrim"
 
 
-class MD5(OracleHashMixin, Transform):
+class MD5(MySQLHashMixin, OracleHashMixin, Transform):
     function = "MD5"
     lookup_name = "md5"
 
@@ -299,7 +309,12 @@ class RTrim(Transform):
     lookup_name = "rtrim"
 
 
-class SHA1(OracleHashMixin, PostgreSQLSHAMixin, Transform):
+class SHA1(
+    MySQLHashMixin,
+    OracleHashMixin,
+    PostgreSQLSHAMixin,
+    Transform,
+):
     function = "SHA1"
     lookup_name = "sha1"
 
