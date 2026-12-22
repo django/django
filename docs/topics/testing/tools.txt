@@ -2070,6 +2070,11 @@ creates.
             @async_to_sync
             async def test_my_thing(self): ...
 
+If the code you are testing uses :ref:`asynchronous transactions
+<async-transactions>` from concurrent tasks, you will need to use
+:class:`TransactionTestCase` rather than :class:`TestCase`. See
+:ref:`async-transactions-tests` for details.
+
 .. _topics-testing-email:
 
 Email services
