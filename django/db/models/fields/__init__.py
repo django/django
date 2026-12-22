@@ -226,7 +226,7 @@ class Field(RegisterLookupMixin):
         unique=False,
         blank=False,
         null=False,
-        db_index=False,
+        db_index=None,
         rel=None,
         default=NOT_PROVIDED,
         editable=True,
@@ -667,7 +667,7 @@ class Field(RegisterLookupMixin):
             keywords["blank"] = value
         if (value := self.null) is not False:
             keywords["null"] = value
-        if (value := self.db_index) is not False:
+        if (value := self.db_index) is not None:
             keywords["db_index"] = value
         if (value := self.default) is not NOT_PROVIDED:
             keywords["default"] = value
@@ -2497,7 +2497,7 @@ class SlugField(CharField):
         if self.db_index is False:
             kwargs["db_index"] = False
         else:
-            del kwargs["db_index"]
+            kwargs.pop("db_index", None)
         if self.allow_unicode is not False:
             kwargs["allow_unicode"] = self.allow_unicode
         return name, path, args, kwargs
