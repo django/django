@@ -614,7 +614,38 @@ class ForeignObject(RelatedField):
             *self._check_to_fields_exist(),
             *self._check_to_fields_composite_pk(),
             *self._check_unique_target(),
+            *self._check_lookup_collisions(),
         ]
+
+    def _check_lookup_collisions(self):
+        if isinstance(self.remote_field.model, str):
+            return []
+
+        lookups = self.get_lookups()
+        if not lookups:
+            return []
+
+        warnings = []
+        seen = set()
+        rel_opts = self.remote_field.model._meta
+        for field in rel_opts.get_fields():
+            name = field.name
+            if name in lookups and name not in seen:
+                seen.add(name)
+                warnings.append(
+                    checks.Warning(
+                        f"The field '{name}' on '{rel_opts.label}' collides with "
+                        f"the '{name}' lookup/transform on "
+                        f"'{self.model._meta.label}.{self.name}'.",
+                        hint=(
+                            "Use an explicit query expression if you need to "
+                            "apply the relationship lookup or transform."
+                        ),
+                        obj=self,
+                        id="fields.W349",
+                    )
+                )
+        return warnings
 
     def _check_to_fields_exist(self):
         # Skip nonexistent models.

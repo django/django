@@ -371,6 +371,8 @@ Related fields
 * **fields.W345**: ``related_name`` has no effect on ``ManyToManyField`` with a
   symmetrical relationship, e.g. to "self".
 * **fields.W346**: ``db_comment`` has no effect on ``ManyToManyField``.
+* **fields.W349**: The field ``<field>`` on ``<model>`` collides with the
+  ``<lookup>`` lookup/transform on ``<model>.<field>``.
 * **fields.E347**: Field defines a relation involving model ``<model>`` which
   has a ``CompositePrimaryKey`` and such relations are not supported.
 * **fields.E348**: Related name ``<related_name>`` for ``<model>.<field name>``

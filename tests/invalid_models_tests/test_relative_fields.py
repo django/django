@@ -3,9 +3,15 @@ from unittest import mock
 from django.core.checks import Error
 from django.core.checks import Warning as DjangoWarning
 from django.db import connection, models
+from django.db.models import Lookup, Transform
 from django.test import skipUnlessDBFeature
 from django.test.testcases import SimpleTestCase, TestCase
-from django.test.utils import isolate_apps, modify_settings, override_settings
+from django.test.utils import (
+    isolate_apps,
+    modify_settings,
+    override_settings,
+    register_lookup,
+)
 
 
 @isolate_apps("invalid_models_tests")
@@ -2596,3 +2602,112 @@ class DatabaseLevelOnDeleteTests(TestCase):
 
         field = Child._meta.get_field("parent")
         self.assertEqual(field.check(databases=self.databases), [])
+
+
+@isolate_apps("invalid_models_tests")
+class LookupCollisionTests(SimpleTestCase):
+    def test_builtin_lookup_collision(self):
+        class Author(models.Model):
+            exact = models.BooleanField(default=False)
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        self.assertEqual(
+            field.check(),
+            [
+                DjangoWarning(
+                    "The field 'exact' on 'invalid_models_tests.Author' collides "
+                    "with the 'exact' lookup/transform on "
+                    "'invalid_models_tests.Book.author'.",
+                    hint=(
+                        "Use an explicit query expression if you need to "
+                        "apply the relationship lookup or transform."
+                    ),
+                    obj=field,
+                    id="fields.W349",
+                )
+            ],
+        )
+
+    def test_instance_lookup_collision(self):
+        class CustomLookup(Lookup):
+            lookup_name = "custom_lk"
+
+        class Author(models.Model):
+            custom_lk = models.CharField(max_length=50)
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        with register_lookup(field, CustomLookup):
+            warnings = field.check()
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].id, "fields.W349")
+        self.assertEqual(warnings[0].obj, field)
+        self.assertIn("'custom_lk'", warnings[0].msg)
+
+    def test_inherited_class_lookup_collision(self):
+        class CustomLookup(Lookup):
+            lookup_name = "custom_lk"
+
+        class Author(models.Model):
+            custom_lk = models.CharField(max_length=50)
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        with register_lookup(models.ForeignObject, CustomLookup):
+            warnings = field.check()
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].id, "fields.W349")
+        self.assertEqual(warnings[0].obj, field)
+        self.assertIn("'custom_lk'", warnings[0].msg)
+
+    def test_transform_collision(self):
+        class CustomTransform(Transform):
+            lookup_name = "custom_tr"
+
+        class Author(models.Model):
+            custom_tr = models.CharField(max_length=50)
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        with register_lookup(models.ForeignKey, CustomTransform):
+            warnings = field.check()
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].id, "fields.W349")
+        self.assertEqual(warnings[0].obj, field)
+        self.assertIn("'custom_tr'", warnings[0].msg)
+
+    def test_reverse_related_query_name_collision(self):
+        class Author(models.Model):
+            pass
+
+        class Other(models.Model):
+            fk = models.ForeignKey(Author, models.CASCADE, related_query_name="exact")
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        warnings = field.check()
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].id, "fields.W349")
+        self.assertEqual(warnings[0].obj, field)
+        self.assertIn("'exact'", warnings[0].msg)
+
+    def test_no_collision(self):
+        class Author(models.Model):
+            name = models.CharField(max_length=50)
+
+        class Book(models.Model):
+            author = models.ForeignKey(Author, models.CASCADE)
+
+        field = Book._meta.get_field("author")
+        self.assertEqual(field.check(), [])
