@@ -288,6 +288,18 @@ class CompositePKTests(TestCase):
             self.assertEqual(comments[0].user, self.user)
             self.assertIsNone(comments[1].user)
 
+    def test_select_related_with_defer(self):
+        Comment.objects.create(tenant=self.tenant, id=2, text="hello")
+        with self.assertNumQueries(1):
+            comments = list(
+                Comment.objects.select_related("user").defer("text").order_by("pk")
+            )
+            self.assertEqual(len(comments), 2)
+            self.assertEqual(comments[0].user, self.user)
+            self.assertIsNone(comments[1].user)
+        with self.assertNumQueries(1):
+            self.assertEqual(comments[1].text, "hello")
+
     def test_model_forms(self):
         fields = ["tenant", "id", "user_id", "text", "integer"]
         self.assertEqual(list(CommentForm.base_fields), fields)
