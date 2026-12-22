@@ -196,113 +196,43 @@ class FileUploadTests(TestCase):
                 response = self.client.post("/unicode_name/", {"file_unicode": file1})
             self.assertEqual(response.status_code, 200)
 
-    def test_unicode_file_name_rfc2231(self):
-        """
-        Receiving file upload when filename is encoded with RFC 2231.
-        """
-        payload = client.FakePayload()
-        payload.write(
-            "\r\n".join(
-                [
-                    "--" + client.BOUNDARY,
-                    'Content-Disposition: form-data; name="file_unicode"; '
-                    "filename*=UTF-8''%s" % quote(UNICODE_FILENAME),
-                    "Content-Type: application/octet-stream",
-                    "",
-                    "You got pwnd.\r\n",
-                    "\r\n--" + client.BOUNDARY + "--\r\n",
-                ]
+    def test_upload_ignores_rfc2231_disposition_parameters(self):
+        filename = quote(UNICODE_FILENAME)
+        for wrapper in ("{}", '"{}"'):
+            extended_name = wrapper.format("UTF-8''file_unicode")
+            extended_filename = wrapper.format(f"UTF-8''{filename}")
+            tests = (
+                ('name="file_unicode"', {"file_unicode": "file contents"}),
+                (f"name*={extended_name}", {}),
             )
-        )
-
-        r = {
-            "CONTENT_LENGTH": len(payload),
-            "CONTENT_TYPE": client.MULTIPART_CONTENT,
-            "PATH_INFO": "/unicode_name/",
-            "REQUEST_METHOD": "POST",
-            "wsgi.input": payload,
-        }
-        response = self.client.request(**r)
-        self.assertEqual(response.status_code, 200)
-
-    def test_unicode_name_rfc2231(self):
-        """
-        Receiving file upload when filename is encoded with RFC 2231.
-        """
-        payload = client.FakePayload()
-        payload.write(
-            "\r\n".join(
-                [
-                    "--" + client.BOUNDARY,
-                    "Content-Disposition: form-data; name*=UTF-8''file_unicode; "
-                    "filename*=UTF-8''%s" % quote(UNICODE_FILENAME),
-                    "Content-Type: application/octet-stream",
-                    "",
-                    "You got pwnd.\r\n",
-                    "\r\n--" + client.BOUNDARY + "--\r\n",
-                ]
-            )
-        )
-
-        r = {
-            "CONTENT_LENGTH": len(payload),
-            "CONTENT_TYPE": client.MULTIPART_CONTENT,
-            "PATH_INFO": "/unicode_name/",
-            "REQUEST_METHOD": "POST",
-            "wsgi.input": payload,
-        }
-        response = self.client.request(**r)
-        self.assertEqual(response.status_code, 200)
-
-    def test_unicode_file_name_rfc2231_with_double_quotes(self):
-        payload = client.FakePayload()
-        payload.write(
-            "\r\n".join(
-                [
-                    "--" + client.BOUNDARY,
-                    'Content-Disposition: form-data; name="file_unicode"; '
-                    "filename*=\"UTF-8''%s\"" % quote(UNICODE_FILENAME),
-                    "Content-Type: application/octet-stream",
-                    "",
-                    "You got pwnd.\r\n",
-                    "\r\n--" + client.BOUNDARY + "--\r\n",
-                ]
-            )
-        )
-        r = {
-            "CONTENT_LENGTH": len(payload),
-            "CONTENT_TYPE": client.MULTIPART_CONTENT,
-            "PATH_INFO": "/unicode_name/",
-            "REQUEST_METHOD": "POST",
-            "wsgi.input": payload,
-        }
-        response = self.client.request(**r)
-        self.assertEqual(response.status_code, 200)
-
-    def test_unicode_name_rfc2231_with_double_quotes(self):
-        payload = client.FakePayload()
-        payload.write(
-            "\r\n".join(
-                [
-                    "--" + client.BOUNDARY,
-                    "Content-Disposition: form-data; name*=\"UTF-8''file_unicode\"; "
-                    "filename*=\"UTF-8''%s\"" % quote(UNICODE_FILENAME),
-                    "Content-Type: application/octet-stream",
-                    "",
-                    "You got pwnd.\r\n",
-                    "\r\n--" + client.BOUNDARY + "--\r\n",
-                ]
-            )
-        )
-        r = {
-            "CONTENT_LENGTH": len(payload),
-            "CONTENT_TYPE": client.MULTIPART_CONTENT,
-            "PATH_INFO": "/unicode_name/",
-            "REQUEST_METHOD": "POST",
-            "wsgi.input": payload,
-        }
-        response = self.client.request(**r)
-        self.assertEqual(response.status_code, 200)
+            for name_param, expected_post in tests:
+                with self.subTest(wrapper=wrapper, name_param=name_param):
+                    payload = client.FakePayload(
+                        "\r\n".join(
+                            [
+                                "--" + client.BOUNDARY,
+                                f"Content-Disposition: form-data; {name_param}; "
+                                f"filename*={extended_filename}",
+                                "Content-Type: application/octet-stream",
+                                "",
+                                "file contents",
+                                "--" + client.BOUNDARY + "--\r\n",
+                            ]
+                        )
+                    )
+                    response = self.client.request(
+                        **{
+                            "CONTENT_LENGTH": len(payload),
+                            "CONTENT_TYPE": client.MULTIPART_CONTENT,
+                            "PATH_INFO": "/echo_content/",
+                            "REQUEST_METHOD": "POST",
+                            "wsgi.input": payload,
+                        }
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    request = response.wsgi_request
+                    self.assertFalse(request.FILES)
+                    self.assertEqual(request.POST.dict(), expected_post)
 
     def test_blank_filenames(self):
         """
@@ -667,6 +597,56 @@ class FileUploadTests(TestCase):
         }
         response = self.client.request(**r)
         self.assertEqual(response.status_code, 400)
+
+    def test_upload_prefers_plain_content_disposition_parameters(self):
+        tests = (
+            (
+                "name",
+                'name="my_file"',
+                "name*=utf-8''other_file",
+                'filename="report.txt"',
+            ),
+            (
+                "filename",
+                'filename="report.txt"',
+                "filename*=utf-8''draft.txt",
+                'name="my_file"',
+            ),
+        )
+        for parameter, plain, extended, common in tests:
+            for first, second in ((plain, extended), (extended, plain)):
+                with self.subTest(parameter=parameter, first=first):
+                    payload = client.FakePayload(
+                        "\r\n".join(
+                            [
+                                "--" + client.BOUNDARY,
+                                f"Content-Disposition: form-data; "
+                                f"{common}; {first}; {second}",
+                                "Content-Type: text/plain",
+                                "",
+                                "file contents",
+                                "--" + client.BOUNDARY + "--\r\n",
+                            ]
+                        ),
+                    )
+                    response = self.client.request(
+                        **{
+                            "CONTENT_LENGTH": len(payload),
+                            "CONTENT_TYPE": client.MULTIPART_CONTENT,
+                            "PATH_INFO": "/echo_content/",
+                            "REQUEST_METHOD": "POST",
+                            "wsgi.input": payload,
+                        }
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(
+                        [
+                            (field, uploaded_file.name)
+                            for field, uploads in response.wsgi_request.FILES.lists()
+                            for uploaded_file in uploads
+                        ],
+                        [("my_file", "report.txt")],
+                    )
 
     def test_fileupload_getlist(self):
         file = tempfile.NamedTemporaryFile
