@@ -157,3 +157,7 @@ class DbDefaultPrimaryKey(models.Model):
 
     class Meta:
         required_db_features = {"supports_expression_defaults"}
+
+
+class TimestampPrimaryKey(models.Model):
+    created = models.DateTimeField(auto_now_add=True, primary_key=True)
