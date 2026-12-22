@@ -494,6 +494,15 @@ attribute should be a dotted import path string (like that found in
 
 How to log a user out
 ---------------------
+To provide a logout link in a template, use a ``POST`` form:
+    .. code-block:: html+django
+
+        <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button type="submit">Log out</button>
+        </form>
+
+    Then use CSS to style the form button as a link.
 
 .. function:: logout(request)
 .. function:: alogout(request)
