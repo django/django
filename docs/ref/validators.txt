@@ -220,7 +220,7 @@ to, or in lieu of custom ``field.clean()`` methods.
 ``URLValidator``
 ----------------
 
-.. class:: URLValidator(schemes=None, regex=None, message=None, code=None)
+.. class:: URLValidator(schemes=None, hostnames=None, regex=None, message=None, code=None)
 
     A :class:`RegexValidator` subclass that ensures a value looks like a URL,
     and raises an error code of ``'invalid'`` if it doesn't. Values longer than
@@ -231,7 +231,7 @@ to, or in lieu of custom ``field.clean()`` methods.
     supported.
 
     In addition to the optional arguments of its parent :class:`RegexValidator`
-    class, ``URLValidator`` accepts an extra optional attribute:
+    class, ``URLValidator`` accepts these extra optional attributes:
 
     .. attribute:: schemes
 
@@ -246,6 +246,16 @@ to, or in lieu of custom ``field.clean()`` methods.
             Values starting with ``file:///`` will not pass validation even
             when the ``file`` scheme is provided. Valid values must contain a
             host.
+
+    .. attribute:: hostnames
+
+        A list of additional hostnames to accept as valid, for example hosts
+        on a local area network that have no domain or top-level domain. When
+        provided, the listed hostnames are accepted in addition to the default
+        host patterns; all other values are still validated as usual. Defaults
+        to ``None``.
+
+        .. versionadded:: 6.2
 
     .. attribute:: max_length
 
