@@ -1349,14 +1349,14 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
         self.assertSelectOptions(
             to_box,
             [
-                str(self.lisa.id),
-                str(self.peter.id),
                 str(self.arthur.id),
                 str(self.bob.id),
                 str(self.cliff.id),
                 str(self.jason.id),
                 str(self.jenny.id),
                 str(self.john.id),
+                str(self.lisa.id),
+                str(self.peter.id),
             ],
         )
         self.assertButtonsDisabled(
@@ -1372,14 +1372,14 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
         self.assertSelectOptions(
             from_box,
             [
-                str(self.lisa.id),
-                str(self.peter.id),
                 str(self.arthur.id),
                 str(self.bob.id),
                 str(self.cliff.id),
                 str(self.jason.id),
                 str(self.jenny.id),
                 str(self.john.id),
+                str(self.lisa.id),
+                str(self.peter.id),
             ],
         )
         self.assertSelectOptions(to_box, [])
@@ -1428,19 +1428,19 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
         self.assertSelectOptions(
             from_box,
             [
-                str(self.peter.id),
                 str(self.arthur.id),
                 str(self.cliff.id),
                 str(self.jenny.id),
+                str(self.peter.id),
             ],
         )
         self.assertSelectOptions(
             to_box,
             [
-                str(self.lisa.id),
                 str(self.bob.id),
                 str(self.jason.id),
                 str(self.john.id),
+                str(self.lisa.id),
             ],
         )
 
@@ -1475,12 +1475,12 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
         self.assertSelectOptions(
             from_box,
             [
-                str(self.peter.id),
                 str(self.arthur.id),
+                str(self.bob.id),
                 str(self.cliff.id),
                 str(self.jenny.id),
                 str(self.lisa.id),
-                str(self.bob.id),
+                str(self.peter.id),
             ],
         )
         self.assertSelectOptions(to_box, [str(self.jason.id), str(self.john.id)])
@@ -1494,19 +1494,19 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
         self.assertSelectOptions(
             from_box,
             [
-                str(self.peter.id),
+                str(self.bob.id),
                 str(self.jenny.id),
                 str(self.lisa.id),
-                str(self.bob.id),
+                str(self.peter.id),
             ],
         )
         self.assertSelectOptions(
             to_box,
             [
-                str(self.jason.id),
-                str(self.john.id),
                 str(self.arthur.id),
                 str(self.cliff.id),
+                str(self.jason.id),
+                str(self.john.id),
             ],
         )
 
@@ -1517,9 +1517,9 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
 
         # Confirm they're selected after clicking inactive buttons: ticket
         # #26575
-        self.assertSelectedOptions(from_box, [str(self.peter.id), str(self.lisa.id)])
+        self.assertSelectedOptions(from_box, [str(self.lisa.id), str(self.peter.id)])
         self.page.locator(remove_button).click(force=True)
-        self.assertSelectedOptions(from_box, [str(self.peter.id), str(self.lisa.id)])
+        self.assertSelectedOptions(from_box, [str(self.lisa.id), str(self.peter.id)])
 
         # Unselect the options ------------------------------------------------
         self.page.locator(from_box).select_option([])
@@ -1640,9 +1640,9 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
                 self.assertSelectOptions(
                     to_box,
                     [
+                        str(self.jason.id),
                         str(self.lisa.id),
                         str(self.peter.id),
-                        str(self.jason.id),
                     ],
                 )
 
@@ -1652,7 +1652,7 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
                     from_box, [str(self.arthur.id), str(self.lisa.id)]
                 )
                 self.assertSelectOptions(
-                    to_box, [str(self.peter.id), str(self.jason.id)]
+                    to_box, [str(self.jason.id), str(self.peter.id)]
                 )
 
                 input.fill("")  # Clear text box
@@ -1668,7 +1668,7 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
                     ],
                 )
                 self.assertSelectOptions(
-                    to_box, [str(self.peter.id), str(self.jason.id)]
+                    to_box, [str(self.jason.id), str(self.peter.id)]
                 )
 
                 # Pressing enter on a filtered option sends it properly to
@@ -1679,7 +1679,7 @@ class HorizontalVerticalFilterPlaywrightTests(AdminWidgetPlaywrightTestCase):
                 self.assertSelectOptions(from_box, [str(self.jason.id)])
                 input.press("Enter")
                 self.assertSelectOptions(
-                    to_box, [str(self.peter.id), str(self.jason.id)]
+                    to_box, [str(self.jason.id), str(self.peter.id)]
                 )
                 input.fill("")
 

@@ -128,7 +128,7 @@ QUnit.test("move with optgroups sorts", function (assert) {
     assert.equal(SelectBox.cache.to_id[0].text, "Item 2");
 });
 
-QUnit.test("move without optgroups does not sort", function (assert) {
+QUnit.test("move keeps ungrouped options in order", function (assert) {
     const $ = django.jQuery;
     $('<select id="from_id"></select>').appendTo("#qunit-fixture");
     $('<select id="to_id"></select>').appendTo("#qunit-fixture");
@@ -152,7 +152,7 @@ QUnit.test("move without optgroups does not sort", function (assert) {
     document.getElementById("from_id").options[0].selected = true;
     SelectBox.move("from_id", "to_id");
 
-    // Verify items are in order they were added, not alphabetical
+    // Verify items are in their original order, not alphabetical
     assert.equal(SelectBox.cache.to_id.length, 2);
     assert.equal(SelectBox.cache.to_id[0].text, "Zebra");
     assert.equal(SelectBox.cache.to_id[1].text, "Apple");
@@ -186,7 +186,7 @@ QUnit.test("move_all with optgroups sorts", function (assert) {
     assert.equal(SelectBox.cache.to_id[2].text, "Zebra");
 });
 
-QUnit.test("move_all without optgroups does not sort", function (assert) {
+QUnit.test("move_all keeps ungrouped options in order", function (assert) {
     const $ = django.jQuery;
     $('<select id="from_id"></select>').appendTo("#qunit-fixture");
     $('<select id="to_id"></select>').appendTo("#qunit-fixture");
@@ -207,4 +207,36 @@ QUnit.test("move_all without optgroups does not sort", function (assert) {
     assert.equal(SelectBox.cache.to_id[0].text, "Zebra");
     assert.equal(SelectBox.cache.to_id[1].text, "Apple");
     assert.equal(SelectBox.cache.to_id[2].text, "Banana");
+});
+
+QUnit.test("Moving options back restores original order", function (assert) {
+    const $ = django.jQuery;
+    $('<select id="from_id" multiple></select>').appendTo("#qunit-fixture");
+    $('<select id="to_id" multiple></select>').appendTo("#qunit-fixture");
+    $('<option value="3">Zebra</option>').appendTo("#from_id");
+    $('<option value="1">Apple</option>').appendTo("#from_id");
+    $('<option value="2">Banana</option>').appendTo("#from_id");
+
+    SelectBox.init("from_id");
+    SelectBox.init("to_id");
+    const fromBox = document.getElementById("from_id");
+    const toBox = document.getElementById("to_id");
+
+    // Choose Banana before Zebra to reverse their original order.
+    fromBox.options[2].selected = true;
+    SelectBox.move("from_id", "to_id");
+    fromBox.options[0].selected = true;
+    SelectBox.move("from_id", "to_id");
+    assert.deepEqual(
+        Array.from(toBox.options, (option) => option.text),
+        ["Zebra", "Banana"],
+        "Chosen options preserve their original order",
+    );
+
+    SelectBox.move_all("to_id", "from_id");
+    assert.deepEqual(
+        Array.from(fromBox.options, (option) => option.text),
+        ["Zebra", "Apple", "Banana"],
+        "Returning all options restores the original order",
+    );
 });
