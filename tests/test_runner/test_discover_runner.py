@@ -372,6 +372,96 @@ class DiscoverRunnerTests(SimpleTestCase):
                 "DocTestCase", [t.__class__.__name__ for t in suite._tests[2:]]
             )
 
+    def test_serialized_rollback_testcase_subclasscheck(self):
+        from test_runner_apps.serialized_rollback.tests import (
+            BSimpleTestCase,
+            CTransactionTestCase,
+            DLiveServerTestCase,
+            ESerializedRollbackTransactionTestCase,
+        )
+
+        from django.test.runner import _SerializedRollbackTransactionTestCase
+
+        self.assertTrue(
+            issubclass(
+                ESerializedRollbackTransactionTestCase,
+                _SerializedRollbackTransactionTestCase,
+            )
+        )
+        self.assertTrue(
+            issubclass(DLiveServerTestCase, _SerializedRollbackTransactionTestCase)
+        )
+        self.assertFalse(
+            issubclass(CTransactionTestCase, _SerializedRollbackTransactionTestCase)
+        )
+        self.assertFalse(
+            issubclass(BSimpleTestCase, _SerializedRollbackTransactionTestCase)
+        )
+        self.assertTrue(
+            issubclass(
+                _SerializedRollbackTransactionTestCase,
+                _SerializedRollbackTransactionTestCase,
+            )
+        )
+        with self.assertRaises(TypeError):
+            issubclass(object(), _SerializedRollbackTransactionTestCase)
+
+    def test_serialized_rollback_testcase_ordering(self):
+        """
+        TransactionTestCases with serialized_rollback=True run before other
+        TransactionTestCases, whose database flush emits post_migrate and
+        could re-create serialized data (e.g. content types).
+        """
+        suite = DiscoverRunner(verbosity=0).build_suite(
+            ["test_runner_apps.serialized_rollback"]
+        )
+        class_names = [test.__class__.__name__ for test in suite]
+        self.assertEqual(
+            class_names,
+            [
+                "FTestCase",
+                "GSerializedRollbackTestCase",
+                "DLiveServerTestCase",
+                "ESerializedRollbackTransactionTestCase",
+                "BSimpleTestCase",
+                "CTransactionTestCase",
+                "AUnittestTestCase",
+            ],
+        )
+
+        reversed_suite = DiscoverRunner(reverse=True, verbosity=0).build_suite(
+            ["test_runner_apps.serialized_rollback"]
+        )
+        reversed_names = [test.__class__.__name__ for test in reversed_suite]
+        self.assertEqual(
+            reversed_names,
+            [
+                "GSerializedRollbackTestCase",
+                "FTestCase",
+                "ESerializedRollbackTransactionTestCase",
+                "DLiveServerTestCase",
+                "CTransactionTestCase",
+                "BSimpleTestCase",
+                "AUnittestTestCase",
+            ],
+        )
+
+        shuffled_suite = DiscoverRunner(shuffle=8, verbosity=0).build_suite(
+            ["test_runner_apps.serialized_rollback"]
+        )
+        shuffled_names = [test.__class__.__name__ for test in shuffled_suite]
+        self.assertCountEqual(
+            shuffled_names[:2], ["FTestCase", "GSerializedRollbackTestCase"]
+        )
+        self.assertCountEqual(
+            shuffled_names[2:4],
+            ["DLiveServerTestCase", "ESerializedRollbackTransactionTestCase"],
+        )
+        self.assertCountEqual(
+            shuffled_names[4:6], ["BSimpleTestCase", "CTransactionTestCase"]
+        )
+        self.assertEqual(shuffled_names[6:], ["AUnittestTestCase"])
+
     def test_duplicates_ignored(self):
         """
         Tests shouldn't be discovered twice when discovering on overlapping
