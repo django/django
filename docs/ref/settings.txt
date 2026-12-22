@@ -3785,6 +3785,7 @@ Default: ``'django.contrib.sessions.backends.db'``
 Controls where Django stores session data. Included engines are:
 
 * ``'django.contrib.sessions.backends.db'``
+* ``'django.contrib.sessions.backends.hashed_db'``
 * ``'django.contrib.sessions.backends.file'``
 * ``'django.contrib.sessions.backends.cache'``
 * ``'django.contrib.sessions.backends.cached_db'``

@@ -1,4 +1,5 @@
 from django.contrib.sessions.base_session import AbstractBaseSession, BaseSessionManager
+from django.utils.translation import gettext_lazy as _
 
 
 class SessionManager(BaseSessionManager):
@@ -33,3 +34,20 @@ class Session(AbstractBaseSession):
 
     class Meta(AbstractBaseSession.Meta):
         db_table = "django_session"
+
+
+class HashedSession(AbstractBaseSession):
+    """Store sessions separately from backends that accept database keys."""
+
+    objects = SessionManager()
+
+    @classmethod
+    def get_session_store_class(cls):
+        from django.contrib.sessions.backends.hashed_db import SessionStore
+
+        return SessionStore
+
+    class Meta(AbstractBaseSession.Meta):
+        db_table = "django_hashed_session"
+        verbose_name = _("hashed session")
+        verbose_name_plural = _("hashed sessions")
