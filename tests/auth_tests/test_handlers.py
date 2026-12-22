@@ -8,6 +8,27 @@ from django.test import TransactionTestCase, override_settings
 from .models import CustomUser
 
 
+class ExternalPasswordBackend:
+    """
+    A backend that verifies passwords externally, without relying on a
+    password stored in the database (e.g. an LDAP backend).
+    """
+
+    def authenticate(self, request, username=None, password=None):
+        if password != "test":
+            return None
+        try:
+            return User.objects.get(username=username)
+        except User.DoesNotExist:
+            return None
+
+    def get_user(self, user_id):
+        try:
+            return User.objects.get(pk=user_id)
+        except User.DoesNotExist:
+            return None
+
+
 # This must be a TransactionTestCase because the WSGI auth handler performs
 # its own transaction management.
 class ModWsgiHandlerTestCase(TransactionTestCase):
@@ -101,3 +122,23 @@ class ModWsgiHandlerTestCase(TransactionTestCase):
             ):
                 check_password({}, username, password)
                 mock_make_password.assert_called_once()
+
+    @override_settings(
+        AUTHENTICATION_BACKENDS=["auth_tests.test_handlers.ExternalPasswordBackend"]
+    )
+    def test_check_password_backend_without_stored_password(self):
+        """
+        A user authenticated by a backend that doesn't store a usable
+        password in the database can log in (#20589).
+        """
+        user = User.objects.create_user("test", "test@example.com")
+        self.assertFalse(user.has_usable_password())
+
+        # User not in database
+        self.assertIsNone(check_password({}, "unknown", "test"))
+
+        # Valid user with correct password
+        self.assertIs(check_password({}, "test", "test"), True)
+
+        # Valid user with incorrect password
+        self.assertIs(check_password({}, "test", "incorrect"), False)
