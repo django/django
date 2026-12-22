@@ -30,6 +30,7 @@ from django.contrib.gis.gdal.field import (
     OFTString,
     OFTTime,
 )
+from django.contrib.gis.geos import GeometryCollection
 from django.core.exceptions import FieldDoesNotExist, ObjectDoesNotExist
 from django.db import connections, models, router, transaction
 from django.utils.encoding import force_str
@@ -654,7 +655,9 @@ class LayerMapping:
                             # geometries, and update the attribute with the
                             # just-updated geometry WKT.
                             geom_value = getattr(m, self.geom_field)
-                            if geom_value is None:
+                            if not isinstance(geom_value, GeometryCollection):
+                                # A null or single (non-collection) geometry
+                                # can't be added to, so replace it.
                                 geom = OGRGeometry(kwargs[self.geom_field])
                             else:
                                 geom = geom_value.ogr
