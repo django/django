@@ -1239,6 +1239,31 @@ class Query(BaseExpression):
             len(expr.targets) - 1 for expr in self.select if isinstance(expr, ColPairs)
         )
 
+    def prefix_references(self, prefix):
+        # Field names inside a subquery are local. Only references to the
+        # enclosing query need the path to the related model.
+        def prefix_outer_refs(expr):
+            if isinstance(expr, ResolvedOuterRef):
+                return ResolvedOuterRef(f"{prefix}{expr.name}")
+            if isinstance(expr, Query):
+                return expr.prefix_references(prefix)
+            if hasattr(expr, "get_source_expressions") and (
+                children := expr.get_source_expressions()
+            ):
+                expr = copy.copy(expr)
+                expr.set_source_expressions([prefix_outer_refs(c) for c in children])
+            return expr
+
+        clone = self.clone()
+        clone.where = prefix_outer_refs(self.where)
+        clone.annotations = {
+            key: prefix_outer_refs(value) for key, value in self.annotations.items()
+        }
+        clone.combined_queries = tuple(
+            query.prefix_references(prefix) for query in self.combined_queries
+        )
+        return clone
+
     def resolve_expression(self, query, *args, **kwargs):
         clone = self.clone()
         # Subqueries need to use a different set of aliases than the outer

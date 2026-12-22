@@ -1,5 +1,6 @@
 from datetime import datetime
 from operator import attrgetter
+from unittest.mock import patch
 
 from django.core.exceptions import FieldError
 from django.db.models import (
@@ -7,12 +8,14 @@ from django.db.models import (
     CharField,
     Count,
     DateTimeField,
+    Exists,
     F,
     FilteredRelation,
     IntegerField,
     Max,
     OrderBy,
     OuterRef,
+    Q,
     Subquery,
     Value,
     When,
@@ -649,6 +652,73 @@ class OrderingTests(TestCase):
             OrderedByExpressionChild.objects.order_by("parent"),
             [c1, c2, c3],
         )
+
+    def test_order_by_related_conditional_expression(self):
+        parents = [
+            OrderedByExpression.objects.create(name=name) for name in ("a", "b", "c")
+        ]
+        children = [
+            OrderedByExpressionChild.objects.create(parent=parent) for parent in parents
+        ]
+        grandchildren = [
+            OrderedByExpressionGrandChild.objects.create(parent=child)
+            for child in children
+        ]
+        for condition in (
+            When(name="b", then=0),
+            When(~(Q(name="a") | Q(name="c")) & Q(name=F("name")), then=0),
+            When(name__in=[Upper("name"), F("name")], name="b", then=0),
+            When(name__range=(F("name"), "b"), name__gt="a", then=0),
+        ):
+            ordering = [Case(condition, default=1), "name"]
+            with (
+                self.subTest(condition=condition),
+                patch.object(OrderedByExpression._meta, "ordering", ordering),
+            ):
+                self.assertSequenceEqual(
+                    OrderedByExpressionGrandChild.objects.order_by("parent"),
+                    [grandchildren[1], grandchildren[0], grandchildren[2]],
+                )
+                self.assertSequenceEqual(
+                    OrderedByExpressionChild.objects.order_by("-parent"),
+                    [children[2], children[0], children[1]],
+                )
+                self.assertSequenceEqual(
+                    OrderedByExpression.objects.all(),
+                    [parents[1], parents[0], parents[2]],
+                )
+
+    def test_order_by_related_conditional_subquery(self):
+        parents = [
+            OrderedByExpression.objects.create(pk=pk, name=name)
+            for pk, name in enumerate(("a", "b", "c"), start=1)
+        ]
+        # OuterRef("pk") must refer to the parent, not the child.
+        children = [
+            OrderedByExpressionChild.objects.create(pk=pk, parent=parent)
+            for pk, parent in enumerate(parents, start=4)
+        ]
+        matches = OrderedByExpression.objects.filter(name="b")
+        correlated = matches.filter(pk=OuterRef("pk"))
+        for label, condition in (
+            ("wrapped", Q(Exists(correlated))),
+            ("bare", Exists(correlated)),
+            ("correlated", Q(pk__in=correlated.values("pk"))),
+            ("uncorrelated", Q(pk__in=matches.values("pk"))),
+        ):
+            ordering = [Case(When(condition, then=0), default=1), "name"]
+            with (
+                self.subTest(label=label),
+                patch.object(OrderedByExpression._meta, "ordering", ordering),
+            ):
+                self.assertSequenceEqual(
+                    OrderedByExpressionChild.objects.order_by("parent"),
+                    [children[1], children[0], children[2]],
+                )
+                self.assertSequenceEqual(
+                    OrderedByExpression.objects.all(),
+                    [parents[1], parents[0], parents[2]],
+                )
 
     def test_order_by_grandparent_fk_with_expression_in_default_ordering(self):
         p3 = OrderedByExpression.objects.create(name="oBJ 3")
