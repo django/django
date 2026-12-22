@@ -339,6 +339,9 @@ Tests
   also available on ``AsyncClient``, ``RequestFactory``, and
   ``AsyncRequestFactory``.
 
+* :meth:`.TestCase.captureOnCommitCallbacks` now supports ``async with``, for
+  use in asynchronous tests.
+
 URLs
 ~~~~
 

@@ -26,7 +26,7 @@ from urllib.parse import (
 )
 from urllib.request import url2pathname
 
-from asgiref.sync import async_to_sync
+from asgiref.sync import async_to_sync, sync_to_async
 
 from django.apps import apps
 from django.conf import settings
@@ -1507,37 +1507,56 @@ class TestCase(TransactionTestCase):
         )
 
     @classmethod
-    @contextmanager
     def captureOnCommitCallbacks(cls, *, using=DEFAULT_DB_ALIAS, execute=False):
-        """Context manager to capture transaction.on_commit() callbacks."""
-        callbacks = []
-        start_count = len(connections[using].run_on_commit)
-        try:
-            yield callbacks
-        finally:
-            while True:
-                callback_count = len(connections[using].run_on_commit)
-                for _, callback, robust in connections[using].run_on_commit[
-                    start_count:
-                ]:
-                    callbacks.append(callback)
-                    if execute:
-                        if robust:
-                            try:
-                                callback()
-                            except Exception as e:
-                                name = getattr(callback, "__qualname__", callback)
-                                logger.exception(
-                                    "Error calling %s in on_commit() (%s).",
-                                    name,
-                                    e,
-                                )
-                        else:
-                            callback()
+        """
+        Sync or async context manager to capture transaction.on_commit()
+        callbacks.
+        """
+        return _CaptureOnCommitCallbacks(using, execute)
 
-                if callback_count == len(connections[using].run_on_commit):
-                    break
-                start_count = callback_count
+
+class _CaptureOnCommitCallbacks:
+    def __init__(self, using, execute):
+        self.using = using
+        self.execute = execute
+        self.callbacks = []
+
+    def __enter__(self):
+        self.start_count = len(connections[self.using].run_on_commit)
+        return self.callbacks
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        connection = connections[self.using]
+        start_count = self.start_count
+        while True:
+            callback_count = len(connection.run_on_commit)
+            for _, callback, robust in connection.run_on_commit[start_count:]:
+                self.callbacks.append(callback)
+                if self.execute:
+                    if robust:
+                        try:
+                            callback()
+                        except Exception as e:
+                            name = getattr(callback, "__qualname__", callback)
+                            logger.exception(
+                                "Error calling %s in on_commit() (%s).",
+                                name,
+                                e,
+                            )
+                    else:
+                        callback()
+
+            if callback_count == len(connection.run_on_commit):
+                break
+            start_count = callback_count
+
+    # Async tests run in the event loop thread, while on_commit() is called
+    # through sync_to_async(). Access the connection from the same thread.
+    async def __aenter__(self):
+        return await sync_to_async(self.__enter__)()
+
+    async def __aexit__(self, exc_type, exc_value, traceback):
+        return await sync_to_async(self.__exit__)(exc_type, exc_value, traceback)
 
 
 class CheckCondition:
