@@ -46,7 +46,7 @@ from django.core.exceptions import (
     ValidationError,
 )
 from django.core.paginator import Paginator
-from django.db import connection, models, router, transaction
+from django.db import connections, models, router, transaction
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.utils import get_blank_choice_label
 from django.forms.formsets import DELETION_FIELD_NAME, all_valid
@@ -1404,7 +1404,7 @@ class ModelAdmin(BaseModelAdmin):
                             try:
                                 validate_field.get_db_prep_value(
                                     validate_field.get_prep_value(value),
-                                    connection,
+                                    connections[queryset.db],
                                     prepared=True,
                                 )
                             except (ValidationError, ValueError, OverflowError):
