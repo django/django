@@ -3,6 +3,11 @@ from http import cookies
 # For backwards compatibility in Django 2.1.
 SimpleCookie = cookies.SimpleCookie
 
+# PY314: Add support for the Partitioned attribute (obsolete when PY313 is
+# unsupported).
+cookies.Morsel._flags.add("partitioned")
+cookies.Morsel._reserved.setdefault("partitioned", "Partitioned")
+
 
 def parse_cookie(cookie):
     """
