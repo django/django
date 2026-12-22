@@ -162,7 +162,10 @@ Minor features
 :mod:`django.contrib.postgres`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-* ...
+* :class:`~django.contrib.postgres.search.SearchRank` now accepts the name of a
+  :class:`~django.contrib.postgres.search.SearchVectorField` or of a search
+  vector annotation as ``vector``, and uses it without wrapping it in
+  :class:`~django.contrib.postgres.search.SearchVector`.
 
 :mod:`django.contrib.redirects`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

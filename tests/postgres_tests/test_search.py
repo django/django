@@ -158,6 +158,34 @@ class SearchVectorFieldTest(GrailTestData, PostgreSQLTestCase):
         )
         self.assertSequenceEqual(searched, [self.french])
 
+    def test_existing_vector_ranking(self):
+        Line.objects.update(dialogue_search_vector=SearchVector("dialogue"))
+        searched = (
+            Line.objects.filter(character=self.minstrel)
+            .annotate(
+                rank=SearchRank(
+                    "dialogue_search_vector", SearchQuery("brave sir robin")
+                ),
+            )
+            .order_by("rank")
+        )
+        self.assertSequenceEqual(searched, [self.verse2, self.verse1, self.verse0])
+
+    def test_existing_vector_ranking_with_weights(self):
+        Line.objects.update(dialogue_search_vector=SearchVector("dialogue", weight="A"))
+        searched = (
+            Line.objects.filter(character=self.minstrel)
+            .annotate(
+                rank=SearchRank(
+                    "dialogue_search_vector",
+                    SearchQuery("brave sir robin"),
+                    weights=[0.0, 0.0, 0.0, 1.0],
+                ),
+            )
+            .order_by("rank")
+        )
+        self.assertSequenceEqual(searched, [self.verse2, self.verse1, self.verse0])
+
     def test_single_coalesce_expression(self):
         searched = Line.objects.annotate(search=SearchVector("dialogue")).filter(
             search="cadeaux"
@@ -489,6 +517,17 @@ class TestRankingAndWeights(GrailTestData, PostgreSQLTestCase):
             Line.objects.filter(character=self.minstrel)
             .annotate(
                 rank=SearchRank("dialogue", "brave sir robin"),
+            )
+            .order_by("rank")
+        )
+        self.assertSequenceEqual(searched, [self.verse2, self.verse1, self.verse0])
+
+    def test_rank_passing_vector_annotation_name(self):
+        searched = (
+            Line.objects.filter(character=self.minstrel)
+            .annotate(
+                search=SearchVector("dialogue"),
+                rank=SearchRank("search", SearchQuery("brave sir robin")),
             )
             .order_by("rank")
         )
