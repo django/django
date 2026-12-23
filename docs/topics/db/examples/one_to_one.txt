@@ -83,7 +83,10 @@ p2 doesn't have an associated restaurant:
     ...
     There is no restaurant here.
 
-You can also use ``hasattr`` to avoid the need for exception catching:
+You can also use ``hasattr`` to avoid the need for exception catching (unless
+:attr:`~django.db.models.OneToOneField.related_default` is set on the field, in
+which case ``hasattr`` will return ``True`` even when no related object
+exists):
 
 .. code-block:: pycon
 

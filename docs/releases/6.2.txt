@@ -295,7 +295,9 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* :class:`~django.db.models.OneToOneField` now accepts a
+  :attr:`~django.db.models.OneToOneField.related_default` argument to specify a
+  default value or callable returned when accessing a missing reverse relation.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~
