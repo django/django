@@ -560,6 +560,13 @@ Miscellaneous
   the mode. To keep it on new subdirectories, set it on the parent directory.
   :setting:`FILE_UPLOAD_PERMISSIONS` is unaffected.
 
+* To avoid loading a project's apps twice at startup, :cli:`runserver` no
+  longer calls :func:`django.setup` in the auto-reloader's parent process,
+  which only starts and restarts the process that runs the server. As a result,
+  :meth:`.AppConfig.ready` is no longer called in the parent process, and
+  custom ``runserver`` commands that don't use the auto-reloader now run in a
+  child process.
+
 * The minimum supported version of ``asgiref`` is increased from 3.9.1 to
   3.14.
 
