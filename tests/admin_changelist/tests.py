@@ -3,6 +3,7 @@ from unittest import mock
 
 from playwright_tests import AdminPlaywrightTestCase
 
+from django import forms
 from django.contrib import admin
 from django.contrib.admin.models import LogEntry
 from django.contrib.admin.options import IncorrectLookupParameters
@@ -19,9 +20,10 @@ from django.contrib.admin.views.main import (
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.db import DatabaseError, connection
-from django.db.models import F, Field, IntegerField
+from django.db.models import F, Field, IntegerField, Prefetch
 from django.db.models.functions import Upper
 from django.db.models.lookups import Contains, Exact
+from django.forms.models import ModelChoiceIterator
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.test.client import RequestFactory
@@ -71,6 +73,7 @@ from .models import (
     Musician,
     OrderedObject,
     Parent,
+    ProxyUser,
     Quartet,
     Swallow,
     SwallowOneToOne,
@@ -1997,6 +2000,231 @@ class ChangeListTests(TestCase):
         # Ensure "True" and "False" text are NOT in the response.
         self.assertNotContains(response, ">True<")
         self.assertNotContains(response, ">False<")
+
+
+@override_settings(ROOT_URLCONF="admin_changelist.urls")
+class ListEditableRelatedChoicesTests(TestCase):
+    databases = {"default", "other"}
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(username="super", password="xxx")
+        cls.groups = [Group.objects.create(name=f"Group {i}") for i in range(3)]
+        cls.concerts = [
+            Concert.objects.create(name=f"Concert {i}", group=group)
+            for i, group in enumerate(cls.groups)
+        ]
+
+    def get_model_admin(self, customize_field=None, **attrs):
+        """
+        Return a ModelAdmin with an editable group. customize_field is called
+        with the group form field and the index of each row.
+        """
+        concerts = self.concerts
+
+        class ConcertForm(forms.ModelForm):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                if customize_field:
+                    index = concerts.index(self.instance)
+                    customize_field(self.fields["group"], index)
+
+        class ListEditableConcertAdmin(admin.ModelAdmin):
+            list_display = ["name", "group"]
+            list_editable = ["group"]
+            ordering = ["pk"]
+
+            def get_changelist_form(self, request, **kwargs):
+                return ConcertForm
+
+        return type("ConcertAdmin", (ListEditableConcertAdmin,), attrs)(
+            Concert, custom_site
+        )
+
+    def render_changelist(self, model_admin, data=None):
+        """
+        Return the rendered formset and the number of queries that fetched
+        groups.
+        """
+        path = "/admin/admin_changelist/concert/"
+        factory = RequestFactory()
+        request = factory.get(path) if data is None else factory.post(path, data)
+        request.user = self.superuser
+        request._dont_enforce_csrf_checks = True
+        with CaptureQueriesContext(connection) as context:
+            response = model_admin.changelist_view(request)
+            response.render()
+        table = connection.ops.quote_name(Group._meta.db_table)
+        group_queries = [query for query in context if f"FROM {table}" in query["sql"]]
+        return response, len(group_queries)
+
+    def get_labels(self, response):
+        """Return the sorted non-empty labels offered by each row."""
+        labels = []
+        for form in response.context_data["cl"].formset.forms:
+            choices = form.fields["group"].widget.choices
+            labels.append(sorted(label for value, label in choices if value != ""))
+        return labels
+
+    def assertGroupSelected(self, response, index, group):
+        self.assertContains(
+            response,
+            f'<option value="{group.pk}" selected>{group}</option>',
+            count=1,
+            html=True,
+        )
+        form = response.context_data["cl"].formset.forms[index]
+        self.assertEqual(str(form["group"].value()), str(group.pk))
+
+    def test_choices_fetched_once(self):
+        """Rows offering the same related objects share a query (#13871)."""
+        response, group_queries = self.render_changelist(self.get_model_admin())
+        self.assertEqual(group_queries, 1)
+        self.assertEqual(
+            self.get_labels(response), [["Group 0", "Group 1", "Group 2"]] * 3
+        )
+        for i, group in enumerate(self.groups):
+            self.assertGroupSelected(response, i, group)
+
+    def test_choices_fetched_once_radio_fields(self):
+        model_admin = self.get_model_admin(
+            get_changelist_form=admin.ModelAdmin.get_changelist_form,
+            radio_fields={"group": admin.VERTICAL},
+        )
+        response, group_queries = self.render_changelist(model_admin)
+        self.assertEqual(group_queries, 1)
+        self.assertContains(response, 'type="radio"', count=9)
+
+    def test_choices_fetched_once_limit_choices_to(self):
+        limit_choices_to = mock.Mock(return_value={"name__in": ["Group 0", "Group 2"]})
+        remote_field = Concert._meta.get_field("group").remote_field
+        with mock.patch.object(remote_field, "limit_choices_to", limit_choices_to):
+            response, group_queries = self.render_changelist(self.get_model_admin())
+        self.assertEqual(group_queries, 1)
+        self.assertEqual(limit_choices_to.call_count, 3)
+        self.assertEqual(self.get_labels(response), [["Group 0", "Group 2"]] * 3)
+
+    def test_choices_fetched_once_with_errors(self):
+        """Redisplaying invalid forms doesn't fetch the choices per row."""
+        data = {
+            "form-TOTAL_FORMS": "3",
+            "form-INITIAL_FORMS": "3",
+            "_save": "Save",
+        }
+        for i, concert in enumerate(self.concerts):
+            data[f"form-{i}-id"] = str(concert.pk)
+            data[f"form-{i}-group"] = str(self.groups[2 - i].pk)
+        data["form-1-group"] = "-1"
+        response, group_queries = self.render_changelist(self.get_model_admin(), data)
+        # Validation fetches the group of each row and, when it's valid, checks
+        # that it exists.
+        self.assertEqual(group_queries, 3 + 2 + 1)
+        self.assertContains(response, "Select a valid choice.")
+        self.assertGroupSelected(response, 0, self.groups[2])
+        self.assertGroupSelected(response, 2, self.groups[0])
+
+    def test_no_fields_for_unchangeable_rows(self):
+        def has_change_permission(self, request, obj=None):
+            return obj is None or obj.name != "Concert 1"
+
+        response, group_queries = self.render_changelist(
+            self.get_model_admin(has_change_permission=has_change_permission)
+        )
+        self.assertEqual(group_queries, 1)
+        self.assertContains(response, '<select name="form-', count=2)
+
+    def test_choices_customized_per_row(self):
+        """Rows keep their own queryset and labels."""
+
+        def customize_field(field, index):
+            field.queryset = Group.objects.exclude(name=f"Group {index // 2}")
+            field.label_from_instance = lambda obj: f"{obj} for {index}"
+
+        response, group_queries = self.render_changelist(
+            self.get_model_admin(customize_field)
+        )
+        self.assertEqual(group_queries, 2)
+        self.assertEqual(
+            self.get_labels(response),
+            [
+                ["Group 1 for 0", "Group 2 for 0"],
+                ["Group 1 for 1", "Group 2 for 1"],
+                ["Group 0 for 2", "Group 2 for 2"],
+            ],
+        )
+
+    def test_choices_customized_per_row_same_sql(self):
+        """
+        Querysets that execute the same SQL but return different objects aren't
+        shared.
+        """
+        Group.objects.using("other").create(name="Other group")
+        musicians = [Musician.objects.create(name=f"Musician {i}") for i in range(3)]
+        for musician in musicians:
+            Membership.objects.create(group=self.groups[0], music=musician)
+
+        def model(field, index):
+            field.queryset = [User, ProxyUser, User][index].objects.all()
+            field.label_from_instance = lambda obj: type(obj).__name__
+
+        def database(field, index):
+            field.queryset = Group.objects.using(["default", "other", "default"][index])
+
+        def prefetch(field, index):
+            field.queryset = Group.objects.filter(name="Group 0").prefetch_related(
+                Prefetch("members", Musician.objects.filter(pk=musicians[index].pk))
+            )
+            field.label_from_instance = lambda obj: str(obj.members.all()[0])
+
+        all_groups = ["Group 0", "Group 1", "Group 2"]
+        tests = [
+            (model, [["User"], ["ProxyUser"], ["User"]]),
+            (database, [all_groups, ["Other group"], all_groups]),
+            (prefetch, [["Musician 0"], ["Musician 1"], ["Musician 2"]]),
+        ]
+        for customize_field, expected in tests:
+            with self.subTest(customize_field.__name__):
+                response, _ = self.render_changelist(
+                    self.get_model_admin(customize_field)
+                )
+                self.assertEqual(self.get_labels(response), expected)
+
+    def test_choices_not_shared(self):
+        """Choices that can't be shared are rendered as usual."""
+
+        class UnhashableStr(str):
+            __hash__ = None
+
+        class UppercaseIterator(ModelChoiceIterator):
+            def __iter__(self):
+                return ((value, label.upper()) for value, label in super().__iter__())
+
+        def custom_iterator(field, index):
+            field.iterator = UppercaseIterator
+            field.queryset = Group.objects.all()
+
+        def static_choices(field, index):
+            field.choices = [(1, "Static")]
+
+        def empty_queryset(field, index):
+            field.queryset = Group.objects.none()
+
+        def unhashable_params(field, index):
+            field.queryset = Group.objects.filter(name=UnhashableStr("Group 1"))
+
+        tests = [
+            (custom_iterator, ["GROUP 0", "GROUP 1", "GROUP 2"], 3),
+            (static_choices, ["Static"], 0),
+            (empty_queryset, [], 0),
+            (unhashable_params, ["Group 1"], 3),
+        ]
+        for customize_field, labels, expected_queries in tests:
+            with self.subTest(customize_field.__name__):
+                response, group_queries = self.render_changelist(
+                    self.get_model_admin(customize_field)
+                )
+                self.assertEqual(group_queries, expected_queries)
+                self.assertEqual(self.get_labels(response), [labels] * 3)
 
 
 class GetAdminLogTests(TestCase):
