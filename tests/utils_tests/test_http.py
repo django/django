@@ -310,6 +310,11 @@ class IsSameDomainTests(unittest.TestCase):
             ("example.com:8888", "example.com:8888"),
             ("example.com:8888", ".example.com:8888"),
             ("foo.example.com:8888", ".example.com:8888"),
+            ("EXAMPLE.COM", "example.com"),
+            ("EXAMPLE.COM", "EXAMPLE.COM"),
+            ("EXAMPLE.COM", ".example.com"),
+            ("FOO.EXAMPLE.COM", ".example.com"),
+            ("FOO.EXAMPLE.COM:8888", ".EXAMPLE.COM:8888"),
         ):
             self.assertIs(is_same_domain(*pair), True)
 
