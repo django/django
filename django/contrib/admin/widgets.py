@@ -37,10 +37,12 @@ class FilteredSelectMultiple(forms.SelectMultiple):
             "admin/js/SelectFilter2.js",
         ]
 
-    def __init__(self, verbose_name, is_stacked, attrs=None, choices=()):
+    def __init__(
+        self, verbose_name, is_stacked, attrs=None, choices=(), option_attrs=None
+    ):
         self.verbose_name = verbose_name
         self.is_stacked = is_stacked
-        super().__init__(attrs, choices)
+        super().__init__(attrs, choices, option_attrs)
 
     def get_context(self, name, value, attrs):
         context = super().get_context(name, value, attrs)
@@ -524,12 +526,21 @@ class AutocompleteMixin:
 
     url_name = "%s:autocomplete"
 
-    def __init__(self, field, admin_site, attrs=None, choices=(), using=None):
+    def __init__(
+        self,
+        field,
+        admin_site,
+        attrs=None,
+        choices=(),
+        using=None,
+        option_attrs=None,
+    ):
         self.field = field
         self.admin_site = admin_site
         self.db = using
         self.choices = choices
         self.attrs = {} if attrs is None else attrs.copy()
+        self.option_attrs = {} if option_attrs is None else option_attrs.copy()
         self.i18n_name = get_select2_language()
 
     def get_url(self):

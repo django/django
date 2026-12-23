@@ -392,6 +392,21 @@ class FilteredSelectMultipleWidgetTest(SimpleTestCase):
             'data-field-name="test\\" data-is-stacked="1">\n</select>',
         )
 
+    def test_option_attrs(self):
+        # Backslash in verbose_name to ensure it is JavaScript escaped.
+        w = widgets.FilteredSelectMultiple(
+            "test\\",
+            False,
+            option_attrs={"option-attr": "test"},
+        )
+        print(w.option_attrs)  # correctly outputs {'option-attr': 'test'}
+        self.assertHTMLEqual(
+            w.render("test", "test"),
+            '<select multiple name="test" class="selectfilter" '
+            'data-field-name="test\\" data-is-stacked="0" option-attr="test">'
+            "\n</select>",
+        )
+
 
 class AdminDateWidgetTest(SimpleTestCase):
     def test_attrs(self):
