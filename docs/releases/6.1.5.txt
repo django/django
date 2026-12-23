@@ -15,3 +15,8 @@ Bugfixes
 * Fixed a regression in Django 6.1 where adding and removing a
   ``unique_together`` in the migration that created the model could crash or
   leave incorrect indexes and constraints (:ticket:`37519`).
+
+* Fixed a regression in Django 6.1 where an admin changelist search with an
+  ``__exact`` lookup on a non-text field crashed with a server error for
+  values the field rejects, such as ``NaN`` for a ``DecimalField`` or an
+  out-of-range datetime (:ticket:`37562`).
