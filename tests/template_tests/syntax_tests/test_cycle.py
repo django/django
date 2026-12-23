@@ -228,3 +228,83 @@ class CycleTagTests(SimpleTestCase):
             TemplateSyntaxError, "Named cycle 'undefined' does not exist"
         ):
             self.engine.render_to_string("undefined_cycle")
+
+    @setup({"cycle31": "{% for value in values %}{% cycle *colours %}{% endfor %}"})
+    def test_cycle31(self):
+        output = self.engine.render_to_string(
+            "cycle31",
+            {"colours": ["red", "blue"], "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 0]},
+        )
+        self.assertEqual(output, "redblueredblueredblueredblueredblue")
+
+    @setup(
+        {
+            "cycle32": "{% for value in values %}"
+            "{% cycle *colours as rowcolour %}"
+            "{{ rowcolour }};"
+            "{% endfor %}"
+        }
+    )
+    def test_cycle32(self):
+        output = self.engine.render_to_string(
+            "cycle32", {"colours": ["red", "blue"], "values": [1, 2, 3, 4, 5]}
+        )
+        self.assertEqual(output, "redred;blueblue;redred;blueblue;redred;")
+
+    @setup({"cycle33": "{% cycle *colours as silent %}{% cycle silent %}"})
+    def test_cycle33(self):
+        output = self.engine.render_to_string("cycle33", {"colours": ["red", "blue"]})
+        self.assertEqual(output, "redblue")
+
+    @setup({"cycle34": "{% for v in values %}{% cycle *a 'x' *b %}{% endfor %}"})
+    def test_cycle34(self):
+        output = self.engine.render_to_string(
+            "cycle34", {"a": [1, 2], "b": [3, 4], "values": range(10)}
+        )
+        self.assertEqual(output, "12x3412x34")
+
+    @setup(
+        {
+            "cycle35": "{% for v in values %}"
+            "{% cycle *a *b as var %}"
+            "{{ var }};"
+            "{% endfor %}"
+        }
+    )
+    def test_cycle35(self):
+        output = self.engine.render_to_string(
+            "cycle35", {"a": [1, 2], "b": [3, 4], "values": range(5)}
+        )
+        self.assertEqual(output, "11;22;33;44;11;")
+
+    @setup(
+        {
+            "cycle36": "{% for v in values %}"
+            "{% cycle *a *b as var silent %}"
+            "{{ var }};"
+            "{% endfor %}"
+        }
+    )
+    def test_cycle36(self):
+        output = self.engine.render_to_string(
+            "cycle36", {"a": [1, 2], "b": [3, 4], "values": range(5)}
+        )
+        self.assertEqual(output, "1;2;3;4;1;")
+
+    @setup({"cycle37": "{% for v in values %}{% cycle v 'x' %}{% endfor %}"})
+    def test_cycle37(self):
+        output = self.engine.render_to_string("cycle37", {"values": range(5)})
+        self.assertEqual(output, "0x2x4")
+
+    @setup({"cycle38": "{% for value in values %}{% cycle **colours %}{% endfor %}"})
+    def test_cycle38(self):
+        with self.assertRaisesMessage(
+            TemplateSyntaxError,
+            "Could not parse the remainder: '*colours' from '*colours'",
+        ):
+            self.engine.render_to_string("cycle38")
+
+    @setup({"cycle39": "{% cycle *values %}"})
+    def test_cycle39(self):
+        with self.assertRaises(TypeError):
+            self.engine.render_to_string("cycle39", {"values": None})
