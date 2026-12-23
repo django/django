@@ -46,7 +46,7 @@ from django.core.exceptions import (
     ValidationError,
 )
 from django.core.paginator import Paginator
-from django.db import models, router, transaction
+from django.db import connections, models, router, transaction
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.utils import get_blank_choice_label
 from django.forms.formsets import DELETION_FIELD_NAME, all_valid
@@ -1395,6 +1395,20 @@ class ModelAdmin(BaseModelAdmin):
                         except ValidationError:
                             # Skip this lookup for invalid types.
                             continue
+                        if not validate_field.is_relation:
+                            # Some values are accepted by the form field but
+                            # rejected by the model field or the database
+                            # backend, e.g. "NaN" for a DecimalField or a
+                            # datetime that overflows when converted to UTC.
+                            # Skip those too, instead of crashing the query.
+                            try:
+                                validate_field.get_db_prep_value(
+                                    validate_field.get_prep_value(value),
+                                    connections[queryset.db],
+                                    prepared=True,
+                                )
+                            except (ValidationError, ValueError, OverflowError):
+                                continue
                     else:
                         value = bit
                     bit_lookups.append((orm_lookup, value))
