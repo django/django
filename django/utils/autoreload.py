@@ -113,10 +113,11 @@ def iter_all_python_module_files():
     # modules based on the module name and pass it to iter_modules_and_files().
     # This ensures cached results are returned in the usual case that modules
     # aren't loaded on the fly.
-    keys = sorted(sys.modules)
+    modules_view = sys.modules.copy()
+    keys = sorted(modules_view)
     modules = tuple(
         m
-        for m in map(sys.modules.__getitem__, keys)
+        for m in map(modules_view.__getitem__, keys)
         if not isinstance(m, weakref.ProxyTypes)
     )
     return iter_modules_and_files(modules, frozenset(_error_files))

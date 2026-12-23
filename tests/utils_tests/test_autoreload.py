@@ -28,6 +28,17 @@ from .utils import on_macos_with_hfs
 
 
 class TestIterModulesAndFiles(SimpleTestCase):
+    def test_modules_removed_during_scan(self):
+        class Modules(dict):
+            def __getitem__(self, key):
+                del self[key]
+                raise KeyError(key)
+
+        modules = Modules({"test_module": types.ModuleType("test_module")})
+        with mock.patch.object(autoreload.sys, "modules", modules):
+            self.clear_autoreload_caches()
+            list(autoreload.iter_all_python_module_files())
+
     def import_and_cleanup(self, name):
         import_module(name)
         self.addCleanup(lambda: sys.path_importer_cache.clear())
