@@ -2,7 +2,9 @@ import glob
 import locale
 import os
 import re
+import shutil
 import sys
+import tempfile
 from functools import cached_property, total_ordering
 from itertools import dropwhile
 from pathlib import Path
@@ -196,6 +198,80 @@ def write_pot_file(potfile, msgs):
         fp.write(msgs)
 
 
+def _parse_po_entries(content):
+    """
+    Parse .po/.pot file content into a dict keyed by
+    (msgctxt, msgid, msgid_plural) with msgstr values,
+    joining multi-line string literals. Plural forms are joined into a
+    single msgstr value, and the header entry (empty msgid) is skipped.
+    Used to compare catalogs by translation content in a dry run.
+    """
+    entries = {}
+    msgctxt = ""
+    msgid = None
+    msgid_plural = ""
+    msgstr_parts = []
+    field = None
+
+    def _flush():
+        nonlocal msgctxt, msgid, msgid_plural, msgstr_parts, field
+        if msgid:
+            entries[(msgctxt, msgid, msgid_plural)] = "".join(msgstr_parts)
+        msgctxt = ""
+        msgid = None
+        msgid_plural = ""
+        msgstr_parts = []
+        field = None
+
+    for line in content.splitlines():
+        match = re.match(r'msgctxt\s+"(.*)"\s*$', line)
+        if match:
+            _flush()
+            msgctxt = match.group(1)
+            field = "msgctxt"
+            continue
+        match = re.match(r'msgid\s+"(.*)"\s*$', line)
+        if match:
+            if msgid is not None:
+                _flush()
+            msgid = match.group(1)
+            field = "msgid"
+            continue
+        match = re.match(r'msgid_plural\s+"(.*)"\s*$', line)
+        if match:
+            msgid_plural = match.group(1)
+            field = "msgid_plural"
+            continue
+        match = re.match(r'msgstr(?:\[\d+\])?\s+"(.*)"\s*$', line)
+        if match:
+            msgstr_parts.append(match.group(1))
+            field = "msgstr"
+            continue
+        match = re.match(r'^"(.*)"\s*$', line)
+        if match:
+            if field == "msgctxt":
+                msgctxt += match.group(1)
+            elif field == "msgid":
+                msgid += match.group(1)
+            elif field == "msgid_plural":
+                msgid_plural += match.group(1)
+            elif field == "msgstr":
+                msgstr_parts.append(match.group(1))
+            continue
+        if field == "msgstr":
+            _flush()
+    _flush()
+    return entries
+
+
+def _parse_msgids(content):
+    """
+    Return the set of msgid values in a .po/.pot file, joining multi-line
+    string literals. Used only to summarise what a dry run would change.
+    """
+    return {msgid for _, msgid, _ in _parse_po_entries(content)}
+
+
 class Command(BaseCommand):
     help = (
         "Runs over the entire source tree of the current directory and pulls out all "
@@ -314,6 +390,17 @@ class Command(BaseCommand):
             action="store_true",
             help="Keep .pot file after making messages. Useful when debugging.",
         )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help=(
+                "Report locales with missing or changed translation "
+                "strings without writing anything. Exits with a non-zero "
+                "status if any catalog would gain or lose messages, or if "
+                "any translation would change. Differences in comments or "
+                "metadata alone do not count as a change."
+            ),
+        )
 
     def handle(self, *args, **options):
         locale = options["locale"]
@@ -349,6 +436,8 @@ class Command(BaseCommand):
 
         self.no_obsolete = options["no_obsolete"]
         self.keep_pot = options["keep_pot"]
+        self.dry_run = options["dry_run"]
+        self.dry_run_changed = []
 
         if self.domain not in ("django", "djangojs"):
             raise CommandError(
@@ -473,8 +562,20 @@ class Command(BaseCommand):
                 for potfile in potfiles:
                     self.write_po_file(potfile, locale)
         finally:
-            if not self.keep_pot:
+            if self.dry_run:
+                # A dry run writes nothing, so put back any .pot files
+                # that existed before it (e.g. from --keep-pot) and remove
+                # the ones it generated.
+                self._restore_potfiles()
+            elif not self.keep_pot:
                 self.remove_potfiles()
+
+        if self.dry_run and self.dry_run_changed:
+            raise CommandError(
+                "Translation catalogs would change for locale(s): %s. "
+                "Run makemessages without --dry-run to update them."
+                % ", ".join(self.dry_run_changed)
+            )
 
     @cached_property
     def gettext_version(self):
@@ -506,6 +607,23 @@ class Command(BaseCommand):
         Build pot files and apply msguniq to them.
         """
         file_list = self.find_files(".")
+        if getattr(self, "dry_run", False):
+            # Snapshot after find_files(), which can discover additional
+            # locale paths, and before the existing .pot files are removed.
+            self._dry_run_potfiles = {}
+            for path in self.locale_paths:
+                pot_path = os.path.join(path, "%s.pot" % self.domain)
+                if os.path.exists(pot_path):
+                    stat = os.stat(pot_path)
+                    with open(pot_path, "rb") as fp:
+                        contents = fp.read()
+                    self._dry_run_potfiles[pot_path] = (
+                        contents,
+                        stat.st_atime,
+                        stat.st_mtime,
+                    )
+                else:
+                    self._dry_run_potfiles[pot_path] = None
         self.remove_potfiles()
         self.process_files(file_list)
         potfiles = []
@@ -533,6 +651,17 @@ class Command(BaseCommand):
             pot_path = os.path.join(path, "%s.pot" % self.domain)
             if os.path.exists(pot_path):
                 os.unlink(pot_path)
+
+    def _restore_potfiles(self):
+        for pot_path, snapshot in getattr(self, "_dry_run_potfiles", {}).items():
+            if snapshot is None:
+                if os.path.exists(pot_path):
+                    os.unlink(pot_path)
+            else:
+                contents, atime, mtime = snapshot
+                with open(pot_path, "wb") as fp:
+                    fp.write(contents)
+                os.utime(pot_path, (atime, mtime))
 
     def find_files(self, root):
         """
@@ -720,8 +849,13 @@ class Command(BaseCommand):
         Use msgmerge and msgattrib GNU gettext utilities.
         """
         basedir = os.path.join(os.path.dirname(potfile), locale, "LC_MESSAGES")
-        os.makedirs(basedir, exist_ok=True)
         pofile = os.path.join(basedir, "%s.po" % self.domain)
+
+        if getattr(self, "dry_run", False):
+            self._dry_run_po_file(potfile, locale, pofile)
+            return
+
+        os.makedirs(basedir, exist_ok=True)
 
         if os.path.exists(pofile):
             args = ["msgmerge", *self.msgmerge_options, pofile, potfile]
@@ -756,6 +890,75 @@ class Command(BaseCommand):
                     )
                 elif self.verbosity > 0:
                     self.stdout.write(errors)
+
+    def _dry_run_po_file(self, potfile, locale, pofile):
+        """
+        Report what `write_po_file` would change for `locale` without
+        writing anything. Appends `locale` to `self.dry_run_changed`
+        when the catalog would gain or lose messages, or when a
+        translation would change. Differences in comments or metadata
+        alone do not count as a change.
+        """
+        if not hasattr(self, "dry_run_changed"):
+            self.dry_run_changed = []
+        if os.path.exists(pofile):
+            # Run the exact merge `write_po_file` would run, but on a
+            # throwaway copy of the .po file.
+            old_msgs = Path(pofile).read_text(encoding="utf-8")
+            with tempfile.TemporaryDirectory() as tmpdir:
+                tmp_po = os.path.join(tmpdir, "%s.po" % self.domain)
+                shutil.copyfile(pofile, tmp_po)
+                args = ["msgmerge", *self.msgmerge_options, tmp_po, potfile]
+                _, errors, status = popen_wrapper(args)
+                if errors:
+                    if status != STATUS_OK:
+                        raise CommandError(
+                            "errors happened while running msgmerge\n%s" % errors
+                        )
+                    elif self.verbosity > 0:
+                        self.stdout.write(errors)
+                merged_msgs = Path(tmp_po).read_text(encoding="utf-8")
+                if self.no_obsolete:
+                    args = [
+                        "msgattrib",
+                        *self.msgattrib_options,
+                        "-o",
+                        tmp_po,
+                        tmp_po,
+                    ]
+                    _, errors, status = popen_wrapper(args)
+                    if errors:
+                        if status != STATUS_OK:
+                            raise CommandError(
+                                "errors happened while running msgattrib\n%s" % errors
+                            )
+                        elif self.verbosity > 0:
+                            self.stdout.write(errors)
+                    merged_msgs = Path(tmp_po).read_text(encoding="utf-8")
+            # Compare translation content, not the raw file text, so
+            # comment and metadata-only differences do not flag the
+            # catalog as changed. The header entry (empty msgid) is
+            # skipped by _parse_po_entries, so the POT-Creation-Date
+            # header msgmerge rewrites on every run is ignored too.
+            old_entries = _parse_po_entries(old_msgs)
+            merged_entries = _parse_po_entries(merged_msgs)
+            added = merged_entries.keys() - old_entries.keys()
+            removed = old_entries.keys() - merged_entries.keys()
+            updated = {
+                key
+                for key in old_entries.keys() & merged_entries.keys()
+                if old_entries[key] != merged_entries[key]
+            }
+            if not added and not removed and not updated:
+                self.stdout.write("locale %s is up to date" % locale)
+                return
+            self.stdout.write(
+                "locale %s would change: %d new, %d removed, %d updated"
+                % (locale, len(added), len(removed), len(updated))
+            )
+        else:
+            self.stdout.write("locale %s would create %s" % (locale, pofile))
+        self.dry_run_changed.append(locale)
 
     def copy_plural_forms(self, msgs, locale):
         """
