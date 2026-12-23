@@ -85,12 +85,25 @@ class TemplateCommand(BaseCommand):
                 "__pycache__. Can be used multiple times."
             ),
         )
+        parser.add_argument(
+            "--size-limit",
+            type=int,
+            default=50,
+            metavar="MB",
+            help=(
+                "Maximum uncompressed size of the template archive in MB "
+                "(default: %(default)s). Use 0 for no limit."
+            ),
+        )
 
     def handle(self, app_or_project, name, target=None, **options):
         self.app_or_project = app_or_project
         self.a_or_an = "an" if app_or_project == "app" else "a"
         self.paths_to_remove = []
         self.verbosity = options["verbosity"]
+        self.size_limit = options["size_limit"]
+        if self.size_limit < 0:
+            raise CommandError("--size-limit must be a non-negative integer.")
 
         self.validate_name(name)
 
@@ -254,6 +267,18 @@ class TemplateCommand(BaseCommand):
             else:
                 absolute_path = os.path.abspath(expanded_template)
             if os.path.exists(absolute_path):
+                if self.size_limit:
+                    try:
+                        size = archive.get_size(absolute_path)
+                    except (archive.ArchiveException, OSError) as e:
+                        raise CommandError(e)
+                    if size > self.size_limit * 1024**2:
+                        raise CommandError(
+                            f"{self.app_or_project} template {template} extracts "
+                            f"to {size / 1024**2:.1f} MB, more than the "
+                            f"{self.size_limit} MB limit. Use --size-limit to "
+                            "increase the limit for a template you trust."
+                        )
                 return self.extract(absolute_path)
 
         raise CommandError(
