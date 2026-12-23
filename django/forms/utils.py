@@ -164,6 +164,7 @@ class ErrorList(UserList, list, RenderableErrorMixin):
         copy = super().copy()
         copy.error_class = self.error_class
         copy.renderer = self.renderer
+        copy.field_id = self.field_id
         return copy
 
     def get_json_data(self, escape_html=False):

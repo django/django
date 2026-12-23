@@ -185,11 +185,12 @@ class FormsUtilsTestCase(SimpleTestCase):
             pass
 
         renderer = CustomRenderer()
-        e = ErrorList(error_class="woopsies", renderer=renderer)
+        e = ErrorList(error_class="woopsies", renderer=renderer, field_id="id_name")
 
         e_copy = e.copy()
         self.assertEqual(e.error_class, e_copy.error_class)
         self.assertEqual(e.renderer, e_copy.renderer)
+        self.assertEqual(e.field_id, e_copy.field_id)
 
     def test_error_dict_copy(self):
         e = ErrorDict()
