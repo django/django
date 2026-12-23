@@ -19,13 +19,13 @@ from django.contrib.admin.views.main import (
 from django.contrib.auth.models import User
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.db import DatabaseError, connection
-from django.db.models import F, Field, IntegerField
+from django.db.models import F, Field, IntegerField, Model
 from django.db.models.functions import Upper
 from django.db.models.lookups import Contains, Exact
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.test.client import RequestFactory
-from django.test.utils import CaptureQueriesContext, register_lookup
+from django.test.utils import CaptureQueriesContext, isolate_apps, register_lookup
 from django.urls import reverse
 from django.utils import formats
 
@@ -1026,6 +1026,29 @@ class ChangeListTests(TestCase):
             with self.subTest(search_term=search_term):
                 cl = m.get_changelist_instance(request)
                 self.assertCountEqual(cl.queryset, expected_result)
+
+    @isolate_apps("admin_changelist")
+    def test_exact_lookup_for_required_choices_field_empty_string(self):
+        """
+        A quoted empty string doesn't crash the changelist for an exact lookup
+        on a required field with choices.
+        """
+
+        class RequiredChoiceModel(Model):
+            number = IntegerField(choices=[(1, "One")])
+            nullable = IntegerField(choices=[(1, "One")], null=True)
+
+        m = admin.ModelAdmin(RequiredChoiceModel, custom_site)
+        for search_field in ["number__exact", "nullable__exact"]:
+            m.search_fields = [search_field]
+            for search_term in ['""', "''"]:
+                with self.subTest(search_field=search_field, search_term=search_term):
+                    queryset, _ = m.get_search_results(
+                        None, RequiredChoiceModel.objects.all(), search_term
+                    )
+                    # The invalid term matches nothing, without a query.
+                    with self.assertNumQueries(0):
+                        self.assertSequenceEqual(queryset, [])
 
     def test_exact_lookup_for_choices_field_changelist_view(self):
         """

@@ -520,6 +520,15 @@ PostgreSQL 16 and higher.
 Miscellaneous
 -------------
 
+* :class:`~django.forms.TypedChoiceField` and
+  :class:`~django.forms.TypedMultipleChoiceField` now apply
+  :attr:`~django.forms.TypedChoiceField.coerce` in ``to_python()`` instead of
+  ``clean()``. As a consequence, ``to_python()`` and any ``validators`` now
+  return and receive, respectively, the coerced value rather than a string. The
+  ``coerce`` function now receives the raw value instead of its string
+  representation, so it should also accept values that have already been
+  coerced, such as the initial value of a disabled field.
+
 * Views decorated with :func:`~django.views.decorators.http.require_safe` now
   also accept the ``QUERY`` method, which :rfc:`RFC 10008 <10008#section-2>`
   defines as safe and idempotent. Use ``require_http_methods(["GET", "HEAD"])``
