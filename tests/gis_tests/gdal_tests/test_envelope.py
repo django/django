@@ -97,3 +97,9 @@ class EnvelopeTest(unittest.TestCase):
         self.assertEqual((-1, 0, 5, 5), self.e)
         self.e.expand_to_include(TestPoint(10, 10))
         self.assertEqual((-1, 0, 10, 10), self.e)
+
+    def test09_expand_to_include_invalid_number_of_arguments(self):
+        for args in ((), (1, 2, 3), (1, 2, 3, 4, 5)):
+            with self.subTest(args=args):
+                with self.assertRaises(GDALException):
+                    self.e.expand_to_include(*args)
