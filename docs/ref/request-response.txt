@@ -525,10 +525,10 @@ Methods
         <django.views.decorators.vary.vary_on_headers>` so that the responses
         are properly cached.
 
-.. method:: HttpRequest.accepts(mime_type)
+.. method:: HttpRequest.accepts(media_type)
 
     Returns ``True`` if the request's ``Accept`` header matches the
-    ``mime_type`` argument:
+    ``media_type`` argument:
 
     .. code-block:: pycon
 
@@ -709,7 +709,7 @@ In addition, ``QueryDict`` has the following methods:
 
     Sets the given key to ``list_`` (unlike :meth:`__setitem__`).
 
-.. method:: QueryDict.appendlist(key, item)
+.. method:: QueryDict.appendlist(key, value)
 
     Appends an item to the internal list associated with key.
 
@@ -1487,11 +1487,11 @@ The file will be closed automatically, so don't open it with a context manager.
 Methods
 -------
 
-.. method:: FileResponse.set_headers(open_file)
+.. method:: FileResponse.set_headers(filelike)
 
     This method is automatically called during the response initialization and
     set various headers (``Content-Length``, ``Content-Type``, and
-    ``Content-Disposition``) depending on ``open_file``.
+    ``Content-Disposition``) depending on ``filelike``.
 
 ``HttpResponseBase`` class
 ==========================
