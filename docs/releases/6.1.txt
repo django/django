@@ -526,11 +526,6 @@ Models
 * ``fetch_mode=None`` is added to the signature of
   :meth:`~django.db.models.Model.from_db`.
 
-* On databases without native tuple lookups, :lookup:`in` lookups on composite
-  fields now raise :exc:`~django.db.NotSupportedError` for combined querysets
-  (:meth:`~.QuerySet.union`, :meth:`~.QuerySet.intersection`, and
-  :meth:`~.QuerySet.difference`) instead of returning incorrect results.
-
 System checks
 -------------
 
