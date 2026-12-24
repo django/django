@@ -186,6 +186,27 @@ class TestUtilsText(SimpleTestCase):
         truncator = text.Truncator("<p>I &lt;3 python, what about you?</p>")
         self.assertEqual("<p>I &lt;3 python, wh…</p>", truncator.chars(16, html=True))
 
+    def test_truncate_chars_html_with_trailing_special_chars(self):
+        tests = [
+            # Not truncated.
+            ("Tom & Jerry &", 100, "Tom &amp; Jerry &amp;"),
+            ("I work at AT&T", 100, "I work at AT&amp;T"),
+            ("<p>hello</p> world &am", 100, "<p>hello</p> world &amp;am"),
+            ("hello <", 100, "hello &lt;"),
+            # Truncated.
+            ("Tom & Jerry &", 5, "Tom …"),
+            ("<p>hello</p> world &am", 8, "<p>hello</p> w…"),
+            ("<p>hello &am", 4, "<p>hel…</p>"),
+            # No trailing special character.
+            ("Tom & Jerry", 100, "Tom &amp; Jerry"),
+            ("Tom & Jerry", 5, "Tom …"),
+        ]
+        for value, length, expected in tests:
+            with self.subTest(value=value, length=length):
+                self.assertEqual(
+                    text.Truncator(value).chars(length, html=True), expected
+                )
+
     def test_truncate_chars_html_with_misnested_tags(self):
         # LIFO removal keeps all tags when a middle tag is closed out of order.
         # With <a><b><c></b>, the </b> doesn't match <c>, so all tags remain
@@ -315,6 +336,27 @@ class TestUtilsText(SimpleTestCase):
         self.assertEqual(truncator.words(2, html=True), "hello &gt;…")
         self.assertEqual(truncator.words(3, html=True), "hello &gt;&lt;…")
         self.assertEqual(truncator.words(4, html=True), "hello &gt;&lt; world")
+
+    def test_truncate_html_words_with_trailing_special_chars(self):
+        tests = [
+            # Not truncated.
+            ("one two three four &am", 50, "one two three four &amp;am"),
+            ("I work at AT&T", 50, "I work at AT&amp;T"),
+            ("<p>hello</p> world &am", 50, "<p>hello</p> world &amp;am"),
+            ("hello <", 50, "hello &lt;"),
+            # Truncated.
+            ("one two three four &am", 2, "one two…"),
+            ("<p>hello</p> world &am", 2, "<p>hello</p> world…"),
+            ("<p>hello world &am", 1, "<p>hello…</p>"),
+            # No trailing special character.
+            ("Tom & Jerry", 50, "Tom &amp; Jerry"),
+            ("Tom & Jerry", 2, "Tom &amp;…"),
+        ]
+        for value, length, expected in tests:
+            with self.subTest(value=value, length=length):
+                self.assertEqual(
+                    text.Truncator(value).words(length, html=True), expected
+                )
 
     def test_wrap(self):
         digits = "1234 67 9"

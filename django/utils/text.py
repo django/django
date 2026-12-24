@@ -142,12 +142,15 @@ class TruncateHTMLParser(HTMLParser):
     def feed(self, data):
         try:
             super().feed(data)
+            # Flush any trailing text buffered by HTMLParser, which may also
+            # reach the truncation limit.
+            super().close()
         except self.TruncationCompleted:
             self.output.extend([f"</{tag}>" for tag in self.tags])
             self.tags.clear()
             self.reset()
         else:
-            # No data was handled.
+            # No truncation was needed.
             self.reset()
 
 
