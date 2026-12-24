@@ -6,7 +6,7 @@ from django.utils.cache import add_never_cache_headers, patch_cache_control
 from django.utils.decorators import decorator_from_middleware_with_args
 
 
-def cache_page(timeout, *, cache=None, key_prefix=None):
+def cache_page(timeout, *, cache=None, key_prefix=None, cache_query=False):
     """
     Decorator for views that tries getting the page from the cache and
     populates the cache if the page isn't in the cache yet.
@@ -19,12 +19,14 @@ def cache_page(timeout, *, cache=None, key_prefix=None):
     The ``cache`` argument selects the cache alias to use. The ``key_prefix``
     argument distinguishes cache areas, such as sites in a multi-site setup.
     You could use ``get_current_site().domain``, for example, as it is unique
-    across a Django project.
+    across a Django project. Responses to ``QUERY`` requests are only cached if
+    ``cache_query`` is ``True``.
     """
     return decorator_from_middleware_with_args(CacheMiddleware)(
         page_timeout=timeout,
         cache_alias=cache,
         key_prefix=key_prefix,
+        cache_query=cache_query,
     )
 
 

@@ -23,7 +23,8 @@ Django's ``LocaleMiddleware``.
 
 More details about how the caching works:
 
-* Only GET, HEAD, or QUERY requests with status code 200 are cached.
+* Only GET or HEAD requests with status code 200 are cached. QUERY requests are
+  also cached if the middleware's "cache_query" attribute is True.
 
 * The number of seconds each page is stored for is set by the "max-age" section
   of the response's "Cache-Control" header, falling back to the
@@ -74,6 +75,7 @@ class UpdateCacheMiddleware(MiddlewareMixin):
     """
 
     async_capable = False
+    cache_query = False
 
     def __init__(self, get_response):
         super().__init__(get_response)
@@ -87,6 +89,10 @@ class UpdateCacheMiddleware(MiddlewareMixin):
         return caches[self.cache_alias]
 
     def _should_update_cache(self, request, response):
+        # A view decorated with cache_page(cache_query=True) may have set
+        # _cache_update_cache on the request.
+        if request.method == "QUERY" and not self.cache_query:
+            return False
         return hasattr(request, "_cache_update_cache") and request._cache_update_cache
 
     def process_response(self, request, response):
@@ -158,6 +164,7 @@ class FetchFromCacheMiddleware(MiddlewareMixin):
     """
 
     async_capable = False
+    cache_query = False
 
     def __init__(self, get_response):
         super().__init__(get_response)
@@ -173,7 +180,9 @@ class FetchFromCacheMiddleware(MiddlewareMixin):
         Check whether the page is already cached and return the cached
         version if available.
         """
-        if request.method not in ("GET", "HEAD", "QUERY"):
+        if request.method not in ("GET", "HEAD") and not (
+            request.method == "QUERY" and self.cache_query
+        ):
             request._cache_update_cache = False
             return None  # Don't bother checking the cache.
 
@@ -247,6 +256,10 @@ class CacheMiddleware(UpdateCacheMiddleware, FetchFromCacheMiddleware):
             if cache_alias is None:
                 cache_alias = DEFAULT_CACHE_ALIAS
             self.cache_alias = cache_alias
+        except KeyError:
+            pass
+        try:
+            self.cache_query = kwargs["cache_query"]
         except KeyError:
             pass
 

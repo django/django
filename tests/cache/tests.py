@@ -2,6 +2,7 @@
 # Uses whatever cache backend is set in the test settings file.
 import copy
 import io
+import itertools
 import os
 import pickle
 import shutil
@@ -2738,6 +2739,14 @@ class CacheHEADTest(SimpleTestCase):
         self.assertEqual(test_content.encode(), get_cache_data.content)
 
 
+class QueryUpdateCacheMiddleware(UpdateCacheMiddleware):
+    cache_query = True
+
+
+class QueryFetchFromCacheMiddleware(FetchFromCacheMiddleware):
+    cache_query = True
+
+
 @override_settings(
     CACHE_MIDDLEWARE_SECONDS=60,
     CACHE_MIDDLEWARE_KEY_PREFIX="test",
@@ -2756,13 +2765,13 @@ class CacheQUERYTest(SimpleTestCase):
 
     def _set_cache(self, request, msg):
         request._cache_update_cache = True
-        return UpdateCacheMiddleware(lambda req: HttpResponse(msg))(request)
+        return QueryUpdateCacheMiddleware(lambda req: HttpResponse(msg))(request)
 
     def test_query_caches_correctly(self):
         test_content = "test content"
         self._set_cache(self.factory.query(self.path, "field = 'test'"), test_content)
         request = self.factory.query(self.path, "field = 'test'")
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNotNone(get_cache_data)
@@ -2771,7 +2780,7 @@ class CacheQUERYTest(SimpleTestCase):
     def test_query_with_different_content(self):
         self._set_cache(self.factory.query(self.path, "field = 'test'"), "test content")
         request = self.factory.query(self.path, "field = 'other'")
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
@@ -2784,7 +2793,7 @@ class CacheQUERYTest(SimpleTestCase):
         request = self.factory.query(
             self.path, "field = 'test'", content_type="application/sql"
         )
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
@@ -2796,7 +2805,7 @@ class CacheQUERYTest(SimpleTestCase):
         """
         self._set_cache(self.factory.get(self.path), "test content")
         request = self.factory.query(self.path)
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
@@ -2804,7 +2813,7 @@ class CacheQUERYTest(SimpleTestCase):
     def test_get_with_cached_query(self):
         self._set_cache(self.factory.query(self.path, "field = 'test'"), "test content")
         request = self.factory.get(self.path)
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
@@ -2818,10 +2827,10 @@ class CacheQUERYTest(SimpleTestCase):
 
         request = self.factory.get(self.path, headers={"X-Tenant": "a"})
         request._cache_update_cache = True
-        UpdateCacheMiddleware(get_view)(request)
+        QueryUpdateCacheMiddleware(get_view)(request)
         self._set_cache(self.factory.query(self.path, "field = 'test'"), "query")
         request = self.factory.get(self.path, headers={"X-Tenant": "a"})
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNotNone(get_cache_data)
@@ -2836,11 +2845,11 @@ class CacheQUERYTest(SimpleTestCase):
         def view(request):
             return HttpResponse(request.read())
 
-        middleware = CacheMiddleware(view)
+        middleware = CacheMiddleware(view, cache_query=True)
         response = middleware(self.factory.query(self.path, "field = 'test'"))
         self.assertEqual(response.content, b"field = 'test'")
         request = self.factory.query(self.path, "field = 'test'")
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNotNone(get_cache_data)
@@ -2853,11 +2862,11 @@ class CacheQUERYTest(SimpleTestCase):
         """
         request = self.factory.query(self.path, "field = 'test'")
         request.read()
-        middleware = CacheMiddleware(empty_response)
+        middleware = CacheMiddleware(empty_response, cache_query=True)
         middleware(request)
         self.assertIs(request._cache_update_cache, False)
         request = self.factory.query(self.path, "field = 'test'")
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
@@ -2868,15 +2877,59 @@ class CacheQUERYTest(SimpleTestCase):
         QUERY requests whose content exceeds DATA_UPLOAD_MAX_MEMORY_SIZE aren't
         cached.
         """
-        middleware = CacheMiddleware(empty_response)
+        middleware = CacheMiddleware(empty_response, cache_query=True)
         request = self.factory.query(self.path, "field = 'too big'")
         middleware(request)
         self.assertIs(request._cache_update_cache, False)
         request = self.factory.query(self.path, "field = 'too big'")
-        get_cache_data = FetchFromCacheMiddleware(empty_response).process_request(
+        get_cache_data = QueryFetchFromCacheMiddleware(empty_response).process_request(
             request
         )
         self.assertIsNone(get_cache_data)
+
+    def test_query_not_cached_by_default(self):
+        for middleware_class in (CacheMiddleware, FetchFromCacheMiddleware):
+            with self.subTest(middleware_class=middleware_class.__name__):
+                self._set_cache(self.factory.query(self.path, "a"), "cached")
+                request = self.factory.query(self.path, "a")
+                middleware = middleware_class(empty_response)
+                self.assertIsNone(middleware.process_request(request))
+                self.assertIs(request._cache_update_cache, False)
+                # The request content wasn't read.
+                self.assertIs(hasattr(request, "_body"), False)
+
+    def test_cache_page_cache_query(self):
+        for cache_query, expected in [(False, [b"1", b"2"]), (True, [b"1", b"1"])]:
+            with self.subTest(cache_query=cache_query):
+                cache.clear()
+                counter = itertools.count(1)
+
+                @cache_page(60, cache_query=cache_query)
+                def view(request):
+                    return HttpResponse(str(next(counter)))
+
+                responses = [
+                    view(self.factory.query(self.path, "a")).content for _ in range(2)
+                ]
+                self.assertEqual(responses, expected)
+
+    def test_per_site_cache_ignores_query_cached_by_view(self):
+        """
+        A view opting in to caching QUERY responses doesn't opt in the per-site
+        cache.
+        """
+
+        @cache_page(60, key_prefix="view", cache_query=True)
+        def view(request):
+            return HttpResponse("content")
+
+        site_middleware = UpdateCacheMiddleware(FetchFromCacheMiddleware(view))
+        site_middleware(self.factory.query(self.path, "a"))
+        request = self.factory.query(self.path, "a")
+        self.assertIsNotNone(
+            get_cache_key(request, key_prefix="view", method="QUERY"),
+        )
+        self.assertIsNone(get_cache_key(request, key_prefix="test", method="QUERY"))
 
 
 @override_settings(
