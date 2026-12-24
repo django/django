@@ -143,7 +143,7 @@ The examples below assume you are using function-based views. If you
 are working with class-based views, you can refer to :ref:`Decorating
 class-based views<decorating-class-based-views>`.
 
-.. function:: csrf_exempt(view)
+.. function:: csrf_exempt(view_func)
 
     This decorator marks a view as being exempt from the protection ensured by
     the middleware. Example::

@@ -141,7 +141,7 @@ The ``task`` decorator
         is raised. If the backend does not support ``get_result()``,
         :exc:`NotImplementedError` is raised.
 
-    .. method:: Task.aget_result(*args, **kwargs)
+    .. method:: Task.aget_result(result_id)
 
         The ``async`` variant of :meth:`get_result <Task.get_result>`.
 
