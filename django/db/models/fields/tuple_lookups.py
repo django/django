@@ -390,7 +390,9 @@ class TupleIn(TupleLookupMixin, In):
             rhs.add_q(
                 models.Q(*[Exact(col, val) for col, val in zip(self.lhs, rhs_exprs)])
             )
-            return compiler.compile(Subquery(rhs.exists(), template="EXISTS(%(subquery)s)"))
+            return compiler.compile(
+                Subquery(rhs.exists(), template="EXISTS(%(subquery)s)")
+            )
         elif not self.rhs_is_direct_value():
             return super(TupleLookupMixin, self).as_sql(compiler, connection)
 
