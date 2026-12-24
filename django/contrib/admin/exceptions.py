@@ -13,6 +13,12 @@ class DisallowedModelAdminToField(SuspiciousOperation):
     pass
 
 
+class TooManySearchTerms(Exception):
+    """The admin search contains more terms than allowed."""
+
+    pass
+
+
 class AlreadyRegistered(Exception):
     """The model is already registered."""
 

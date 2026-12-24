@@ -6,6 +6,7 @@ from playwright_tests import AdminPlaywrightTestCase
 
 from django.contrib import admin
 from django.contrib.admin.exceptions import NotRegistered
+from django.contrib.admin.options import MAX_SEARCH_TERMS
 from django.contrib.admin.views.autocomplete import AutocompleteJsonView
 from django.contrib.auth.models import Permission, User
 from django.contrib.contenttypes.models import ContentType
@@ -111,6 +112,18 @@ class AutocompleteJsonViewTests(AdminViewBasicTestCase):
                 "pagination": {"more": False},
             },
         )
+
+    def test_too_many_search_terms(self):
+        Question.objects.create(question="Is this a question?")
+        for count, expected in [(MAX_SEARCH_TERMS, 1), (MAX_SEARCH_TERMS + 1, 0)]:
+            with self.subTest(count=count):
+                request = self.factory.get(
+                    self.url, {"term": "is " * count, **self.opts}
+                )
+                request.user = self.superuser
+                response = AutocompleteJsonView.as_view(**self.as_view_args)(request)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(json.loads(response.text)["results"]), expected)
 
     def test_custom_to_field(self):
         q = Question.objects.create(question="Is this a question?")

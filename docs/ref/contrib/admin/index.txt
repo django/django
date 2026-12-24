@@ -1295,6 +1295,11 @@ subclass::
 
         WHERE (first_name ILIKE '%john winston%' OR last_name ILIKE '%john winston%')
 
+    A search can contain up to 100 terms, where a quoted phrase counts as one
+    term. If there are more, no results are returned and the change list page
+    displays an error message. This limit is applied by the default
+    implementation of :meth:`ModelAdmin.get_search_results`.
+
     If you don't want to use ``icontains`` as the lookup, you can use any
     lookup by appending it the field. For example, you could use
     :lookup:`exact` by setting ``search_fields`` to ``['first_name__exact']``.
@@ -1320,6 +1325,10 @@ subclass::
 
         On earlier versions, search terms invalid for a given field type were
         not skipped.
+
+    .. versionchanged:: 6.2
+
+        The limit of 100 search terms was added.
 
 .. attribute:: ModelAdmin.search_help_text
 
@@ -1548,7 +1557,10 @@ default templates used by the :class:`ModelAdmin` views:
     search, and a boolean indicating if the results may contain duplicates.
 
     The default implementation searches the fields named in
-    :attr:`ModelAdmin.search_fields`.
+    :attr:`ModelAdmin.search_fields`. It raises
+    ``django.contrib.admin.exceptions.TooManySearchTerms`` if ``search_term``
+    contains more than 100 terms. The admin handles this exception by returning
+    no results.
 
     This method may be overridden with your own custom search method. For
     example, you might wish to search by an integer field, or use an external

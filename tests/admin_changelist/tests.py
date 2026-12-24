@@ -4,8 +4,10 @@ from unittest import mock
 from playwright_tests import AdminPlaywrightTestCase
 
 from django.contrib import admin
+from django.contrib.admin.exceptions import TooManySearchTerms
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
 from django.contrib.admin.models import LogEntry
-from django.contrib.admin.options import IncorrectLookupParameters
+from django.contrib.admin.options import MAX_SEARCH_TERMS, IncorrectLookupParameters
 from django.contrib.admin.templatetags.admin_list import pagination, result_headers
 from django.contrib.admin.views.main import (
     ALL_VAR,
@@ -698,6 +700,115 @@ class ChangeListTests(TestCase):
                 messages = [m.message for m in request._messages]
                 self.assertEqual(1, len(messages))
                 self.assertEqual(error, messages[0])
+
+    def test_changelist_search_term_limit(self):
+        class ChildNameAdmin(admin.ModelAdmin):
+            search_fields = ["name"]
+
+        # A quoted phrase counts as one term.
+        phrase = " ".join("a" * (MAX_SEARCH_TERMS // 10 + 1))
+        many_quoted = " ".join([f'"{phrase}"'] * MAX_SEARCH_TERMS)
+        child = Child.objects.create(name="Daniel")
+        phrase_child = Child.objects.create(name=phrase)
+        m = ChildNameAdmin(Child, custom_site)
+        error = "Searches are limited to 100 terms."
+        tests = [
+            ("max terms", "daniel " * MAX_SEARCH_TERMS, [child], []),
+            ("max phrases", many_quoted, [phrase_child], []),
+            ("too many terms", "daniel " * (MAX_SEARCH_TERMS + 1), [], [error]),
+            ("too many phrases", f"{many_quoted} a", [], [error]),
+        ]
+        for name, query, expected, expected_messages in tests:
+            with self.subTest(name):
+                request = self.factory.get("/child/", {SEARCH_VAR: query})
+                request.user = self.superuser
+                request._messages = CookieStorage(request)
+                cl = m.get_changelist_instance(request)
+                self.assertEqual(cl.query, query)
+                self.assertCountEqual(cl.queryset, expected)
+                # Repeated calls don't add another message.
+                self.assertCountEqual(cl.get_queryset(request), expected)
+                self.assertEqual(
+                    [m.message for m in request._messages], expected_messages
+                )
+
+    def test_get_search_results_too_many_terms(self):
+        m = ChildAdmin(Child, custom_site)
+        m.search_fields = ["name"]
+        request = self.factory.get("/child/")
+        with self.assertRaises(TooManySearchTerms):
+            m.get_search_results(
+                request, Child.objects.all(), "a " * (MAX_SEARCH_TERMS + 1)
+            )
+
+    def test_search_term_limit_custom_get_search_results(self):
+        class CustomSearchAdmin(admin.ModelAdmin):
+            search_fields = ["name"]
+
+            def get_search_results(self, request, queryset, search_term):
+                return queryset.filter(name__in=search_term.split()), False
+
+        class ExtendedSearchAdmin(admin.ModelAdmin):
+            search_fields = ["name"]
+
+            def get_search_results(self, request, queryset, search_term):
+                queryset, may_have_duplicates = super().get_search_results(
+                    request, queryset, search_term
+                )
+                queryset |= self.model.objects.all()
+                return queryset, may_have_duplicates
+
+        child = Child.objects.create(name="Daniel")
+        Child.objects.create(name="Other")
+        query = "Daniel " * (MAX_SEARCH_TERMS + 1)
+        tests = [
+            (CustomSearchAdmin, [child], 0),
+            (ExtendedSearchAdmin, [], 1),
+        ]
+        for admin_class, expected, message_count in tests:
+            with self.subTest(admin_class=admin_class.__name__):
+                m = admin_class(Child, custom_site)
+                request = self.factory.get("/child/", {SEARCH_VAR: query})
+                request.user = self.superuser
+                request._messages = CookieStorage(request)
+                cl = m.get_changelist_instance(request)
+                self.assertCountEqual(cl.queryset, expected)
+                self.assertEqual(len(request._messages), message_count)
+
+    def test_too_many_search_terms_action_select_across(self):
+        class ChildNameAdmin(admin.ModelAdmin):
+            search_fields = ["name"]
+            actions = ["record"]
+
+            @admin.action
+            def record(self, request, queryset):
+                selected.append(list(queryset))
+
+        selected = []
+        child = Child.objects.create(name="Daniel")
+        Child.objects.create(name="Other")
+        m = ChildNameAdmin(Child, custom_site)
+        for count, expected in [
+            (MAX_SEARCH_TERMS, [child]),
+            (MAX_SEARCH_TERMS + 1, []),
+        ]:
+            with self.subTest(count=count):
+                selected.clear()
+                request = self.factory.post(
+                    "/child/",
+                    {
+                        ACTION_CHECKBOX_NAME: [child.pk],
+                        "action": "record",
+                        "select_across": "1",
+                        "index": "0",
+                    },
+                    query_params={SEARCH_VAR: "daniel " * count},
+                )
+                request.user = self.superuser
+                request._messages = CookieStorage(request)
+                request._dont_enforce_csrf_checks = True
+                m.changelist_view(request)
+                self.assertEqual(selected, [expected])
 
     def test_distinct_for_non_unique_related_object_in_search_fields(self):
         """
