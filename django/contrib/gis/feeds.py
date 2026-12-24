@@ -91,7 +91,7 @@ class GeoFeedMixin:
 class GeoRSSFeed(Rss201rev2Feed, GeoFeedMixin):
     def rss_attributes(self):
         attrs = super().rss_attributes()
-        attrs["xmlns:georss"] = "http://www.georss.org/georss"
+        attrs["xmlns:georss"] = "https://www.georss.org/georss"
         return attrs
 
     def add_item_elements(self, handler, item):
@@ -106,7 +106,7 @@ class GeoRSSFeed(Rss201rev2Feed, GeoFeedMixin):
 class GeoAtom1Feed(Atom1Feed, GeoFeedMixin):
     def root_attributes(self):
         attrs = super().root_attributes()
-        attrs["xmlns:georss"] = "http://www.georss.org/georss"
+        attrs["xmlns:georss"] = "https://www.georss.org/georss"
         return attrs
 
     def add_item_elements(self, handler, item):
@@ -121,7 +121,7 @@ class GeoAtom1Feed(Atom1Feed, GeoFeedMixin):
 class W3CGeoFeed(Rss201rev2Feed, GeoFeedMixin):
     def rss_attributes(self):
         attrs = super().rss_attributes()
-        attrs["xmlns:geo"] = "http://www.w3.org/2003/01/geo/wgs84_pos#"
+        attrs["xmlns:geo"] = "https://www.w3.org/2003/01/geo/wgs84_pos#"
         return attrs
 
     def add_item_elements(self, handler, item):
