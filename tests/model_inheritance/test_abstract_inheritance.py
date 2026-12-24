@@ -10,7 +10,9 @@ from django.test.utils import isolate_apps
 @isolate_apps("model_inheritance")
 class AbstractInheritanceTests(SimpleTestCase):
     def test_related_model_cache_inherited_from_abstract_field(self):
-        """Abstract relation fields resolve their cached related model correctly."""
+        """
+        Abstract relation fields resolve their cached related model correctly.
+        """
 
         class Target(models.Model):
             pass
