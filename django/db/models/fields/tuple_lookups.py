@@ -378,6 +378,10 @@ class TupleIn(TupleLookupMixin, In):
         if not rhs:
             raise EmptyResultSet
         if isinstance(rhs, Query):
+            if rhs.is_sliced:
+                raise NotSupportedError(
+                    "Filtering against a sliced query is not supported."
+                )
             rhs_exprs = itertools.chain.from_iterable(
                 (
                     select_expr
