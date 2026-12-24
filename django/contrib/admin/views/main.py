@@ -7,10 +7,12 @@ from django.contrib.admin import FieldListFilter
 from django.contrib.admin.exceptions import (
     DisallowedModelAdminLookup,
     DisallowedModelAdminToField,
+    TooManySearchTerms,
 )
 from django.contrib.admin.options import (
     IS_FACETS_VAR,
     IS_POPUP_VAR,
+    MAX_SEARCH_TERMS,
     SOURCE_MODEL_VAR,
     TO_FIELD_VAR,
     IncorrectLookupParameters,
@@ -141,7 +143,15 @@ class ChangeList:
             self.list_editable = ()
         else:
             self.list_editable = list_editable
+        self.has_too_many_search_terms = False
         self.queryset = self.get_queryset(request)
+        # Add the message here as get_queryset() may be called repeatedly.
+        if self.has_too_many_search_terms:
+            messages.error(
+                request,
+                gettext("Searches are limited to %(limit)d terms.")
+                % {"limit": MAX_SEARCH_TERMS},
+            )
         self.get_results(request)
         if self.is_popup:
             title = gettext("Select %s")
@@ -507,11 +517,17 @@ class ChangeList:
         qs = qs.order_by(*ordering)
 
         # Apply search results
-        qs, search_may_have_duplicates = self.model_admin.get_search_results(
-            request,
-            qs,
-            self.query,
-        )
+        try:
+            qs, search_may_have_duplicates = self.model_admin.get_search_results(
+                request,
+                qs,
+                self.query,
+            )
+        except TooManySearchTerms:
+            # Return no results, rather than ignoring the search, so that
+            # actions cannot apply to objects the user didn't search for.
+            self.has_too_many_search_terms = True
+            qs, search_may_have_duplicates = qs.none(), False
 
         # Set query string for clearing all filters.
         self.clear_all_filters_qs = self.get_query_string(

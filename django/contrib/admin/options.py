@@ -22,7 +22,11 @@ from django.contrib.admin.checks import (
     InlineModelAdminChecks,
     ModelAdminChecks,
 )
-from django.contrib.admin.exceptions import DisallowedModelAdminToField, NotRegistered
+from django.contrib.admin.exceptions import (
+    DisallowedModelAdminToField,
+    NotRegistered,
+    TooManySearchTerms,
+)
 from django.contrib.admin.templatetags.admin_urls import add_preserved_filters
 from django.contrib.admin.utils import (
     NestedObjects,
@@ -88,6 +92,7 @@ IS_POPUP_VAR = "_popup"
 SOURCE_MODEL_VAR = "_source_model"
 TO_FIELD_VAR = "_to_field"
 IS_FACETS_VAR = "_facets"
+MAX_SEARCH_TERMS = 100
 EMPTY_VALUE_STRING = "-"
 
 
@@ -1356,12 +1361,15 @@ class ModelAdmin(BaseModelAdmin):
         may_have_duplicates = False
         search_fields = self.get_search_fields(request)
         if search_fields and search_term:
+            search_terms = list(smart_split(search_term))
+            if len(search_terms) > MAX_SEARCH_TERMS:
+                raise TooManySearchTerms
             orm_lookups = []
             for field in search_fields:
                 orm_lookups.append(construct_search(str(field)))
 
             term_queries = []
-            for bit in smart_split(search_term):
+            for bit in search_terms:
                 if bit.startswith(('"', "'")) and bit[0] == bit[-1]:
                     bit = unescape_string_literal(bit)
                 # Build term lookups, skipping values that cannot be converted

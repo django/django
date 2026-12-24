@@ -1,5 +1,5 @@
 from django.apps import apps
-from django.contrib.admin.exceptions import NotRegistered
+from django.contrib.admin.exceptions import NotRegistered, TooManySearchTerms
 from django.core.exceptions import FieldDoesNotExist, PermissionDenied
 from django.http import Http404, JsonResponse
 from django.views.generic.list import BaseListView
@@ -57,9 +57,12 @@ class AutocompleteJsonView(BaseListView):
         """Return queryset based on ModelAdmin.get_search_results()."""
         qs = self.model_admin.get_queryset(self.request)
         qs = qs.complex_filter(self.source_field.get_limit_choices_to())
-        qs, search_use_distinct = self.model_admin.get_search_results(
-            self.request, qs, self.term
-        )
+        try:
+            qs, search_use_distinct = self.model_admin.get_search_results(
+                self.request, qs, self.term
+            )
+        except TooManySearchTerms:
+            return qs.none()
         if search_use_distinct:
             qs = qs.distinct()
         return qs

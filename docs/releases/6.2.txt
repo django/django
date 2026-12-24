@@ -126,6 +126,9 @@ Minor features
 
 * jQuery is upgraded from version 3.7.1 to 3.8.0.
 
+* Admin searches using :attr:`.ModelAdmin.search_fields` are now limited to 100
+  terms.
+
 :mod:`django.contrib.admindocs`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -435,6 +438,14 @@ backends.
   related objects that would be deleted, even if their models are not
   registered in the admin. Staff users may need additional model delete
   permissions to perform deletions that previously succeeded.
+
+* Admin searches with more than 100 terms now return no results. The default
+  implementation of :meth:`.ModelAdmin.get_search_results` raises
+  ``django.contrib.admin.exceptions.TooManySearchTerms`` for such searches.
+  Code that calls it directly, including ``ChangeList`` and
+  ``AutocompleteJsonView`` subclasses that override ``get_queryset()``, may
+  need to handle this exception. To support longer searches, override
+  ``get_search_results()`` without calling ``super()``.
 
 :mod:`django.contrib.gis`
 -------------------------
