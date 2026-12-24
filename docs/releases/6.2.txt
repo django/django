@@ -126,6 +126,10 @@ Minor features
 
 * jQuery is upgraded from version 3.7.1 to 3.8.0.
 
+* The change list now fetches the choices of related fields in
+  :attr:`.ModelAdmin.list_editable` once per distinct queryset, rather than
+  once per row.
+
 :mod:`django.contrib.admindocs`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
