@@ -576,7 +576,7 @@ class CompositePKFilterTests(TestCase):
             Comment.objects.filter(
                 pk__in=Comment.objects.filter(pk=self.comment_1.pk).values(
                     "tenant_id", "id"
-                )[:1],
+                ),
             ),
             [self.comment_1],
         )
@@ -655,6 +655,12 @@ class CompositePKFilterTupleLookupFallbackTests(CompositePKFilterTests):
         qs1 = User.objects.filter(tenant=self.tenant_1)
         qs2 = User.objects.filter(pk=self.user_2.pk)
         self.assert_combined_subquery_not_supported(qs1.difference(qs2))
+
+    def test_filter_comments_by_users_sliced(self):
+        subquery = User.objects.order_by("id")[:2]
+        msg = "Filtering against a sliced query is not supported."
+        with self.assertRaisesMessage(NotSupportedError, msg):
+            list(Comment.objects.filter(user__in=subquery))
 
 
 class CompositePKExcludeNoneTests(TestCase):
