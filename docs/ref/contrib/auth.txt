@@ -256,13 +256,13 @@ Methods
         If ``obj`` is passed in, this method won't check for permissions for
         the model, but for the specific object.
 
-    .. method:: has_module_perms(package_name)
-    .. method:: ahas_module_perms(package_name)
+    .. method:: has_module_perms(app_label)
+    .. method:: ahas_module_perms(app_label)
 
         *Asynchronous version*: ``ahas_module_perms()``
 
-        Returns ``True`` if the user has any permissions in the given package
-        (the Django app label). If the user is inactive, this method will
+        Returns ``True`` if the user has any permissions in the app with the
+        given ``app_label``. If the user is inactive, this method will
         always return ``False``. For an active superuser, this method will
         always return ``True``.
 

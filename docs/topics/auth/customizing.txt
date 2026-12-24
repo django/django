@@ -991,10 +991,10 @@ methods and attributes:
         If ``obj`` is passed in, this method won't check for permissions for
         the model, but for the specific object.
 
-    .. method:: models.PermissionsMixin.has_module_perms(package_name)
+    .. method:: models.PermissionsMixin.has_module_perms(app_label)
 
-        Returns ``True`` if the user has any permissions in the given package
-        (the Django app label). If :attr:`.User.is_active` and
+        Returns ``True`` if the user has any permissions in the app with the
+        given ``app_label``. If :attr:`.User.is_active` and
         :attr:`~.User.is_superuser` are both ``True``, this method always
         returns ``True``.
 
