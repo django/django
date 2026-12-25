@@ -1605,6 +1605,579 @@ class AutodetectorTests(BaseAutodetectorTests):
         self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
         self.assertOperationAttributes(changes, "testapp", 0, 1, name="name")
 
+    def _generated_field_author(self, options=None, **kwargs):
+        kwargs = {
+            "expression": Upper("name"),
+            "db_persist": True,
+            "output_field": models.CharField(),
+            **kwargs,
+        }
+        return ModelState(
+            "testapp",
+            "Author",
+            [
+                ("name", models.CharField(max_length=20)),
+                ("upper_name", models.GeneratedField(**kwargs)),
+            ],
+            options=options,
+        )
+
+    def test_alter_generated_field_expression(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [self._generated_field_author(expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+
+    def test_alter_generated_field_expression_with_index(self):
+        index = models.Index(fields=["upper_name"], name="upper_name_idx")
+        unrelated_index = models.Index(fields=["name"], name="name_idx")
+        options = {"indexes": [index, unrelated_index]}
+        changes = self.get_changes(
+            [self._generated_field_author(options=options)],
+            [self._generated_field_author(options=options, expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveIndex", "RemoveField", "AddField", "AddIndex"],
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name_idx")
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 3, index=index, model_name="author"
+        )
+
+    def test_alter_generated_field_expression_with_complex_indexes(self):
+        indexes = [
+            models.Index(Lower("upper_name"), name="upper_name_lower_idx"),
+            models.Index(
+                fields=["name"],
+                include=["upper_name"],
+                condition=models.Q(upper_name__isnull=False),
+                name="upper_name_covering_idx",
+            ),
+        ]
+        options = {"indexes": indexes}
+        changes = self.get_changes(
+            [self._generated_field_author(options=options)],
+            [self._generated_field_author(options=options, expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            [
+                "RemoveIndex",
+                "RemoveIndex",
+                "RemoveField",
+                "AddField",
+                "AddIndex",
+                "AddIndex",
+            ],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="upper_name_lower_idx"
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 1, name="upper_name_covering_idx"
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 4, index=indexes[0], model_name="author"
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 5, index=indexes[1], model_name="author"
+        )
+
+    def test_alter_generated_field_expression_with_unique_constraint(self):
+        constraint = models.UniqueConstraint(
+            fields=["upper_name"], name="upper_name_unique"
+        )
+        unrelated_constraint = models.CheckConstraint(
+            condition=models.Q(name__isnull=False), name="name_not_null"
+        )
+        options = {"constraints": [constraint, unrelated_constraint]}
+        changes = self.get_changes(
+            [self._generated_field_author(options=options)],
+            [self._generated_field_author(options=options, expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveConstraint", "RemoveField", "AddField", "AddConstraint"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="upper_name_unique"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            3,
+            constraint=constraint,
+            model_name="author",
+        )
+
+    def test_alter_generated_field_expression_with_check_constraint(self):
+        constraint = models.CheckConstraint(
+            condition=models.Q(upper_name__isnull=False),
+            name="upper_name_not_null",
+        )
+        options = {"constraints": [constraint]}
+        changes = self.get_changes(
+            [self._generated_field_author(options=options)],
+            [self._generated_field_author(options=options, expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveConstraint", "RemoveField", "AddField", "AddConstraint"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="upper_name_not_null"
+        )
+
+    def test_alter_generated_field_expression_with_unique_together(self):
+        options = {"unique_together": {("name", "upper_name")}}
+        changes = self.get_changes(
+            [self._generated_field_author(options=options)],
+            [self._generated_field_author(options=options, expression=Lower("name"))],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["AlterUniqueTogether", "RemoveField", "AddField", "AlterUniqueTogether"],
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, unique_together=set())
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            3,
+            unique_together={("name", "upper_name")},
+        )
+
+    def test_alter_generated_field_expression_with_renamed_index(self):
+        old_index = models.Index(fields=["upper_name"], name="old_upper_name_idx")
+        new_index = models.Index(fields=["upper_name"], name="new_upper_name_idx")
+        changes = self.get_changes(
+            [self._generated_field_author(options={"indexes": [old_index]})],
+            [
+                self._generated_field_author(
+                    options={"indexes": [new_index]}, expression=Lower("name")
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveIndex", "RemoveField", "AddField", "AddIndex"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="old_upper_name_idx"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 3, index=new_index, model_name="author"
+        )
+
+    def test_alter_generated_field_expression_with_altered_constraint(self):
+        old_constraint = models.UniqueConstraint(
+            fields=["upper_name"],
+            name="upper_name_unique",
+            violation_error_message="Old message.",
+        )
+        new_constraint = models.UniqueConstraint(
+            fields=["upper_name"],
+            name="upper_name_unique",
+            violation_error_message="New message.",
+        )
+        changes = self.get_changes(
+            [self._generated_field_author(options={"constraints": [old_constraint]})],
+            [
+                self._generated_field_author(
+                    options={"constraints": [new_constraint]}, expression=Lower("name")
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveConstraint", "RemoveField", "AddField", "AddConstraint"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="upper_name_unique"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            3,
+            constraint=new_constraint,
+            model_name="author",
+        )
+
+    def test_alter_generated_field_expression_with_added_index_and_constraint(self):
+        index = models.Index(fields=["upper_name"], name="upper_name_idx")
+        added_index = models.Index(
+            fields=["name", "upper_name"], name="name_upper_name_idx"
+        )
+        constraint = models.UniqueConstraint(
+            fields=["upper_name"], name="upper_name_unique"
+        )
+        added_constraint = models.UniqueConstraint(
+            fields=["upper_name"],
+            condition=models.Q(upper_name__isnull=False),
+            name="upper_name_not_null_unique",
+        )
+        changes = self.get_changes(
+            [
+                self._generated_field_author(
+                    options={"indexes": [index], "constraints": [constraint]}
+                )
+            ],
+            [
+                self._generated_field_author(
+                    options={
+                        "indexes": [index, added_index],
+                        "constraints": [constraint, added_constraint],
+                    },
+                    expression=Lower("name"),
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            [
+                "RemoveConstraint",
+                "RemoveIndex",
+                "RemoveField",
+                "AddField",
+                "AddIndex",
+                "AddIndex",
+                "AddConstraint",
+                "AddConstraint",
+            ],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="upper_name_unique"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name_idx")
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 3, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 4, index=added_index, model_name="author"
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 5, index=index, model_name="author"
+        )
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            6,
+            constraint=added_constraint,
+            model_name="author",
+        )
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            7,
+            constraint=constraint,
+            model_name="author",
+        )
+
+    def test_alter_generated_field_expression_with_removed_index_and_constraint(self):
+        index = models.Index(fields=["upper_name"], name="upper_name_idx")
+        removed_index = models.Index(fields=["name"], name="name_idx")
+        constraint = models.UniqueConstraint(
+            fields=["upper_name"], name="upper_name_unique"
+        )
+        removed_constraint = models.CheckConstraint(
+            condition=models.Q(name__isnull=False), name="name_not_null"
+        )
+        changes = self.get_changes(
+            [
+                self._generated_field_author(
+                    options={
+                        "indexes": [index, removed_index],
+                        "constraints": [constraint, removed_constraint],
+                    }
+                )
+            ],
+            [
+                self._generated_field_author(
+                    options={"indexes": [index], "constraints": [constraint]},
+                    expression=Lower("name"),
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            [
+                "RemoveConstraint",
+                "RemoveConstraint",
+                "RemoveIndex",
+                "RemoveIndex",
+                "RemoveField",
+                "AddField",
+                "AddIndex",
+                "AddConstraint",
+            ],
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="name_not_null")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 1, name="upper_name_unique"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="name_idx")
+        self.assertOperationAttributes(changes, "testapp", 0, 3, name="upper_name_idx")
+        self.assertOperationAttributes(changes, "testapp", 0, 4, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 5, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 6, index=index, model_name="author"
+        )
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            7,
+            constraint=constraint,
+            model_name="author",
+        )
+
+    def test_rename_field_used_in_generated_field_expression_with_index(self):
+        old_index = models.Index(
+            fields=["name", "upper_name"], name="name_upper_name_idx"
+        )
+        new_index = models.Index(
+            fields=["title", "upper_name"], name="name_upper_name_idx"
+        )
+        changes = self.get_changes(
+            [self._generated_field_author(options={"indexes": [old_index]})],
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("title", models.CharField(max_length=20)),
+                        (
+                            "upper_name",
+                            models.GeneratedField(
+                                expression=Upper("title"),
+                                db_persist=True,
+                                output_field=models.CharField(),
+                            ),
+                        ),
+                    ],
+                    options={"indexes": [new_index]},
+                )
+            ],
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["RemoveIndex", "RemoveField", "RenameField", "AddField", "AddIndex"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="name_upper_name_idx"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 2, old_name="name", new_name="title"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 3, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 4, index=new_index, model_name="author"
+        )
+
+    def test_alter_generated_field_column_definition(self):
+        for kwargs in (
+            {"db_persist": False},
+            {"output_field": models.TextField()},
+        ):
+            with self.subTest(**kwargs):
+                changes = self.get_changes(
+                    [self._generated_field_author()],
+                    [self._generated_field_author(**kwargs)],
+                )
+                self.assertNumberMigrations(changes, "testapp", 1)
+                self.assertOperationTypes(
+                    changes, "testapp", 0, ["RemoveField", "AddField"]
+                )
+
+    def test_alter_field_to_generated_field(self):
+        changes = self.get_changes(
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("name", models.CharField(max_length=20)),
+                        ("upper_name", models.CharField(max_length=20, default="")),
+                    ],
+                )
+            ],
+            [self._generated_field_author()],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+
+    def test_alter_generated_field_to_field(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("name", models.CharField(max_length=20)),
+                        ("upper_name", models.CharField(max_length=20, default="")),
+                    ],
+                )
+            ],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RemoveField", "AddField"])
+
+    def test_alter_generated_field_non_db_attrs(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [self._generated_field_author(help_text="Uppercased name.", null=True)],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["AlterField"])
+
+    def test_rename_field_used_in_generated_field_expression(self):
+        changes = self.get_changes(
+            [self._generated_field_author()],
+            [
+                ModelState(
+                    "testapp",
+                    "Author",
+                    [
+                        ("title", models.CharField(max_length=20)),
+                        (
+                            "upper_name",
+                            models.GeneratedField(
+                                expression=Upper("title"),
+                                db_persist=True,
+                                output_field=models.CharField(),
+                            ),
+                        ),
+                    ],
+                )
+            ],
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        # The generated field is recreated around the rename as some databases
+        # don't allow renaming a column used by a generated column.
+        self.assertOperationTypes(
+            changes, "testapp", 0, ["RemoveField", "RenameField", "AddField"]
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 1, old_name="name", new_name="title"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 2, name="upper_name")
+
+    def test_rename_field_used_in_multiple_generated_field_expressions(self):
+        def author_state(field_name):
+            return ModelState(
+                "testapp",
+                "Author",
+                [
+                    (field_name, models.CharField(max_length=20)),
+                    ("weight", models.IntegerField()),
+                    (
+                        "double_weight",
+                        models.GeneratedField(
+                            expression=models.F("weight") * 2,
+                            db_persist=True,
+                            output_field=models.IntegerField(),
+                        ),
+                    ),
+                    (
+                        "upper_name",
+                        models.GeneratedField(
+                            expression=Upper(field_name),
+                            db_persist=True,
+                            output_field=models.CharField(),
+                        ),
+                    ),
+                    (
+                        "lower_name",
+                        models.GeneratedField(
+                            expression=Lower(field_name),
+                            db_persist=True,
+                            output_field=models.CharField(),
+                        ),
+                    ),
+                ],
+            )
+
+        changes = self.get_changes(
+            [author_state("name")],
+            [author_state("title")],
+            MigrationQuestioner({"ask_rename": True}),
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        # Generated fields referencing the renamed field are recreated; the
+        # unrelated one is left alone.
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            [
+                "RemoveField",
+                "RemoveField",
+                "RenameField",
+                "AddField",
+                "AddField",
+            ],
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 0, name="upper_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 1, name="lower_name")
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 2, old_name="name", new_name="title"
+        )
+        self.assertOperationAttributes(changes, "testapp", 0, 3, name="lower_name")
+        self.assertOperationAttributes(changes, "testapp", 0, 4, name="upper_name")
+
     def test_remove_generated_field_before_multiple_base_fields(self):
         initial_state = [
             ModelState(

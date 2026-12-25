@@ -14,7 +14,7 @@ from django.db.backends.ddl_references import (
     Table,
 )
 from django.db.backends.utils import names_digest, split_identifier, truncate_name
-from django.db.models import Deferrable, Index
+from django.db.models import Deferrable, Field, Index
 from django.db.models.fields.composite import CompositePrimaryKey
 from django.db.models.sql import Query
 from django.db.transaction import TransactionManagementError, atomic
@@ -1777,6 +1777,16 @@ class BaseDatabaseSchemaEditor:
             and old_field.name != new_field.name
         ):
             return True
+        # Deconstruct field instances (e.g. GeneratedField.output_field) as
+        # they can't be compared by identity.
+        old_kwargs = {
+            key: value.deconstruct() if isinstance(value, Field) else value
+            for key, value in old_kwargs.items()
+        }
+        new_kwargs = {
+            key: value.deconstruct() if isinstance(value, Field) else value
+            for key, value in new_kwargs.items()
+        }
         return (old_path, old_args, old_kwargs) != (new_path, new_args, new_kwargs)
 
     def _field_should_be_indexed(self, model, field):
