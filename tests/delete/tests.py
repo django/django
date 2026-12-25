@@ -5,6 +5,7 @@ from django.db.models import ProtectedError, Q, RestrictedError
 from django.db.models.deletion import Collector
 from django.db.models.sql.constants import GET_ITERATOR_CHUNK_SIZE
 from django.test import TestCase, skipIfDBFeature, skipUnlessDBFeature
+from django.test.utils import CaptureQueriesContext
 
 from .models import (
     B1,
@@ -28,9 +29,12 @@ from .models import (
     M2MFrom,
     M2MTo,
     MRNull,
+    MultipleParentsChild,
+    NonPKLinkChild,
     Origin,
     P,
     Parent,
+    ProtectedChild,
     R,
     RChild,
     RChildChild,
@@ -730,6 +734,43 @@ class DeletionTests(TestCase):
                     ctx.captured_queries[0]["sql"],
                 )
                 signal.disconnect(receiver, sender=Referrer)
+
+    def test_inherited_cascade_query_count(self):
+        """
+        Collecting the parents of cascade-deleted child instances doesn't
+        perform a query per instance.
+        """
+
+        def count_delete_queries(model, size):
+            p = P.objects.create()
+            for _ in range(size):
+                model.objects.create(p=p)
+            with CaptureQueriesContext(connection) as ctx:
+                p.delete()
+            self.assertIs(model.objects.exists(), False)
+            return len(ctx)
+
+        for model in (RChild, NonPKLinkChild, MultipleParentsChild):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(
+                    count_delete_queries(model, 5), count_delete_queries(model, 1)
+                )
+
+    def test_inherited_protect_parent_fields_not_selected(self):
+        """
+        Parent fields aren't selected when the parents aren't collected.
+        """
+        p = P.objects.create()
+        ProtectedChild.objects.create(p=p, name="name")
+        with (
+            CaptureQueriesContext(connection) as ctx,
+            self.assertRaises(ProtectedError),
+        ):
+            p.delete()
+        table = connection.ops.quote_name(ProtectedChild._meta.db_table)
+        queries = [q["sql"] for q in ctx.captured_queries if table in q["sql"]]
+        self.assertEqual(len(queries), 1)
+        self.assertNotIn(connection.ops.quote_name("name"), queries[0])
 
     def test_keep_parents_does_not_delete_proxy_related(self):
         r_child = RChild.objects.create()

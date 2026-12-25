@@ -298,3 +298,30 @@ class GenericDeleteBottomParent(models.Model):
     generic_delete_bottom = models.ForeignKey(
         GenericDeleteBottom, on_delete=models.CASCADE
     )
+
+
+class LinkParent(models.Model):
+    p = models.ForeignKey(P, models.CASCADE)
+
+
+class OtherParent(models.Model):
+    other_id = models.AutoField(primary_key=True)
+    name = models.CharField(max_length=10)
+
+
+class NonPKLinkChild(OtherParent):
+    child_id = models.AutoField(primary_key=True)
+    p = models.ForeignKey(P, models.CASCADE)
+    parent_ptr = models.OneToOneField(OtherParent, models.CASCADE, parent_link=True)
+
+
+class MultipleParentsChild(LinkParent, OtherParent):
+    pass
+
+
+class ProtectedChild(OtherParent):
+    p = models.ForeignKey(P, models.PROTECT)
+
+
+class ProtectedChildReferrer(models.Model):
+    protected_child = models.ForeignKey(ProtectedChild, models.CASCADE)

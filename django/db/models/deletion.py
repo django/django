@@ -374,6 +374,16 @@ class Collector:
                             )
                         )
                     )
+                    if on_delete is CASCADE:
+                        # Parents are collected from their child's fields, so
+                        # deferring any of them causes a query per object.
+                        parents = related_model._meta.concrete_model._meta.parents
+                        for parent, link in parents.items():
+                            if link:
+                                referenced_fields.add(link.attname)
+                                referenced_fields.update(
+                                    f.attname for f in parent._meta.concrete_fields
+                                )
                     sub_objs = sub_objs.only(*tuple(referenced_fields))
                 if getattr(on_delete, "lazy_sub_objs", False) or sub_objs:
                     try:
