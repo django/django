@@ -1,8 +1,9 @@
 import unittest
+from unittest import mock
 
 from django.core.exceptions import FieldError
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Case, CharField, Count, F, IntegerField, Max, When
+from django.db.models import Case, CharField, Count, F, IntegerField, Max, Value, When
 from django.db.models.functions import Abs, Concat, Lower
 from django.test import TestCase
 from django.test.utils import register_lookup
@@ -124,6 +125,14 @@ class AdvancedTests(TestCase):
         d = DataPoint.objects.get(name="d0")
         self.assertEqual(d.value, "fruit")
         self.assertEqual(d.another_value, "peach")
+
+    def test_update_resolves_expressions_once(self):
+        value = Value("x")
+        with mock.patch.object(
+            Value, "resolve_expression", autospec=True, return_value=value
+        ) as resolve_expression:
+            DataPoint.objects.update(value=value)
+        self.assertEqual(resolve_expression.call_count, 1)
 
     def test_update_all(self):
         """

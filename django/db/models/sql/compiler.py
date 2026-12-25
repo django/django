@@ -2045,10 +2045,8 @@ class SQLUpdateCompiler(SQLCompiler):
         qn = self.quote_name
         values, update_params = [], []
         for field, model, val in self.query.values:
+            # Expressions are resolved by UpdateQuery.add_update_fields().
             if hasattr(val, "resolve_expression"):
-                val = val.resolve_expression(
-                    self.query, allow_joins=False, for_save=True
-                )
                 if val.contains_aggregate:
                     raise FieldError(
                         "Aggregate functions are not allowed in this query "
