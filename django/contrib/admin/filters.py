@@ -14,6 +14,7 @@ from django.contrib.admin.utils import (
     build_q_object_from_lookup_parameters,
     get_last_value_from_parameters,
     get_model_from_relation,
+    lookup_spawns_duplicates,
     prepare_lookup_value,
     reverse_field_path,
 )
@@ -273,15 +274,20 @@ class RelatedFieldListFilter(FieldListFilter):
         return field.get_choices(include_blank=False, ordering=ordering)
 
     def get_facet_counts(self, pk_attname, filtered_qs):
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
         counts = {
             f"{pk_val}__c": models.Count(
-                pk_attname, filter=models.Q(**{self.lookup_kwarg: pk_val})
+                pk_attname,
+                filter=models.Q(**{self.lookup_kwarg: pk_val}),
+                distinct=distinct,
             )
             for pk_val, _ in self.lookup_choices
         }
         if self.include_empty_choice:
             counts["__c"] = models.Count(
-                pk_attname, filter=models.Q(**{self.lookup_kwarg_isnull: True})
+                pk_attname,
+                filter=models.Q(**{self.lookup_kwarg_isnull: True}),
+                distinct=distinct,
             )
         return counts
 
@@ -345,15 +351,22 @@ class BooleanFieldListFilter(FieldListFilter):
         return [self.lookup_kwarg, self.lookup_kwarg2]
 
     def get_facet_counts(self, pk_attname, filtered_qs):
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
         return {
             "true__c": models.Count(
-                pk_attname, filter=models.Q(**{self.field_path: True})
+                pk_attname,
+                filter=models.Q(**{self.field_path: True}),
+                distinct=distinct,
             ),
             "false__c": models.Count(
-                pk_attname, filter=models.Q(**{self.field_path: False})
+                pk_attname,
+                filter=models.Q(**{self.field_path: False}),
+                distinct=distinct,
             ),
             "null__c": models.Count(
-                pk_attname, filter=models.Q(**{self.lookup_kwarg2: True})
+                pk_attname,
+                filter=models.Q(**{self.lookup_kwarg2: True}),
+                distinct=distinct,
             ),
         }
 
@@ -410,6 +423,7 @@ class ChoicesFieldListFilter(FieldListFilter):
         return [self.lookup_kwarg, self.lookup_kwarg_isnull]
 
     def get_facet_counts(self, pk_attname, filtered_qs):
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
         return {
             f"{i}__c": models.Count(
                 pk_attname,
@@ -418,6 +432,7 @@ class ChoicesFieldListFilter(FieldListFilter):
                     if value is not None
                     else (self.lookup_kwarg_isnull, True)
                 ),
+                distinct=distinct,
             )
             for i, (value, _) in enumerate(self.field.flatchoices)
         }
@@ -533,8 +548,13 @@ class DateFieldListFilter(FieldListFilter):
         return params
 
     def get_facet_counts(self, pk_attname, filtered_qs):
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
         return {
-            f"{i}__c": models.Count(pk_attname, filter=models.Q(**param_dict))
+            f"{i}__c": models.Count(
+                pk_attname,
+                filter=models.Q(**param_dict),
+                distinct=distinct,
+            )
             for i, (_, param_dict) in enumerate(self.links)
         }
 
@@ -585,6 +605,7 @@ class AllValuesFieldListFilter(FieldListFilter):
         return [self.lookup_kwarg, self.lookup_kwarg_isnull]
 
     def get_facet_counts(self, pk_attname, filtered_qs):
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
         return {
             f"{i}__c": models.Count(
                 pk_attname,
@@ -593,6 +614,7 @@ class AllValuesFieldListFilter(FieldListFilter):
                     if value is not None
                     else (self.lookup_kwarg_isnull, True)
                 ),
+                distinct=distinct,
             )
             for i, value in enumerate(self.lookup_choices)
         }
@@ -690,10 +712,18 @@ class EmptyFieldListFilter(FieldListFilter):
 
     def get_facet_counts(self, pk_attname, filtered_qs):
         lookup_condition = self.get_lookup_condition()
-        return {
-            "empty__c": models.Count(pk_attname, filter=lookup_condition),
-            "not_empty__c": models.Count(pk_attname, filter=~lookup_condition),
-        }
+        distinct = lookup_spawns_duplicates(filtered_qs.model._meta, self.field_path)
+        empty_count = models.Count(
+            pk_attname,
+            filter=lookup_condition,
+            distinct=distinct,
+        )
+        if distinct:
+            not_empty_count = models.Count(pk_attname, distinct=True) - empty_count
+        else:
+            not_empty_count = models.Count(pk_attname, filter=~lookup_condition)
+
+        return {"empty__c": empty_count, "not_empty__c": not_empty_count}
 
     def choices(self, changelist):
         add_facets = changelist.add_facets
