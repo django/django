@@ -1378,6 +1378,9 @@ zip files, you can use a URL like:
 
     django startapp --template=https://github.com/githubuser/django-app-template/archive/main.zip myapp
 
+See :doc:`/howto/custom-project-and-app-templates` for how to write your own
+template.
+
 .. warning::
 
     Templates provided via ``--template`` are used as is. Malicious or poorly
@@ -1480,6 +1483,9 @@ Specifies a directory, file path, or URL of a custom project template. See the
 **security considerations** described for ``startapp`` templates apply here:
 malicious or poorly constructed templates may introduce weaknesses or consume
 excessive resources, and templates should be carefully inspected before use.
+
+See :doc:`/howto/custom-project-and-app-templates` for how to write your own
+template.
 
 .. cli-option:: --extension EXTENSIONS, -e EXTENSIONS
 
