@@ -955,10 +955,12 @@ class FilterExpression:
                     arg_vals.append(arg.resolve(context))
             if getattr(func, "expects_localtime", False):
                 obj = template_localtime(obj, context.use_tz)
+            kwargs = {}
             if getattr(func, "needs_autoescape", False):
-                new_obj = func(obj, autoescape=context.autoescape, *arg_vals)
-            else:
-                new_obj = func(obj, *arg_vals)
+                kwargs["autoescape"] = context.autoescape
+            if getattr(func, "needs_use_l10n", False):
+                kwargs["use_l10n"] = context.use_l10n
+            new_obj = func(obj, *arg_vals, **kwargs)
             if getattr(func, "is_safe", False) and isinstance(obj, SafeData):
                 obj = mark_safe(new_obj)
             else:

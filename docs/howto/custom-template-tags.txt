@@ -157,10 +157,16 @@ You can use ``register.filter()`` as a decorator instead::
 If you leave off the ``name`` argument, as in the second example above, Django
 will use the function's name as the filter name.
 
-Finally, ``register.filter()`` also accepts three keyword arguments,
-``is_safe``, ``needs_autoescape``, and ``expects_localtime``. These arguments
-are described in :ref:`filters and auto-escaping <filters-auto-escaping>` and
-:ref:`filters and time zones <filters-timezones>` below.
+Finally, ``register.filter()`` also accepts four keyword arguments,
+``is_safe``, ``needs_autoescape``, ``expects_localtime``, and
+``needs_use_l10n``. These arguments are described in :ref:`filters and
+auto-escaping <filters-auto-escaping>`, :ref:`filters and time zones
+<filters-timezones>`, and :ref:`filters and localization <filters-l10n>`
+below.
+
+.. versionchanged:: 6.2
+
+    The ``needs_use_l10n`` keyword argument was added.
 
 Template filters that expect strings
 ------------------------------------
@@ -385,6 +391,30 @@ When this flag is set, if the first argument to your filter is a time zone
 aware datetime, Django will convert it to the current time zone before passing
 it to your filter when appropriate, according to :ref:`rules for time zones
 conversions in templates <time-zones-in-templates>`.
+
+.. _filters-l10n:
+
+Filters and localization
+------------------------
+
+.. versionadded:: 6.2
+
+If your filter formats values in a locale-dependent way, it can respect the
+:ttag:`localize` template tag by being registered with the ``needs_use_l10n``
+flag set to ``True``. Django will then pass an extra keyword argument,
+``use_l10n``, to your filter. Its value is ``True`` inside a
+``{% localize on %}`` block, ``False`` inside a ``{% localize off %}`` block,
+and ``None`` otherwise, meaning that the default behavior applies. The
+formatting functions in :mod:`django.utils.formats` accept the same values::
+
+    from django.utils import formats
+
+
+    @register.filter(needs_use_l10n=True)
+    def short_date(value, use_l10n=None):
+        return formats.date_format(value, "SHORT_DATE_FORMAT", use_l10n=use_l10n)
+
+The built-in :tfilter:`date` and :tfilter:`time` filters use this flag.
 
 .. _howto-writing-custom-template-tags:
 

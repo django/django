@@ -1443,6 +1443,50 @@ class FormattingTests(SimpleTestCase):
                 self.assertEqual(template2.render(context), output2)
                 self.assertEqual(template3.render(context), output3)
 
+    @override_settings(DATE_FORMAT="j-m-Y", SHORT_DATE_FORMAT="Y/m/d")
+    def test_localize_templatetag_date_filter(self):
+        context = Context({"date": datetime.date(2024, 12, 15)})
+        tests = [
+            ("{{ date|date }}", "15. Dezember 2024"),
+            ("{{ date|date:'SHORT_DATE_FORMAT' }}", "15.12.2024"),
+            ("{% localize off %}{{ date|date }}{% endlocalize %}", "15-12-2024"),
+            (
+                "{% localize off %}{{ date|date:'DATE_FORMAT' }}{% endlocalize %}",
+                "15-12-2024",
+            ),
+            (
+                "{% localize off %}{{ date|date:'SHORT_DATE_FORMAT' }}"
+                "{% endlocalize %}",
+                "2024/12/15",
+            ),
+            ("{% localize off %}{{ date|date:'d.m.' }}{% endlocalize %}", "15.12."),
+            ("{% localize on %}{{ date|date }}{% endlocalize %}", "15. Dezember 2024"),
+        ]
+        with translation.override("de", deactivate=True):
+            for template, expected in tests:
+                with self.subTest(template=template):
+                    template = Template("{% load l10n %}" + template)
+                    self.assertEqual(template.render(context), expected)
+
+    @override_settings(TIME_FORMAT="H.i")
+    def test_localize_templatetag_time_filter(self):
+        context = Context({"time": datetime.time(14, 30)})
+        tests = [
+            ("{{ time|time }}", "14:30"),
+            ("{% localize off %}{{ time|time }}{% endlocalize %}", "14.30"),
+            (
+                "{% localize off %}{{ time|time:'TIME_FORMAT' }}{% endlocalize %}",
+                "14.30",
+            ),
+            ("{% localize off %}{{ time|time:'H:i' }}{% endlocalize %}", "14:30"),
+            ("{% localize on %}{{ time|time }}{% endlocalize %}", "14:30"),
+        ]
+        with translation.override("de", deactivate=True):
+            for template, expected in tests:
+                with self.subTest(template=template):
+                    template = Template("{% load l10n %}" + template)
+                    self.assertEqual(template.render(context), expected)
+
     def test_localized_off_numbers(self):
         """A string representation is returned for unlocalized numbers."""
         template = Template(
