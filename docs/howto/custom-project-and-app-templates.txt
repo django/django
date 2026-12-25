@@ -101,14 +101,17 @@ The test modules name their test cases after the app:
     class {{ camel_case_app_name }}ViewTests(TestCase):
         pass
 
-The HTML template keeps its ``{% extends %}`` tag for the app to use later,
-while the heading is filled in when the app is created:
+The HTML template keeps its ``{% extends %}`` and ``{% block %}`` tags for the
+app to use later, while the heading is filled in when the app is created:
 
 .. code-block:: html+django
     :caption: ``my_app_template/templates/app_name/index.html``
 
-    {% verbatim %}{% extends "base.html" %}{% endverbatim %}
+    {% verbatim %}{% extends "base.html" %}
+
+    {% block content %}{% endverbatim %}
     <h1>{{ app_name }}</h1>
+    {% verbatim %}{% endblock %}{% endverbatim %}
 
 ``README.md`` contains ``# {{ app_name }}``.
 
@@ -142,8 +145,8 @@ The result is:
         views.py
 
 ``blog/urls.py`` contains ``app_name = "blog"``, ``blog/tests/test_views.py``
-defines ``BlogViewTests``, and ``blog/templates/blog/index.html`` contains
-``{% extends "base.html" %}`` followed by ``<h1>blog</h1>``.
+defines ``BlogViewTests``, and ``blog/templates/blog/index.html`` extends
+``base.html`` with ``<h1>blog</h1>`` inside its ``content`` block.
 
 Project templates
 =================
@@ -154,11 +157,27 @@ Project templates work the same way. Start from
 ``{{ secret_key }}`` variable in your settings file so that each new project
 gets its own :setting:`SECRET_KEY`.
 
-If you move files around, update the references between them. For example, if
-you move ``settings.py`` out of the ``project_name`` directory and up next to
-``manage.py``, change the ``DJANGO_SETTINGS_MODULE`` default in ``manage.py``
-to ``"settings"``, and change :setting:`ROOT_URLCONF` and
-:setting:`WSGI_APPLICATION` in the settings file to match the new module paths.
+If you move files around, update the references between them. For example, a
+flat project template keeps every file at the same level as ``manage.py``:
+
+.. code-block:: text
+
+    my_project_template/
+        asgi.py-tpl
+        manage.py-tpl
+        settings.py-tpl
+        urls.py-tpl
+        wsgi.py-tpl
+
+For this layout, make these changes to the default files:
+
+* In ``manage.py-tpl``, ``asgi.py-tpl``, and ``wsgi.py-tpl``, change the
+  ``DJANGO_SETTINGS_MODULE`` default to ``"settings"``.
+
+* In ``settings.py-tpl``, change :setting:`ROOT_URLCONF` to ``"urls"`` and
+  :setting:`WSGI_APPLICATION` to ``"wsgi.application"``. Also remove one
+  ``.parent`` from ``BASE_DIR`` so that it still points to the directory
+  containing ``manage.py``.
 
 Sharing a template
 ==================
