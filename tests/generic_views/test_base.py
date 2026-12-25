@@ -36,6 +36,20 @@ class QueryView(View):
         return HttpResponse(request.body)
 
 
+class QueryAttributeView(View):
+    query = ""
+
+    def get(self, request):
+        return HttpResponse(self.query)
+
+
+class AsyncQueryAttributeView(View):
+    query = None
+
+    async def get(self, request):
+        return HttpResponse(self.query)
+
+
 class CustomizableView(SimpleView):
     parameter = {}
 
@@ -157,6 +171,19 @@ class ViewTest(LoggingAssertionMixin, SimpleTestCase):
         response = SimpleView.as_view()(self.rf.query("/"))
         self.assertEqual(response.status_code, 405)
         self.assertNotIn("QUERY", response.headers["Allow"])
+
+    def test_query_attribute(self):
+        """
+        A non-callable query attribute doesn't handle QUERY requests or count
+        as an HTTP handler.
+        """
+        response = QueryAttributeView.as_view()(self.rf.query("/"))
+        self.assertEqual(response.status_code, 405)
+        self.assertNotIn("QUERY", response.headers["Allow"])
+
+    def test_async_query_attribute(self):
+        """A non-callable query attribute doesn't affect async view detection."""
+        self.assertIs(AsyncQueryAttributeView.view_is_async, True)
 
     def test_get_and_post(self):
         """
