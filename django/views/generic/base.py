@@ -67,7 +67,11 @@ class View:
         handlers = [
             getattr(cls, method)
             for method in cls.http_method_names
-            if (method != "options" and hasattr(cls, method))
+            if (
+                method != "options"
+                and hasattr(cls, method)
+                and callable(getattr(cls, method))
+            )
         ]
         if not handlers:
             return False
@@ -139,6 +143,8 @@ class View:
         method = request.method.lower()
         if method in self.http_method_names:
             handler = getattr(self, method, self.http_method_not_allowed)
+            if not callable(handler):
+                handler = self.http_method_not_allowed
         else:
             handler = self.http_method_not_allowed
         return handler(request, *args, **kwargs)
@@ -178,7 +184,11 @@ class View:
             return response
 
     def _allowed_methods(self):
-        return [m.upper() for m in self.http_method_names if hasattr(self, m)]
+        return [
+            m.upper()
+            for m in self.http_method_names
+            if hasattr(self, m) and callable(getattr(self, m))
+        ]
 
 
 class TemplateResponseMixin:
