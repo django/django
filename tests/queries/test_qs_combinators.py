@@ -701,6 +701,31 @@ class QuerySetSetOperationTests(TestCase):
             captured_sql.count(connection.ops.limit_offset_sql(None, 1)), 1
         )
 
+    def test_exists_union_with_offset(self):
+        qs1 = Number.objects.filter(num__gte=5)
+        qs2 = Number.objects.filter(num__lte=5)
+        empty = Number.objects.filter(num__gt=99)
+        tests = [
+            ("distinct", qs1.union(qs2)),
+            ("all", qs1.union(qs2, all=True)),
+            ("all distinct branches", qs1.distinct().union(qs2.distinct(), all=True)),
+            ("all nested distinct", qs1.union(qs2).union(empty, all=True)),
+            ("different columns", qs1.values("num").union(qs2)),
+        ]
+        for msg, qs in tests:
+            with self.subTest(msg):
+                self.assertIs(qs[2:].exists(), True)
+                self.assertIs(qs[4:6].exists(), True)
+                self.assertIs(qs[qs.count() :].exists(), False)
+
+    @skipUnlessDBFeature("supports_slicing_ordering_in_compound")
+    def test_exists_union_nested_with_offset(self):
+        qs1 = Number.objects.filter(num__gte=5)
+        qs2 = Number.objects.filter(num__lte=5)
+        empty = Number.objects.filter(num__gt=99)
+        self.assertIs(qs1.union(qs2)[1:].union(empty).exists(), True)
+        self.assertIs(qs1.union(qs2)[10:].union(empty).exists(), False)
+
     def test_exists_union_empty_result(self):
         qs = Number.objects.filter(pk__in=[])
         self.assertIs(qs.union(qs).exists(), False)

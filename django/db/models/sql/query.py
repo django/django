@@ -652,8 +652,21 @@ class Query(BaseExpression):
     def has_filters(self):
         return self.where
 
+    def has_union_with_offset(self):
+        return self.combinator == "union" and (
+            self.low_mark > 0
+            or any(query.has_union_with_offset() for query in self.combined_queries)
+        )
+
     def exists(self, limit=True):
         q = self.clone()
+        if q.has_union_with_offset():
+            # Selecting a constant could collapse the rows of a combined query,
+            # which the offset would then skip.
+            q.clear_ordering(force=True)
+            if limit is True:
+                q.set_limits(high=1)
+            return q
         if not (q.distinct and q.is_sliced):
             if q.group_by is True:
                 q.add_fields(
