@@ -296,6 +296,77 @@ For more information on packaging, see Python's `Tutorial on Packaging and
 Distributing Projects
 <https://packaging.python.org/tutorials/packaging-projects/>`_.
 
+Testing your app
+================
+
+The tests you wrote in :doc:`Tutorial 5 </intro/tutorial05>` ran with the
+settings and URLs of the ``mysite`` project. A packaged app needs its own, so
+that you can test it without a project. We'll keep them in a ``tests``
+directory next to ``django_polls``, along with the tests themselves.
+
+#. Inside ``django-polls``, create a ``tests`` directory containing an empty
+   ``__init__.py`` file.
+
+#. Move ``django_polls/tests.py`` to ``tests/tests.py``. The tests are no
+   longer in the same package as the models, so update the import:
+
+   .. code-block:: python
+       :caption: ``django-polls/tests/tests.py``
+
+       from django_polls.models import Question
+
+#. Create a ``tests/settings.py`` file with only the settings that the tests
+   need:
+
+   .. code-block:: python
+       :caption: ``django-polls/tests/settings.py``
+
+       SECRET_KEY = "fake-key"
+
+       INSTALLED_APPS = [
+           "django_polls",
+       ]
+
+       DATABASES = {
+           "default": {
+               "ENGINE": "django.db.backends.sqlite3",
+               "NAME": ":memory:",
+           }
+       }
+
+       ROOT_URLCONF = "tests.urls"
+
+       TEMPLATES = [
+           {
+               "BACKEND": "django.template.backends.django.DjangoTemplates",
+               "APP_DIRS": True,
+           },
+       ]
+
+#. Some of the tests request the app's views, so create the ``tests/urls.py``
+   file that :setting:`ROOT_URLCONF` refers to:
+
+   .. code-block:: python
+       :caption: ``django-polls/tests/urls.py``
+
+       from django.urls import include, path
+
+       urlpatterns = [
+           path("polls/", include("django_polls.urls")),
+       ]
+
+#. There's no ``manage.py`` here, so run the tests from the ``django-polls``
+   directory with ``python -m django``:
+
+   .. code-block:: shell
+
+      python -m django test --settings=tests.settings
+
+#. Build the package again with ``python -m build``, as the one you built
+   earlier still contains ``django_polls/tests.py``.
+
+See :ref:`testing-reusable-applications` for more on testing reusable apps.
+
 Using your own package
 ======================
 
