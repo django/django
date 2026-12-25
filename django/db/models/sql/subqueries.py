@@ -138,7 +138,7 @@ class UpdateQuery(Query):
         result = []
         for model, values in self.related_updates.items():
             query = UpdateQuery(model)
-            query.values = values
+            query.add_update_fields(values)
             if self.related_ids is not None:
                 query.add_filter("pk__in", self.related_ids[model])
             result.append(query)
