@@ -64,6 +64,14 @@ either all or none of the changes will be committed.
 In practice, this feature wraps every view function in the :func:`atomic`
 decorator described below.
 
+If a view is already running inside a transaction, :setting:`ATOMIC_REQUESTS`
+uses a savepoint for the view. For example, this is the case when a view is
+called by a :class:`~django.test.TestCase`. The ``SAVEPOINT`` and ``RELEASE
+SAVEPOINT`` statements are included in query counts, such as those measured by
+:meth:`~django.test.TransactionTestCase.assertNumQueries`. This savepoint
+ensures that an exception raised by the view can be rolled back without
+rolling back the surrounding transaction.
+
 Note that only the execution of your view is enclosed in the transactions.
 Middleware runs outside of the transaction, and so does the rendering of
 template responses.
