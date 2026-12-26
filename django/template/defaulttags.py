@@ -101,12 +101,20 @@ class CycleNode(Node):
         self.variable_name = variable_name
         self.silent = silent
 
+    def _expand(self, context):
+        for v in self.cyclevars:
+            if v.expand:
+                for i in v.value.resolve(context):
+                    yield lambda ctx, i=i: i
+            else:
+                yield v.value.resolve
+
     def render(self, context):
         if self not in context.render_context:
             # First time the node is rendered in template
-            context.render_context[self] = itertools_cycle(self.cyclevars)
+            self.reset(context)
         cycle_iter = context.render_context[self]
-        value = next(cycle_iter).resolve(context)
+        value = next(cycle_iter)(context)
         if self.variable_name:
             context.set_upward(self.variable_name, value)
         if self.silent:
@@ -117,7 +125,7 @@ class CycleNode(Node):
         """
         Reset the cycle iteration back to the beginning.
         """
-        context.render_context[self] = itertools_cycle(self.cyclevars)
+        context.render_context[self] = itertools_cycle(self._expand(context))
 
 
 class DebugNode(Node):
@@ -610,6 +618,12 @@ def comment(parser, token):
     return CommentNode()
 
 
+class CycleValue:
+    def __init__(self, value, expand=False):
+        self.value = value
+        self.expand = expand
+
+
 @register.tag
 def cycle(parser, token):
     """
@@ -634,6 +648,11 @@ def cycle(parser, token):
     You can use any number of values, separated by spaces. Commas can also
     be used to separate values; if a comma is used, the cycle values are
     interpreted as literal strings.
+
+    Context variables can also be used, and a variable containing an iterable
+    can be unpacked using * to cycle through its values::
+
+            <tr class="{% cycle *rowcolors %}">...</tr>
 
     The optional flag "silent" can be used to prevent the cycle declaration
     from returning any value::
@@ -661,7 +680,7 @@ def cycle(parser, token):
     if len(args) < 2:
         raise TemplateSyntaxError("'cycle' tag requires at least two arguments")
 
-    if len(args) == 2:
+    if len(args) == 2 and not args[-1].startswith("*"):
         # {% cycle foo %} case.
         name = args[1]
         if not hasattr(parser, "_named_cycle_nodes"):
@@ -674,7 +693,7 @@ def cycle(parser, token):
 
     as_form = False
 
-    if len(args) > 4:
+    if len(args) > 4 or (len(args) > 3 and args[1].startswith("*")):
         # {% cycle ... as foo [silent] %} case.
         if args[-3] == "as":
             if args[-1] != "silent":
@@ -691,13 +710,23 @@ def cycle(parser, token):
 
     if as_form:
         name = args[-1]
-        values = [parser.compile_filter(arg) for arg in args[1:-2]]
+        values = [
+            CycleValue(
+                parser.compile_filter(arg.removeprefix("*")), arg.startswith("*")
+            )
+            for arg in args[1:-2]
+        ]
         node = CycleNode(values, name, silent=silent)
         if not hasattr(parser, "_named_cycle_nodes"):
             parser._named_cycle_nodes = {}
         parser._named_cycle_nodes[name] = node
     else:
-        values = [parser.compile_filter(arg) for arg in args[1:]]
+        values = [
+            CycleValue(
+                parser.compile_filter(arg.removeprefix("*")), arg.startswith("*")
+            )
+            for arg in args[1:]
+        ]
         node = CycleNode(values)
     parser._last_cycle_node = node
     return node

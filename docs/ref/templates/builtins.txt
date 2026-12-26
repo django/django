@@ -188,6 +188,19 @@ You can mix variables and strings:
         </tr>
     {% endfor %}
 
+Template variables containing iterables can be unpacked using ``*`` to cycle
+over each value:
+
+.. code-block:: html+django
+
+    {% for obj in some_list %}
+        <tr class="{% cycle *rowvalues %}">...</tr>
+    {% endfor %}
+
+.. versionchanged:: 6.2
+
+    Support for unpacking template variables was added.
+
 In some cases you might want to refer to the current value of a cycle
 without advancing to the next value. To do this,
 give the ``{% cycle %}`` tag a name, using "as", like this:
