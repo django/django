@@ -1464,6 +1464,13 @@ class DBCacheTests(BaseCacheTests, TransactionTestCase):
         self.assertIn(connection.ops.quote_name("expires"), sql)
         self.assertIn(connection.ops.quote_name("cache_key"), sql)
 
+    def test_touch_expired_key(self):
+        # Regression test for #37439: touch() must not revive an expired entry.
+        cache.set("expired-key", "stale-value", timeout=1)
+        time.sleep(2)
+        self.assertIs(cache.touch("expired-key", timeout=60), False)
+        self.assertIsNone(cache.get("expired-key"))
+
 
 @override_settings(USE_TZ=True)
 class DBCacheWithTimeZoneTests(DBCacheTests):
