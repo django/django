@@ -150,7 +150,7 @@ class Envelope:
             # Individual parameters passed in.
             return self.expand_to_include(args)
         else:
-            raise GDALException("Incorrect number (%d) of arguments." % len(args[0]))
+            raise GDALException("Incorrect number (%d) of arguments." % len(args))
 
     @property
     def min_x(self):
