@@ -268,6 +268,10 @@ class Command(BaseCommand):
         new_changes = {}
         update_previous_migration_paths = {}
         for app_label, app_migrations in changes.items():
+            if len(app_migrations) > 1:
+                raise CommandError(
+                    f"Cannot update app {app_label} with multiple migrations."
+                )
             # Find last migration.
             leaf_migration_nodes = loader.graph.leaf_nodes(app=app_label)
             if len(leaf_migration_nodes) == 0:
