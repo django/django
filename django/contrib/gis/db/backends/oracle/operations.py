@@ -227,6 +227,14 @@ class OracleOperations(BaseSpatialOperations, DatabaseOperations):
 
         return OracleSpatialRefSys
 
+    def returning_columns(self, fields):
+        sql, params = super().returning_columns(fields)
+        for field, param in zip(fields, params):
+            if self.is_geometry_field(field):
+                # Geometries are returned as WKB.
+                param.db_type = self.connection.Database.DB_TYPE_BLOB
+        return sql, params
+
     def modify_insert_params(self, placeholder, params):
         """Drop out insert parameters for NULL placeholder. Needed for Oracle
         Spatial backend due to #10888.

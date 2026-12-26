@@ -82,6 +82,34 @@ create a ``GEOSGeometry`` instance from the input.
 For more information creating :class:`~django.contrib.gis.geos.GEOSGeometry`
 objects, refer to the :ref:`GEOS tutorial <geos-tutorial>`.
 
+.. _assigning-expressions-to-spatial-fields:
+
+Assigning expressions to spatial fields
+---------------------------------------
+
+.. versionadded:: 6.2
+
+:doc:`Query expressions </ref/models/expressions>` can be assigned to geometry
+and raster fields. The expression is evaluated by the database when the model
+instance is saved. For example, assuming an ``Employee`` model with ``home``
+and ``work`` point fields:
+
+.. code-block:: pycon
+
+    >>> from django.contrib.gis.db.models.functions import Translate
+    >>> from django.db.models import F
+    >>> employee = Employee.objects.get(name="Alice")
+    >>> employee.work = F("home")
+    >>> employee.save()
+    >>> employee.work = Translate("home", 1, 1)
+    >>> employee.save()
+
+After saving, the attribute contains the resulting geometry or raster rather
+than the expression.
+
+:class:`~django.db.models.Subquery` expressions cannot be assigned directly.
+Use :meth:`.QuerySet.update` instead.
+
 .. _creating-and-saving-raster-models:
 
 Creating and Saving Models with Raster Fields
@@ -135,6 +163,9 @@ Note that this is equivalent to:
     ...         "bands": [{"data": range(100)}],
     ...     },
     ... )
+
+Raster fields also accept :ref:`query expressions
+<assigning-expressions-to-spatial-fields>`.
 
 The only inputs :class:`~django.contrib.gis.db.models.RasterField` rejects that
 :class:`~django.contrib.gis.gdal.GDALRaster` would otherwise accept are

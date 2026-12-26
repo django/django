@@ -148,6 +148,11 @@ Minor features
 * :class:`~django.contrib.gis.gdal.DataSource` now preserves millisecond
   precision when reading time and datetime fields.
 
+* :ref:`Query expressions <assigning-expressions-to-spatial-fields>`, such as
+  ``F()`` and :doc:`geographic database functions
+  </ref/contrib/gis/functions>`, can now be assigned to spatial fields on model
+  instances.
+
 :mod:`django.contrib.humanize`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

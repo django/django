@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from django.contrib.gis.db.models.fields import BaseSpatialField
+from django.contrib.gis.db.models.fields import BaseSpatialField, RasterField
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.db.models.lookups import (
     DistanceLookupBase,
@@ -15,7 +15,7 @@ from django.contrib.gis.geos import GEOSGeometry
 from django.contrib.gis.measure import D
 from django.contrib.gis.shortcuts import numpy
 from django.db import connection
-from django.db.models import F, Func, Q
+from django.db.models import F, Func, Q, Value
 from django.forms import modelform_factory
 from django.test import SimpleTestCase, TransactionTestCase, skipUnlessDBFeature
 from django.test.utils import CaptureQueriesContext
@@ -116,6 +116,45 @@ class RasterFieldTest(TransactionTestCase):
             band = band.flatten().tolist()
         self.assertEqual(band, [no_data])
         self.assertEqual(r.rast.bands[0].nodata_value, no_data)
+
+    def test_assign_expression_read_before_save(self):
+        r = RasterModel.objects.get()
+        for expression in [
+            F("rast"),
+            Func(F("rast"), function="ST_SetBandIsNoData"),
+        ]:
+            with self.subTest(expression=expression):
+                r.rast = expression
+                self.assertIs(r.rast, expression)
+
+    def test_assign_f_and_save(self):
+        # The rasters have different SRIDs, so the assigned one is transformed.
+        r = RasterModel.objects.get()
+        r.rast = None
+        r.save()
+        r.rast = F("rastprojected")
+        r.save()
+        self.assertIsInstance(r.rast, GDALRaster)
+        self.assertEqual(r.rast.srid, 4326)
+        self.assertEqual(len(r.rast.bands), 2)
+        r.refresh_from_db()
+        self.assertEqual(r.rast.srid, 4326)
+
+    def test_assign_func_and_save(self):
+        r = RasterModel.objects.get()
+        r.rast = Func(
+            F("rast"),
+            Value(2),
+            function="ST_Band",
+            output_field=RasterField(),
+        )
+        r.save()
+        self.assertIsInstance(r.rast, GDALRaster)
+        self.assertEqual(len(r.rast.bands), 1)
+        data = r.rast.bands[0].data()
+        if numpy:
+            data = data.flatten().tolist()
+        self.assertEqual(list(data), list(range(25, 50)))
 
     def test_model_creation(self):
         """

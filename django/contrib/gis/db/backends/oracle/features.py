@@ -14,6 +14,8 @@ class DatabaseFeatures(BaseSpatialFeatures, OracleDatabaseFeatures):
     supports_dwithin_distance_expr = False
     supports_tolerance_parameter = True
     unsupported_geojson_options = {"bbox", "crs", "precision"}
+    supports_geometry_field_db_default = False
+    supports_geometry_generated_field = False
 
     @cached_property
     def django_test_skips(self):

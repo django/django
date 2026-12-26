@@ -6,6 +6,7 @@ objects corresponding to geographic model fields.
 Thanks to Robert Coup for providing this functionality (see #4322).
 """
 
+from django.db.models.expressions import Expression, F
 from django.db.models.query_utils import DeferredAttribute
 
 
@@ -38,6 +39,9 @@ class SpatialProxy(DeferredAttribute):
 
         if isinstance(geo_value, self._klass):
             geo_obj = geo_value
+        elif isinstance(geo_value, (Expression, F)):
+            # Expressions are resolved by the database when saving.
+            return geo_value
         elif (geo_value is None) or (geo_value == ""):
             geo_obj = None
         else:
@@ -59,11 +63,15 @@ class SpatialProxy(DeferredAttribute):
 
         To set geometries, use values of None, HEXEWKB, or WKT.
         To set rasters, use JSON or dict values.
+        Both may also be set to query expressions.
         """
         # The geographic type of the field.
         gtype = self.field.geom_type
 
-        if gtype == "RASTER" and (
+        if isinstance(value, (Expression, F)):
+            # Expressions are resolved by the database when saving.
+            pass
+        elif gtype == "RASTER" and (
             value is None or isinstance(value, (str, dict, self._klass))
         ):
             # For raster fields, ensure input is None or a string, dict, or

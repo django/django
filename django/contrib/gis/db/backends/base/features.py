@@ -46,6 +46,11 @@ class BaseSpatialFeatures:
     # Does the database have raster support?
     supports_raster = False
 
+    # Can geometry columns have a database default?
+    supports_geometry_field_db_default = True
+    # Can generated columns store geometries?
+    supports_geometry_generated_field = True
+
     # Does the database support a unique index on geometry fields?
     supports_geometry_field_unique_index = True
 

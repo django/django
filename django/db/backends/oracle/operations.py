@@ -294,13 +294,7 @@ END;
         field_names = []
         params = []
         for field in fields:
-            field_names.append(
-                "%s.%s"
-                % (
-                    self.quote_name(field.model._meta.db_table),
-                    self.quote_name(field.column),
-                )
-            )
+            field_names.append(self.returning_column_sql(field))
             params.append(BoundVar(field))
         return "RETURNING %s INTO %s" % (
             ", ".join(field_names),

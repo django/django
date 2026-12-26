@@ -6,6 +6,7 @@ import os
 
 from django.contrib.gis.db import models
 from django.contrib.gis.db.models.functions import Area, Distance
+from django.contrib.gis.geos import Point
 from django.contrib.gis.measure import D
 from django.core.exceptions import ValidationError
 from django.db import NotSupportedError, connection
@@ -53,6 +54,16 @@ class GeographyTest(TestCase):
         msg = "City unique with this Point already exists."
         with self.assertRaisesMessage(ValidationError, msg):
             duplicate.validate_unique()
+
+    @skipUnlessDBFeature("supports_geography")
+    def test_assign_expression(self):
+        point = Point(1, 1, srid=4326)
+        city = City.objects.get(name="Houston")
+        city.point = models.Value(point, models.PointField(geography=True))
+        city.save()
+        self.assertEqual(city.point, point)
+        city.refresh_from_db()
+        self.assertEqual(city.point, point)
 
     @skipUnlessDBFeature("supports_geography")
     def test_operators_functions_unavailable_for_geography(self):

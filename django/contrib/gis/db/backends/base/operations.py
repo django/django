@@ -24,6 +24,17 @@ class BaseSpatialOperations:
     def select_extent(self):
         return self.select
 
+    @staticmethod
+    def is_geometry_field(field):
+        # GeneratedField stores its actual type in output_field.
+        return isinstance(getattr(field, "output_field", field), GeometryField)
+
+    def returning_column_sql(self, field):
+        # Select geometry columns in the same format as in SELECT queries, as
+        # the converters may not understand the database's internal format.
+        sql = super().returning_column_sql(field)
+        return self.select % sql if self.is_geometry_field(field) else sql
+
     # Aggregates
     disallowed_aggregates = ()
 

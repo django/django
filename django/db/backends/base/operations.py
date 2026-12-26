@@ -377,6 +377,13 @@ class BaseDatabaseOperations:
         """
         return value
 
+    def returning_column_sql(self, field):
+        """Return the SQL for a field's column in a RETURNING clause."""
+        return "%s.%s" % (
+            self.quote_name(field.model._meta.db_table),
+            self.quote_name(field.column),
+        )
+
     def returning_columns(self, fields):
         """
         For backends that support returning columns as part of an insert or
@@ -386,14 +393,7 @@ class BaseDatabaseOperations:
         """
         if not fields:
             return "", ()
-        columns = [
-            "%s.%s"
-            % (
-                self.quote_name(field.model._meta.db_table),
-                self.quote_name(field.column),
-            )
-            for field in fields
-        ]
+        columns = [self.returning_column_sql(field) for field in fields]
         return "RETURNING %s" % ", ".join(columns), ()
 
     def fetch_returned_rows(self, cursor, returning_params):

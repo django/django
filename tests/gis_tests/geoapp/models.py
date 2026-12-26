@@ -1,4 +1,5 @@
 from django.contrib.gis.db import models
+from django.contrib.gis.geos import Point
 
 from ..utils import gisfield_may_be_null
 
@@ -113,6 +114,40 @@ class ManyPointModel(NamedModel):
     point1 = models.PointField()
     point2 = models.PointField()
     point3 = models.PointField(srid=3857)
+
+
+class PointDBDefaultModel(models.Model):
+    # ExpressionWrapper() is needed because MySQL requires parentheses around
+    # geometry defaults, which aren't added for literal values.
+    point = models.PointField(
+        db_default=models.ExpressionWrapper(
+            models.Value(Point(5, 5, srid=4326), models.PointField()),
+            output_field=models.PointField(),
+        )
+    )
+
+    class Meta:
+        required_db_features = {
+            "supports_expression_defaults",
+            "supports_geometry_field_db_default",
+        }
+
+
+class GeneratedPointModel(models.Model):
+    point = models.PointField()
+    generated = models.GeneratedField(
+        expression=models.ExpressionWrapper(
+            models.F("point"), output_field=models.PointField()
+        ),
+        output_field=models.PointField(),
+        db_persist=True,
+    )
+
+    class Meta:
+        required_db_features = {
+            "supports_geometry_generated_field",
+            "supports_stored_generated_columns",
+        }
 
 
 class Points(models.Model):
