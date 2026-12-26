@@ -239,6 +239,10 @@ Error Reporting
 * The HTML and plain text technical 500 debug pages now display the nested
   exceptions in :exc:`BaseExceptionGroup` instances.
 
+* The technical 500 debug page now uses :mod:`reprlib` to limit the size of
+  variable representations, preventing high CPU and memory consumption when
+  displaying large variables in exception tracebacks.
+
 File Storage
 ~~~~~~~~~~~~
 
