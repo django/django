@@ -1,6 +1,5 @@
-import unittest
-
 from django.contrib.gis.gdal import Envelope, GDALException
+from django.test import SimpleTestCase
 
 
 class TestPoint:
@@ -9,7 +8,7 @@ class TestPoint:
         self.y = y
 
 
-class EnvelopeTest(unittest.TestCase):
+class EnvelopeTest(SimpleTestCase):
     def setUp(self):
         self.e = Envelope(0, 0, 5, 5)
 
@@ -97,3 +96,12 @@ class EnvelopeTest(unittest.TestCase):
         self.assertEqual((-1, 0, 5, 5), self.e)
         self.e.expand_to_include(TestPoint(10, 10))
         self.assertEqual((-1, 0, 10, 10), self.e)
+
+    def test09_expand_to_include_invalid_number_of_arguments(self):
+        "Testing Envelope.expand_to_include() with invalid argument counts."
+        for args in ((), (1, 2, 3), (1, 2, 3, 4, 5)):
+            with self.subTest(args=args):
+                with self.assertRaisesMessage(
+                    GDALException, "Incorrect number (%d) of arguments." % len(args)
+                ):
+                    self.e.expand_to_include(*args)
