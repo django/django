@@ -115,6 +115,11 @@ class RelatedField(FieldCacheMixin, Field):
         self._limit_choices_to = limit_choices_to
         super().__init__(**kwargs)
 
+    def __copy__(self):
+        obj = super().__copy__()
+        obj.__dict__.pop("related_model", None)
+        return obj
+
     @cached_property
     def related_model(self):
         # Can't cache this property until all the models are loaded.

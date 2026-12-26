@@ -9,6 +9,51 @@ from django.test.utils import isolate_apps
 
 @isolate_apps("model_inheritance")
 class AbstractInheritanceTests(SimpleTestCase):
+    def test_related_model_cache_inherited_from_abstract_field(self):
+        """
+        Abstract relation fields resolve their cached related model correctly.
+        """
+
+        class Target(models.Model):
+            pass
+
+        class AbstractBase(models.Model):
+            parent = models.ForeignKey("self", on_delete=models.CASCADE)
+            partner = models.OneToOneField("self", on_delete=models.CASCADE)
+            peers = models.ManyToManyField("self")
+            target = models.ForeignKey("Target", on_delete=models.CASCADE)
+
+            class Meta:
+                abstract = True
+
+        self.assertIs(AbstractBase._meta.get_field("parent").related_model, "self")
+        self.assertIs(AbstractBase._meta.get_field("partner").related_model, "self")
+        self.assertIs(AbstractBase._meta.get_field("peers").related_model, "self")
+        self.assertIs(
+            AbstractBase._meta.get_field("target").related_model,
+            "Target",
+        )
+
+        class Child(AbstractBase):
+            pass
+
+        self.assertIs(
+            Child._meta.get_field("parent").related_model,
+            Child,
+        )
+        self.assertIs(
+            Child._meta.get_field("partner").related_model,
+            Child,
+        )
+        self.assertIs(
+            Child._meta.get_field("peers").related_model,
+            Child,
+        )
+        self.assertIs(
+            Child._meta.get_field("target").related_model,
+            Target,
+        )
+
     def test_single_parent(self):
         class AbstractBase(models.Model):
             name = models.CharField(max_length=30)
