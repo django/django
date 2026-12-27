@@ -963,6 +963,7 @@ class FileFieldStorageTests(TestCase):
         obj = Storage()
         obj.normal.save("django_test.txt", ContentFile("more content"))
         obj.normal.close()
+        self.addCleanup(cache.clear)
         cache.set("obj", obj)
         self.assertEqual(cache.get("obj").normal.name, "tests/django_test.txt")
 
