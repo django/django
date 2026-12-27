@@ -279,6 +279,29 @@ class SelectForUpdateTests(TransactionTestCase):
         self.assertEqual(values, [(self.person.pk,)])
 
     @skipUnlessDBFeature("has_select_for_update_of")
+    def test_for_update_of_related_followed_by_values_list(self):
+        with transaction.atomic(), CaptureQueriesContext(connection) as ctx:
+            values = list(
+                Person.objects.select_related("born")
+                .select_for_update(of=("born",))
+                .values_list("pk", "born__name")
+            )
+        self.assertEqual(values, [(self.person.pk, self.city1.name)])
+        expected = [connection.ops.quote_name("select_for_update_city")]
+        self.assertTrue(self.has_for_update_sql(ctx.captured_queries, of=expected))
+
+    @skipUnlessDBFeature("has_select_for_update_of")
+    def test_for_update_of_filter_join(self):
+        with transaction.atomic(), CaptureQueriesContext(connection) as ctx:
+            list(
+                Person.objects.filter(born__name=self.city1.name).select_for_update(
+                    of=("born",)
+                )
+            )
+        expected = [connection.ops.quote_name("select_for_update_city")]
+        self.assertTrue(self.has_for_update_sql(ctx.captured_queries, of=expected))
+
+    @skipUnlessDBFeature("has_select_for_update_of")
     def test_for_update_of_self_when_self_is_not_selected(self):
         """
         select_for_update(of=['self']) when the only columns selected are from
@@ -396,52 +419,58 @@ class SelectForUpdateTests(TransactionTestCase):
         """
         FieldError is raised if a non-relation field is specified in of=(...).
         """
-        msg = (
-            "Invalid field name(s) given in select_for_update(of=(...)): %s. "
-            "Only relational fields followed in the query are allowed. "
-            "Choices are: self, born, born__country, "
-            "born__country__entity_ptr."
+        missing_relation_msg = (
+            "Invalid field name given in select_for_update(of=(...)): %s. "
+            "The relation does not exist. "
+            "Choices are: self, born, born__country, born__country__entity_ptr"
         )
-        invalid_of = [
-            ("nonexistent",),
-            ("name",),
-            ("born__nonexistent",),
-            ("born__name",),
-            ("born__nonexistent", "born__name"),
+        non_relation_msg = (
+            "Invalid field name given in select_for_update(of=(...)): %s. "
+            "The field is not a one to one or many to one relation. "
+            "Choices are: self, born, born__country, born__country__entity_ptr"
+        )
+        cases = [
+            (("nonexistent",), missing_relation_msg % "nonexistent"),
+            (("name",), non_relation_msg % "name"),
+            (("born__nonexistent",), missing_relation_msg % "born__nonexistent"),
+            (("born__name",), non_relation_msg % "born__name"),
+            (
+                ("born__nonexistent", "born__name"),
+                missing_relation_msg % "born__nonexistent",
+            ),
         ]
-        for of in invalid_of:
+        for of, msg in cases:
             with self.subTest(of=of):
-                with self.assertRaisesMessage(FieldError, msg % ", ".join(of)):
+                with self.assertRaisesMessage(FieldError, msg):
                     with transaction.atomic():
                         Person.objects.select_related(
                             "born__country"
                         ).select_for_update(of=of).get()
 
     @skipUnlessDBFeature("has_select_for_update", "has_select_for_update_of")
-    def test_related_but_unselected_of_argument_raises_error(self):
+    def test_non_relational_of_argument_raises_error(self):
         """
-        FieldError is raised if a relation field that is not followed in the
-        query is specified in of=(...).
+        FieldError is raised if a non-relation field is specified in of=(...).
         """
         msg = (
-            "Invalid field name(s) given in select_for_update(of=(...)): %s. "
-            "Only relational fields followed in the query are allowed. "
-            "Choices are: self, born, profile."
+            "Invalid field name given in select_for_update(of=(...)): %s. "
+            "The field is not a one to one or many to one relation. "
+            "Choices are: self, born, born__country, born__country__entity_ptr"
         )
-        for name in ["born__country", "died", "died__country"]:
-            with self.subTest(name=name):
-                with self.assertRaisesMessage(FieldError, msg % name):
+        for of in [("name",), ("born__name",)]:
+            with self.subTest(of=of):
+                with self.assertRaisesMessage(FieldError, msg % of):
                     with transaction.atomic():
-                        Person.objects.select_related("born", "profile").exclude(
-                            profile=None
-                        ).select_for_update(of=(name,)).get()
+                        Person.objects.select_related(
+                            "born__country"
+                        ).select_for_update(of=of).get()
 
     @skipUnlessDBFeature("has_select_for_update", "has_select_for_update_of")
     def test_model_inheritance_of_argument_raises_error_ptr_in_choices(self):
         msg = (
-            "Invalid field name(s) given in select_for_update(of=(...)): "
-            "name. Only relational fields followed in the query are allowed. "
-            "Choices are: self, %s."
+            "Invalid field name given in select_for_update(of=(...)): name. "
+            "The field is not a one to one or many to one relation. "
+            "Choices are: self, %s"
         )
         with self.assertRaisesMessage(
             FieldError,
@@ -460,9 +489,9 @@ class SelectForUpdateTests(TransactionTestCase):
     @skipUnlessDBFeature("has_select_for_update", "has_select_for_update_of")
     def test_model_proxy_of_argument_raises_error_proxy_field_in_choices(self):
         msg = (
-            "Invalid field name(s) given in select_for_update(of=(...)): "
-            "name. Only relational fields followed in the query are allowed. "
-            "Choices are: self, country, country__entity_ptr."
+            "Invalid field name given in select_for_update(of=(...)): name. "
+            "The relation does not exist. "
+            "Choices are: self, country, country__entity_ptr"
         )
         with self.assertRaisesMessage(FieldError, msg):
             with transaction.atomic():

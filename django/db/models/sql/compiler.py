@@ -1471,47 +1471,46 @@ class SQLCompiler:
 
         if not self.klass_info:
             return []
+
         result = []
-        invalid_names = []
         for name in self.query.select_for_update_of:
-            klass_info = self.klass_info
             if name == "self":
-                col = _get_first_selected_col_from_model(klass_info)
-            else:
-                for part in name.split(LOOKUP_SEP):
-                    klass_infos = (
-                        *klass_info.get("related_klass_infos", []),
-                        *_get_parent_klass_info(klass_info),
-                    )
-                    for related_klass_info in klass_infos:
-                        field = related_klass_info["field"]
-                        if related_klass_info["reverse"]:
-                            field = field.remote_field
-                        if field.name == part:
-                            klass_info = related_klass_info
-                            break
+                col = _get_first_selected_col_from_model(self.klass_info)
+                if col is not None:
+                    if self.connection.features.select_for_update_of_column:
+                        result.append(self.compile(col)[0])
                     else:
-                        klass_info = None
-                        break
-                if klass_info is None:
-                    invalid_names.append(name)
-                    continue
-                col = _get_first_selected_col_from_model(klass_info)
-            if col is not None:
+                        result.append(self.quote_name(col.alias))
+            else:
+                parts = name.split(LOOKUP_SEP)
+                try:
+                    join_info = self.query.setup_joins(
+                        parts,
+                        self.query.get_meta(),
+                        self.query.get_initial_alias(),
+                        allow_transforms=False,
+                    )
+                except FieldError:
+                    # Reword the message and included available choices.
+                    raise FieldError(
+                        "Invalid field name given in select_for_update(of=(...)): %s. "
+                        "The relation does not exist. "
+                        "Choices are: %s" % (name, ", ".join(_get_field_choices()))
+                    )
+                field = join_info.final_field
+                if not (field.is_relation and (field.many_to_one or field.one_to_one)):
+                    raise FieldError(
+                        "Invalid field name given in select_for_update(of=(...)): %s. "
+                        "The field is not a one to one or many to one relation. "
+                        "Choices are: %s" % (name, ", ".join(_get_field_choices()))
+                    )
+                targets = join_info.targets
+                alias = join_info.joins[-1]
                 if self.connection.features.select_for_update_of_column:
-                    result.append(self.compile(col)[0])
+                    for target in targets:
+                        result.append(self.compile(target.get_col(alias))[0])
                 else:
-                    result.append(self.quote_name(col.alias))
-        if invalid_names:
-            raise FieldError(
-                "Invalid field name(s) given in select_for_update(of=(...)): %s. "
-                "Only relational fields followed in the query are allowed. "
-                "Choices are: %s."
-                % (
-                    ", ".join(invalid_names),
-                    ", ".join(_get_field_choices()),
-                )
-            )
+                    result.append(self.quote_name(alias))
         return result
 
     def get_converters(self, expressions):
