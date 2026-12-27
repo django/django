@@ -3072,6 +3072,60 @@ class OperationTests(OperationTestBase):
             operation.database_forwards(app_label, editor, project_state, new_state)
 
     @skipUnlessDBFeature("supports_foreign_keys")
+    def test_alter_field_to_onetoone_retargets_fk_with_to_field(self):
+        app_label = "alter_field_to_o2o_fk"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Account",
+                    fields=[("id", models.AutoField(primary_key=True))],
+                ),
+                migrations.CreateModel(
+                    "Profile",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        ("account", models.IntegerField(unique=True)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "Order",
+                    fields=[
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "profile",
+                            models.ForeignKey(
+                                f"{app_label}.Profile",
+                                models.CASCADE,
+                                to_field="account",
+                            ),
+                        ),
+                    ],
+                ),
+            ],
+        )
+        self.assertFKExists(
+            f"{app_label}_order", ["profile_id"], (f"{app_label}_profile", "account")
+        )
+        self.apply_operations(
+            app_label,
+            project_state,
+            operations=[
+                migrations.AlterField(
+                    "Profile",
+                    "account",
+                    models.OneToOneField(f"{app_label}.Account", models.CASCADE),
+                ),
+            ],
+        )
+        self.assertFKExists(
+            f"{app_label}_order",
+            ["profile_id"],
+            (f"{app_label}_profile", "account_id"),
+        )
+
+    @skipUnlessDBFeature("supports_foreign_keys")
     def test_alter_field_reloads_state_on_fk_with_to_field_target_type_change(self):
         app_label = "test_alflrsfkwtflttc"
         project_state = self.apply_operations(

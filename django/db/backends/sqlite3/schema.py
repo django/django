@@ -262,6 +262,15 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
                 self.quote_name(model._meta.db_table),
             )
         )
+        # Rename altered columns on the old table so that SQLite repoints
+        # foreign keys in other tables
+        for old_field, new_field in alter_fields:
+            if old_field.column != new_field.column:
+                self.execute(
+                    self._rename_field_sql(
+                        model._meta.db_table, old_field, new_field, None
+                    )
+                )
 
         # Delete the old table to make way for the new
         self.delete_model(model, handle_autom2m=False)
