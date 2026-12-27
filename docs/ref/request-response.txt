@@ -1015,7 +1015,7 @@ Methods
 
     Acts like :meth:`dict.items` for HTTP headers on the response.
 
-.. method:: HttpResponse.setdefault(header, value)
+.. method:: HttpResponse.setdefault(key, value)
 
     Sets a header unless it has already been set.
 

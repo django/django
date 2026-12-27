@@ -861,13 +861,13 @@ not having any author:
 ``dates()``
 ~~~~~~~~~~~
 
-.. method:: dates(field, kind, order='ASC')
+.. method:: dates(field_name, kind, order='ASC')
 
 Returns a ``QuerySet`` that evaluates to a list of :class:`datetime.date`
 objects representing all available dates of a particular kind within the
 contents of the ``QuerySet``.
 
-``field`` should be the name of a ``DateField`` of your model.
+``field_name`` should be the name of a ``DateField`` of your model.
 ``kind`` should be either ``"year"``, ``"month"``, ``"week"``, or ``"day"``.
 Each :class:`datetime.date` object in the result list is "truncated" to the
 given ``type``.
