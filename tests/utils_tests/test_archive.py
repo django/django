@@ -1,6 +1,8 @@
+import io
 import os
 import stat
 import sys
+import tarfile
 import tempfile
 import unittest
 import zipfile
@@ -8,6 +10,7 @@ import zipfile
 from django.core.exceptions import SuspiciousOperation
 from django.test import SimpleTestCase
 from django.utils import archive
+from django.utils._os import symlinks_supported
 
 try:
     import bz2  # NOQA
@@ -113,3 +116,39 @@ class TestArchiveInvalid(SimpleTestCase):
                 SuspiciousOperation, "Archive contains invalid path"
             ):
                 archive.extract(tar_path, base)
+
+    @unittest.skipUnless(
+        symlinks_supported(), "Must be able to symlink to run this test."
+    )
+    def test_extract_function_traversal_symlink(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            outside_dir = os.path.join(tmpdir, "outside")
+            target_dir = os.path.join(tmpdir, "target")
+            os.makedirs(outside_dir)
+            os.makedirs(target_dir)
+            os.symlink(outside_dir, os.path.join(target_dir, "link_dir"))
+
+            zip_path = os.path.join(tmpdir, "traversal_symlink.zip")
+            with zipfile.ZipFile(zip_path, "w") as zf:
+                zf.writestr("link_dir/outside.txt", "evil\n")
+                zf.writestr("ok.txt", "data\n")
+
+            tar_path = os.path.join(tmpdir, "traversal_symlink.tar")
+            with tarfile.open(tar_path, "w") as tf:
+                for member_name, payload in (
+                    ("link_dir/outside.txt", b"evil\n"),
+                    ("ok.txt", b"data\n"),
+                ):
+                    info = tarfile.TarInfo(member_name)
+                    info.size = len(payload)
+                    tf.addfile(info, io.BytesIO(payload))
+
+            for entry in (zip_path, tar_path):
+                with self.subTest(entry):
+                    with self.assertRaisesMessage(
+                        SuspiciousOperation, "Archive contains invalid path"
+                    ):
+                        archive.extract(entry, target_dir)
+                    self.assertFalse(
+                        os.path.exists(os.path.join(outside_dir, "outside.txt"))
+                    )

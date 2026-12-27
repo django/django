@@ -143,8 +143,8 @@ class BaseArchive:
         return True
 
     def target_filename(self, to_path, name):
-        target_path = os.path.abspath(to_path)
-        filename = os.path.abspath(os.path.join(target_path, name))
+        target_path = os.path.realpath(to_path)
+        filename = os.path.realpath(os.path.join(target_path, name))
         try:
             if os.path.commonpath([target_path, filename]) != target_path:
                 raise SuspiciousOperation("Archive contains invalid path: '%s'" % name)
