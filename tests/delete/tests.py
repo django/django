@@ -630,6 +630,57 @@ class DeletionTests(TestCase):
         self.assertEqual([len(params) for params in update_params], [10])
         self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 10)
 
+    def test_large_delete_set_null_updates_respect_batch_size(self):
+        m = M.objects.create()
+        R.objects.bulk_create(R() for _ in range(25))
+        MRNull.objects.bulk_create(MRNull(m=m, r=r) for r in R.objects.all())
+        with (
+            mock.patch.object(connection.ops, "bulk_batch_size", return_value=10),
+            self.capture_update_params(MRNull) as update_params,
+        ):
+            R.objects.all().delete()
+        self.assertEqual(sorted(len(params) for params in update_params), [5, 10, 10])
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 25)
+
+    def test_large_delete_set_null_updates_skip_duplicates(self):
+        # Rows referencing a multi-table inheritance child are collected
+        # through both the parent and the child model.
+        m = M.objects.create()
+        children = [RChild.objects.create() for _ in range(20)]
+        MRNull.objects.bulk_create(MRNull(m=m, r=child.r_ptr) for child in children)
+        with (
+            mock.patch.object(connection.ops, "bulk_batch_size", return_value=10),
+            self.capture_update_params(MRNull) as update_params,
+        ):
+            R.objects.all().delete()
+        self.assertEqual([len(params) for params in update_params], [10, 10])
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 20)
+
+    def test_set_null_updates_combined_within_batch_size(self):
+        m = M.objects.create()
+        r1, r2 = R.objects.create(), R.objects.create()
+        MRNull.objects.bulk_create([MRNull(m=m, r=r1), MRNull(m=m, r=r2)])
+        collector = Collector(using="default")
+        with mock.patch.object(connection.ops, "bulk_batch_size", return_value=2):
+            collector.collect([r1])
+            collector.collect([r2])
+            with self.capture_update_params(MRNull) as update_params:
+                collector.delete()
+        self.assertEqual([len(params) for params in update_params], [2])
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 2)
+
+    def test_field_updates_with_other_filters_are_applied(self):
+        m = M.objects.create()
+        r1, r2 = R.objects.create(), R.objects.create()
+        MRNull.objects.bulk_create([MRNull(m=m, r=r1), MRNull(m=m, r=r2)])
+        field = MRNull._meta.get_field("r")
+        collector = Collector(using="default")
+        collector.add_field_update(field, None, MRNull.objects.filter(r=r1, m=m))
+        collector.add_field_update(field, None, MRNull.objects.filter(r=r2, m=m))
+        with mock.patch.object(connection.ops, "bulk_batch_size", return_value=1):
+            collector.delete()
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 2)
+
     def test_delete_with_keeping_parents(self):
         child = RChild.objects.create()
         parent_id = child.r_ptr_id

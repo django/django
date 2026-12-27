@@ -5,6 +5,7 @@ from operator import attrgetter, or_
 
 from django.db import IntegrityError, connections, models, transaction
 from django.db.models import query_utils, signals, sql
+from django.db.models.lookups import In
 
 
 class ProtectedError(IntegrityError):
@@ -268,6 +269,44 @@ class Collector:
         else:
             return [objs]
 
+    def get_update_batches(self, field, querysets):
+        """
+        Group the querysets that update 'field' so that each group, combined
+        with OR, refers to no more objects than a batch from get_del_batches().
+        Identical querysets, e.g. for objects collected through both a parent
+        and a child model of multi-table inheritance, are only used once.
+        """
+        if len(querysets) < 2:
+            return [querysets] if querysets else []
+        lookups = []
+        for queryset in querysets:
+            where = queryset.query.where
+            lookup = where.children[0] if len(where.children) == 1 else None
+            if (
+                where.negated
+                or not isinstance(lookup, In)
+                or not isinstance(lookup.rhs, (list, tuple))
+            ):
+                # The number of objects is unknown, so combine all of them.
+                return [querysets]
+            lookups.append(lookup)
+        objs = list(chain.from_iterable(lookup.rhs for lookup in lookups))
+        batch_size = max(connections[self.using].ops.bulk_batch_size([field], objs), 1)
+        batches = []
+        batch_objs = 0
+        seen = set()
+        for lookup, queryset in zip(lookups, querysets):
+            if queryset.query.where in seen:
+                continue
+            seen.add(queryset.query.where)
+            if batches and batch_objs + len(lookup.rhs) <= batch_size:
+                batches[-1].append(queryset)
+                batch_objs += len(lookup.rhs)
+            else:
+                batches.append([queryset])
+                batch_objs = len(lookup.rhs)
+        return batches
+
     def collect(
         self,
         objs,
@@ -515,8 +554,8 @@ class Collector:
                         updates.append(instances)
                     else:
                         objs.extend(instances)
-                if updates:
-                    combined_updates = reduce(or_, updates)
+                for batch in self.get_update_batches(field, updates):
+                    combined_updates = reduce(or_, batch)
                     combined_updates.update(**{field.name: value})
                 if objs:
                     model = objs[0].__class__
