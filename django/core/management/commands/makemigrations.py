@@ -336,6 +336,21 @@ class Command(BaseCommand):
             new_changes[app_label] = [leaf_migration]
             update_previous_migration_paths[app_label] = previous_migration_path
 
+        old_to_new_migration_mapping = {}
+        for app_label, app_migrations in changes.items():
+            for migration in app_migrations:
+                old_to_new_migration_mapping[(app_label, migration.name)] = (
+                    app_label,
+                    new_changes[app_label][0].name,
+                )
+
+        # Update the outdated dependencies from updated migrations.
+        for [leaf_migration] in new_changes.values():
+            leaf_migration.dependencies = [
+                old_to_new_migration_mapping.get(dependency, dependency)
+                for dependency in leaf_migration.dependencies
+            ]
+
         self.write_migration_files(new_changes, update_previous_migration_paths)
 
     def write_migration_files(self, changes, update_previous_migration_paths=None):
