@@ -831,9 +831,13 @@ class SQLCompiler:
                 result, params = self.get_qualify_sql()
                 order_by = None
             else:
+                # FOR UPDATE OF can add joins, so compute it before
+                # get_from_clause().
+                for_update_part = self.get_for_update_sql(with_limit_offset)
+
                 distinct_fields, distinct_params = self.get_distinct()
-                # This must come after 'select', 'ordering', and 'distinct'
-                # (see docstring of get_from_clause() for details).
+                # This must come after 'select', 'ordering', 'for_update', and
+                # 'distinct' (see docstring of get_from_clause() for details).
                 from_, f_params = self.get_from_clause()
                 try:
                     where, w_params = (
@@ -882,7 +886,6 @@ class SQLCompiler:
                     result += [self.connection.features.bare_select_suffix]
                 params.extend(f_params)
 
-                for_update_part = self.get_for_update_sql(with_limit_offset)
                 if for_update_part and features.for_update_after_from:
                     result.append(for_update_part)
 
@@ -1147,7 +1150,7 @@ class SQLCompiler:
 
         This should only be called after any SQL construction methods that
         might change the tables that are needed. This means the select columns,
-        ordering, and distinct must be done first.
+        ordering, OF for update, and distinct must be done first.
         """
         result = []
         params = []
