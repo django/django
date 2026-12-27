@@ -112,7 +112,9 @@ class Command(BaseCommand):
         # Hook for backends needing any database preparation
         connection.prepare_database()
         # Work out which apps have migrations and which do not
-        executor = MigrationExecutor(connection, self.migration_progress_callback)
+        executor = MigrationExecutor(
+            connection, self.migration_progress_callback, verbosity=self.verbosity
+        )
 
         # Raise an error if any migrations are applied before their
         # dependencies.

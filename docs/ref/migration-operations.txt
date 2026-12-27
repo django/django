@@ -363,6 +363,12 @@ match the operation's place in the project history, and the second is an
 instance of :class:`SchemaEditor
 <django.db.backends.base.schema.BaseDatabaseSchemaEditor>`.
 
+.. versionadded:: 6.2
+
+    Both callables can use
+    :attr:`schema_editor.verbosity <django.db.backends.base.schema.SchemaEditor.verbosity>`
+    to control how much progress information they display.
+
 The ``reverse_code`` argument is called when unapplying migrations. This
 callable should undo what is done in the ``code`` callable so that the
 migration is reversible. If ``reverse_code`` is ``None`` (the default), the

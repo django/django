@@ -290,7 +290,9 @@ Management Commands
 Migrations
 ~~~~~~~~~~
 
-* ...
+* Migration operations, including ``RunPython`` callbacks, can now access the
+  :option:`--verbosity` level of :djadmin:`migrate` through
+  :attr:`schema_editor.verbosity <django.db.backends.base.schema.SchemaEditor.verbosity>`.
 
 Models
 ~~~~~~

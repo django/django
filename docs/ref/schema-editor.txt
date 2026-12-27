@@ -205,3 +205,14 @@ accessed.
 
 This is useful when doing data migrations for :ref:`migrations with multiple
 databases <data-migrations-and-multiple-databases>`.
+
+``verbosity``
+-------------
+
+.. versionadded:: 6.2
+
+.. attribute:: SchemaEditor.verbosity
+
+The :option:`--verbosity` level passed to :djadmin:`migrate`, as an integer.
+It defaults to ``1``. For example, a data migration can check
+``schema_editor.verbosity`` before printing progress information.

@@ -13,11 +13,12 @@ class MigrationExecutor:
     to a specified set of targets.
     """
 
-    def __init__(self, connection, progress_callback=None):
+    def __init__(self, connection, progress_callback=None, *, verbosity=1):
         self.connection = connection
         self.loader = MigrationLoader(self.connection)
         self.recorder = MigrationRecorder(self.connection)
         self.progress_callback = progress_callback
+        self.verbosity = verbosity
 
     def migration_plan(self, targets, clean_start=False):
         """
@@ -254,6 +255,7 @@ class MigrationExecutor:
                 with self.connection.schema_editor(
                     atomic=migration.atomic
                 ) as schema_editor:
+                    schema_editor.verbosity = self.verbosity
                     state = migration.apply(state, schema_editor)
                     if not schema_editor.deferred_sql:
                         self.record_migration(migration.app_label, migration.name)
@@ -284,6 +286,7 @@ class MigrationExecutor:
             with self.connection.schema_editor(
                 atomic=migration.atomic
             ) as schema_editor:
+                schema_editor.verbosity = self.verbosity
                 state = migration.unapply(state, schema_editor)
         self.record_migration(migration.app_label, migration.name, forward=False)
         # Report progress

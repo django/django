@@ -153,6 +153,7 @@ class BaseDatabaseSchemaEditor:
 
     def __init__(self, connection, collect_sql=False, atomic=True):
         self.connection = connection
+        self.verbosity = 1
         self.collect_sql = collect_sql
         if self.collect_sql:
             self.collected_sql = []

@@ -23,6 +23,7 @@ from django.db import (
     OperationalError,
     connection,
     connections,
+    migrations,
     models,
 )
 from django.db.backends.base.introspection import BaseDatabaseIntrospection
@@ -51,6 +52,22 @@ class MigrateTests(MigrationTestBase):
     """
 
     databases = {"default", "other"}
+
+    @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations"})
+    def test_migrate_verbosity(self):
+        levels = []
+
+        def record_verbosity(apps, schema_editor):
+            levels.append(schema_editor.verbosity)
+
+        migration = importlib.import_module("migrations.test_migrations.0001_initial")
+        operation = migrations.RunPython(record_verbosity, record_verbosity)
+        with mock.patch.object(migration.Migration, "operations", [operation]):
+            call_command("migrate", "migrations", "0001", verbosity=0)
+            call_command(
+                "migrate", "migrations", "zero", verbosity=2, stdout=io.StringIO()
+            )
+        self.assertEqual(levels, [0, 2])
 
     @override_settings(MIGRATION_MODULES={"migrations": "migrations.test_migrations"})
     def test_migrate(self):
