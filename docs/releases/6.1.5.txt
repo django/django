@@ -18,3 +18,8 @@ Bugfixes
 
 * Included Haitian Creole translations, as they were forgotten during the 6.0.x
   translations merge (:ticket:`37672`).
+
+* Fixed a regression in Django 6.1 where ``QuerySet.delete()`` crashed when
+  deleting exactly as many objects as the database's query parameter limit
+  allows, if they were referenced by a ``ForeignKey`` with
+  ``on_delete=SET_NULL`` (:ticket:`36248`).

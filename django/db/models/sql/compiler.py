@@ -2086,6 +2086,8 @@ class SQLUpdateCompiler(SQLCompiler):
                 sql, params = self.compile(val)
                 values.append(f"{quoted_name} = {sql}")
                 update_params.extend(params)
+            elif val is None:
+                values.append(f"{quoted_name} = NULL")
             else:
                 values.append(f"{quoted_name} = %s")
                 update_params.append(val)

@@ -1,4 +1,6 @@
+from contextlib import contextmanager
 from math import ceil
+from unittest import mock
 
 from django.db import connection, models
 from django.db.models import ProtectedError, Q, RestrictedError
@@ -600,6 +602,33 @@ class DeletionTests(TestCase):
         self.assertNumQueries(expected_num_queries, s.delete)
         self.assertFalse(S.objects.exists())
         self.assertFalse(T.objects.exists())
+
+    @contextmanager
+    def capture_update_params(self, model):
+        """Collect the parameters of each UPDATE query run on model's table."""
+        update_params = []
+        update_sql = "UPDATE %s " % connection.ops.quote_name(model._meta.db_table)
+
+        def capture(execute, sql, params, many, context):
+            if sql.startswith(update_sql):
+                update_params.append(params)
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(capture):
+            yield update_params
+
+    def test_set_null_update_for_full_batch_fits_batch_size(self):
+        # NULL isn't passed as a query parameter.
+        m = M.objects.create()
+        R.objects.bulk_create(R() for _ in range(10))
+        MRNull.objects.bulk_create(MRNull(m=m, r=r) for r in R.objects.all())
+        with (
+            mock.patch.object(connection.ops, "bulk_batch_size", return_value=10),
+            self.capture_update_params(MRNull) as update_params,
+        ):
+            R.objects.all().delete()
+        self.assertEqual([len(params) for params in update_params], [10])
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 10)
 
     def test_delete_with_keeping_parents(self):
         child = RChild.objects.create()
