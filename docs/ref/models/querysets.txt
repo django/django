@@ -3382,14 +3382,30 @@ extract two field values, where only one is expected::
     ``__in`` lookup, if the subquery returns any ``NULL`` values, it can
     produce unexpected results due to SQL's three-valued logic.
 
-    For example, when using ``exclude(field__in=subquery)``, if the subquery
-    returns even a single ``NULL`` value, the SQL ``NOT IN`` comparison
-    evaluates to ``UNKNOWN`` for all rows, resulting in an empty queryset.
+    For example, given models with a nullable foreign key::
+
+        class City(models.Model):
+            name = models.CharField(max_length=100)
+
+
+        class Person(models.Model):
+            name = models.CharField(max_length=100)
+            hometown = models.ForeignKey(
+                City,
+                on_delete=models.SET_NULL,
+                blank=True,
+                null=True,
+            )
+
+    If any ``Person`` has ``hometown=None``, the subquery in
+    ``City.objects.exclude(pk__in=Person.objects.values("hometown"))`` returns
+    a ``NULL`` value, so the SQL ``NOT IN`` comparison never evaluates to
+    ``TRUE``, resulting in an empty queryset.
 
     To avoid this, filter out ``NULL`` values from the subquery::
 
-        inner_qs = Blog.objects.filter(name__isnull=False).values("pk")
-        entries = Entry.objects.exclude(blog__in=inner_qs)
+        inner_qs = Person.objects.filter(hometown__isnull=False).values("hometown")
+        cities = City.objects.exclude(pk__in=inner_qs)
 
     Alternatively, rewrite the query to use a NULL-safe
     :class:`~django.db.models.Exists` subquery.
