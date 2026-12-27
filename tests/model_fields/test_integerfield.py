@@ -1,3 +1,4 @@
+from decimal import Decimal
 from unittest import SkipTest
 
 from django.core import validators
@@ -210,7 +211,7 @@ class IntegerFieldTests(TestCase):
 
     def test_to_python_infinity(self):
         field = self.model._meta.get_field("value")
-        for value in (float("inf"), float("-inf")):
+        for value in (float("inf"), float("-inf"), Decimal("Infinity")):
             with self.subTest(value):
                 with self.assertRaises(ValidationError) as cm:
                     field.clean(value, None)
