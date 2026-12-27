@@ -7,6 +7,8 @@ from datetime import datetime
 from django.core.paginator import (
     AsyncPage,
     AsyncPaginator,
+    CountFreePage,
+    CountFreePaginator,
     EmptyPage,
     InvalidPage,
     PageNotAnInteger,
@@ -14,6 +16,7 @@ from django.core.paginator import (
     UnorderedObjectListWarning,
 )
 from django.test import SimpleTestCase, TestCase
+from django.utils import timezone
 from django.utils.deprecation import RemovedInDjango2028Warning
 
 from .custom import AsyncValidAdjacentNumsPaginator, ValidAdjacentNumsPaginator
@@ -1000,3 +1003,82 @@ class ModelPaginationTests(TestCase):
             async for _ in it:
                 break
         self.assertTrue(finally_ran)
+
+
+class CountFreePaginatorTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        Article.objects.bulk_create(
+            [
+                Article(headline="Article %s" % i, pub_date=timezone.now())
+                for i in range(1, 6)
+            ]
+        )
+
+    def test_count_and_num_pages_are_none(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        self.assertIsNone(paginator.count)
+        self.assertIsNone(paginator.num_pages)
+
+    def test_page_does_not_count(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        with self.assertNumQueries(1):
+            page = paginator.page(1)
+        self.assertIsInstance(page, CountFreePage)
+        self.assertEqual(len(page), 2)
+        self.assertEqual(page.number, 1)
+        self.assertTrue(page.has_next())
+        self.assertFalse(page.has_previous())
+        self.assertTrue(page.has_other_pages())
+        self.assertEqual(page.next_page_number(), 2)
+        self.assertEqual(page.start_index(), 1)
+        self.assertEqual(page.end_index(), 2)
+
+    def test_last_page(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        page = paginator.page(3)
+        self.assertEqual(len(page), 1)
+        self.assertFalse(page.has_next())
+        self.assertTrue(page.has_previous())
+        self.assertEqual(page.previous_page_number(), 2)
+        self.assertEqual(page.start_index(), 5)
+        self.assertEqual(page.end_index(), 5)
+        with self.assertRaises(EmptyPage):
+            page.next_page_number()
+
+    def test_no_next_page(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 10)
+        page = paginator.page(1)
+        self.assertEqual(len(page), 5)
+        self.assertFalse(page.has_next())
+        self.assertFalse(page.has_other_pages())
+
+    def test_empty_object_list(self):
+        paginator = CountFreePaginator(Article.objects.none(), 2)
+        page = paginator.page(1)
+        self.assertEqual(len(page), 0)
+        self.assertFalse(page.has_next())
+        self.assertFalse(page.has_previous())
+        self.assertEqual(page.start_index(), 0)
+        self.assertEqual(page.end_index(), 0)
+
+    def test_page_out_of_range(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        with self.assertRaises(EmptyPage):
+            paginator.page(4)
+
+    def test_get_page(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        self.assertEqual(paginator.get_page(2).number, 2)
+        # The last page isn't known, so an out of range page falls back to the
+        # first page.
+        self.assertEqual(paginator.get_page(99).number, 1)
+        self.assertEqual(paginator.get_page("not a number").number, 1)
+
+    def test_validate_number(self):
+        paginator = CountFreePaginator(Article.objects.order_by("pk"), 2)
+        with self.assertRaises(PageNotAnInteger):
+            paginator.validate_number("x")
+        with self.assertRaises(EmptyPage):
+            paginator.validate_number(0)
+        self.assertEqual(paginator.validate_number("3"), 3)

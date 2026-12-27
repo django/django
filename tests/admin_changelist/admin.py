@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.models import User
-from django.core.paginator import Paginator
+from django.core.paginator import CountFreePaginator, Paginator
 
 from .models import (
     Band,
@@ -81,6 +81,11 @@ site.register(MixedFieldsModel, MixedFieldsAdmin)
 
 class CustomPaginationAdmin(ChildAdmin):
     paginator = CustomPaginator
+
+
+class CountFreePaginatorAdmin(ChildAdmin):
+    list_per_page = 2
+    paginator = CountFreePaginator
 
 
 class FilteredChildAdmin(admin.ModelAdmin):

@@ -301,6 +301,73 @@ class AsyncPaginator(BasePaginator):
             yield page
 
 
+class CountFreePaginator(BasePaginator):
+    """
+    A paginator that doesn't count the objects it paginates.
+
+    Counting can be expensive or even impossible, for example for a filtered
+    QuerySet over a table with millions of rows. This paginator never calls
+    ``object_list.count()``: ``count`` and ``num_pages`` are ``None`` and each
+    page fetches a single extra object to determine whether a next page
+    exists.
+    """
+
+    def validate_number(self, number):
+        """
+        Validate the given 1-based page number. Since the number of pages
+        isn't known, only the lower bound can be checked.
+        """
+        try:
+            if isinstance(number, float) and not number.is_integer():
+                raise ValueError
+            number = int(number)
+        except (TypeError, ValueError):
+            raise PageNotAnInteger(self.error_messages["invalid_page"])
+        if number < 1:
+            raise EmptyPage(self.error_messages["min_page"])
+        return number
+
+    def get_page(self, number):
+        """
+        Return a valid page, even if the page argument isn't a number or isn't
+        in range. Since the last page isn't known, an out of range page falls
+        back to the first page.
+        """
+        try:
+            return self.page(number)
+        except InvalidPage:
+            return self.page(1)
+
+    def page(self, number):
+        """Return a CountFreePage for the given 1-based page number."""
+        number = self.validate_number(number)
+        bottom = (number - 1) * self.per_page
+        top = bottom + self.per_page
+        # Fetch one object beyond the page to know whether a next page exists.
+        objects = list(self.object_list[bottom : top + 1])
+        if not objects and number > 1:
+            raise EmptyPage(self.error_messages["no_results"])
+        return self._get_page(
+            objects[: self.per_page], number, self, len(objects) > self.per_page
+        )
+
+    def _get_page(self, *args, **kwargs):
+        """
+        Return an instance of a single page.
+        """
+        return CountFreePage(*args, **kwargs)
+
+    @property
+    def count(self):
+        """The total number of objects is never computed."""
+        return None
+
+    @property
+    def num_pages(self):
+        """The total number of pages isn't known."""
+        return None
+
+
 class Page(collections.abc.Sequence):
     def __init__(self, object_list, number, paginator):
         self.object_list = object_list
@@ -359,6 +426,46 @@ class Page(collections.abc.Sequence):
         if self.number == self.paginator.num_pages:
             return self.paginator.count
         return self.number * self.paginator.per_page
+
+
+class CountFreePage(Page):
+    """
+    A page of a CountFreePaginator.
+
+    ``has_next()`` is known because the paginator fetches one object beyond
+    the page; ``has_previous()`` follows from the page number.
+    """
+
+    def __init__(self, object_list, number, paginator, has_next):
+        super().__init__(object_list, number, paginator)
+        self._has_next = has_next
+
+    def __repr__(self):
+        return "<Page %s>" % self.number
+
+    def has_next(self):
+        return self._has_next
+
+    def has_other_pages(self):
+        return self.has_previous() or self.has_next()
+
+    def next_page_number(self):
+        if not self.has_next():
+            raise EmptyPage(self.paginator.error_messages["no_results"])
+        return self.number + 1
+
+    def previous_page_number(self):
+        return self.paginator.validate_number(self.number - 1)
+
+    def start_index(self):
+        if not self.object_list:
+            return 0
+        return (self.paginator.per_page * (self.number - 1)) + 1
+
+    def end_index(self):
+        if not self.object_list:
+            return 0
+        return self.start_index() + len(self.object_list) - 1
 
 
 class AsyncPage:

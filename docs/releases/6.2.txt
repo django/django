@@ -126,6 +126,10 @@ Minor features
 
 * jQuery is upgraded from version 3.7.1 to 3.8.0.
 
+* The changelist now supports paginators that don't count the results, such as
+  :class:`django.core.paginator.CountFreePaginator`, avoiding the ``COUNT``
+  query on the changelist.
+
 :mod:`django.contrib.admindocs`
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -296,6 +300,14 @@ Models
 ~~~~~~
 
 * ...
+
+Pagination
+~~~~~~~~~~
+
+* The new :class:`django.core.paginator.CountFreePaginator` paginates an object
+  list without counting it. Its ``count`` and ``num_pages`` attributes are
+  ``None``, and each page fetches one extra object to determine whether a next
+  page exists.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~

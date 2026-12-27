@@ -2460,9 +2460,14 @@ class ModelAdmin(BaseModelAdmin):
         else:
             action_form = None
 
-        selection_note_all = ngettext(
-            "%(total_count)s selected", "All %(total_count)s selected", cl.result_count
-        )
+        if cl.result_count is None:
+            selection_note_all = ""
+        else:
+            selection_note_all = ngettext(
+                "%(total_count)s selected",
+                "All %(total_count)s selected",
+                cl.result_count,
+            )
 
         context = {
             **self.admin_site.each_context(request),

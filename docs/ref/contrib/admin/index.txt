@@ -1012,6 +1012,12 @@ subclass::
     :class:`django.core.paginator.Paginator`, you will also need to
     provide an implementation for :meth:`ModelAdmin.get_paginator`.
 
+    A paginator whose ``count`` is ``None`` is also supported. In that case the
+    changelist doesn't display the number of results, doesn't offer to show all
+    results, and paginates using the first page, the current page, and the
+    following page only. :class:`django.core.paginator.CountFreePaginator` is
+    such a paginator and avoids the ``COUNT`` query entirely.
+
 .. attribute:: ModelAdmin.prepopulated_fields
 
     Set ``prepopulated_fields`` to a dictionary mapping field names to the

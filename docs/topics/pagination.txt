@@ -80,6 +80,45 @@ accessing the items for each page:
     objects such as Django's ``QuerySet`` to use a more efficient ``count()``
     method when available.
 
+.. _paginating-without-counting:
+
+Paginating without counting
+===========================
+
+.. class:: CountFreePaginator(object_list, per_page, orphans=0, allow_empty_first_page=True)
+
+    Counting the objects can be expensive or even impossible, for example for a
+    filtered :class:`~django.db.models.query.QuerySet` over a table with
+    millions of rows. :class:`~django.core.paginator.CountFreePaginator` never
+    calls ``count()`` on the object list: its ``count`` and ``num_pages``
+    attributes are ``None``, and each page fetches a single extra object to
+    determine whether a next page exists.
+
+    Because the total isn't known, a :class:`~django.core.paginator.Page`
+    created by this paginator can only tell you whether there is a next page,
+    not which page is the last one::
+
+        >>> from django.core.paginator import CountFreePaginator
+        >>> objects = ["a", "b", "c", "d", "e"]
+        >>> paginator = CountFreePaginator(objects, 2)
+        >>> paginator.count is None
+        True
+        >>> page = paginator.page(2)
+        >>> page.has_next()
+        True
+        >>> page.has_previous()
+        True
+
+    Pages that don't exist yet raise :exc:`~django.core.paginator.EmptyPage`,
+    except that ``get_page()`` falls back to the first page since the last page
+    can't be determined.
+
+    The :doc:`Django admin </ref/contrib/admin/index>` supports paginators that
+    don't count: set :attr:`ModelAdmin.paginator
+    <django.contrib.admin.ModelAdmin.paginator>` to ``CountFreePaginator`` to
+    avoid the ``COUNT`` query on the changelist. The admin then displays the
+    first page, the current page, and the following page only.
+
 .. _paginating-a-list-view:
 
 Paginating a ``ListView``

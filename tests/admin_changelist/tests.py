@@ -34,6 +34,7 @@ from .admin import (
     ChildAdmin,
     ChordsBandAdmin,
     ConcertAdmin,
+    CountFreePaginatorAdmin,
     CustomPaginationAdmin,
     CustomPaginator,
     DynamicListDisplayChildAdmin,
@@ -115,6 +116,58 @@ class ChangeListTests(TestCase):
         request.user = self.superuser
         cl = m.get_changelist_instance(request)
         self.assertEqual(repr(cl), "<ChangeList: model=Child model_admin=ChildAdmin>")
+
+    def test_count_free_paginator(self):
+        for i in range(5):
+            Child.objects.create(name="child %s" % i)
+        model_admin = CountFreePaginatorAdmin(Child, custom_site)
+        request = self._mocked_authenticated_request("/child/", self.superuser)
+        with CaptureQueriesContext(connection) as ctx:
+            response = model_admin.changelist_view(request)
+        self.assertEqual(response.status_code, 200)
+        cl = response.context_data["cl"]
+        self.assertIsNone(cl.result_count)
+        self.assertEqual(len(cl.result_list), 2)
+        self.assertTrue(cl.multi_page)
+        self.assertTrue(cl.show_admin_actions)
+        self.assertFalse(cl.can_show_all)
+        self.assertEqual(
+            [str(page) for page in cl.get_page_range()],
+            ["1", "2", str(cl.paginator.ELLIPSIS)],
+        )
+        # The "select all" and result count widgets aren't rendered since the
+        # total number of results is unknown.
+        self.assertNotContains(response, '<span class="all hidden">')
+        self.assertNotContains(response, '<span class="small quiet">')
+        count_queries = [
+            query["sql"] for query in ctx.captured_queries if "COUNT" in query["sql"]
+        ]
+        self.assertEqual(count_queries, [])
+
+    def test_count_free_paginator_last_page(self):
+        for i in range(5):
+            Child.objects.create(name="child %s" % i)
+        model_admin = CountFreePaginatorAdmin(Child, custom_site)
+        request = self._mocked_authenticated_request("/child/?p=3", self.superuser)
+        response = model_admin.changelist_view(request)
+        self.assertEqual(response.status_code, 200)
+        cl = response.context_data["cl"]
+        self.assertEqual(len(cl.result_list), 1)
+        self.assertFalse(cl.page.has_next())
+        self.assertTrue(cl.page.has_previous())
+        self.assertEqual(
+            [str(page) for page in cl.get_page_range()],
+            ["1", str(cl.paginator.ELLIPSIS), "3"],
+        )
+
+    def test_count_free_paginator_invalid_page(self):
+        for i in range(5):
+            Child.objects.create(name="child %s" % i)
+        model_admin = CountFreePaginatorAdmin(Child, custom_site)
+        request = self._mocked_authenticated_request("/child/?p=99", self.superuser)
+        response = model_admin.changelist_view(request)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response["Location"], "/child/?e=1")
 
     def test_default_str_column_is_not_sortable(self):
         GrandChild.objects.create(name="Grandchild")
