@@ -437,7 +437,10 @@ def learn_cache_key(request, response, cache_timeout=None, key_prefix=None, cach
         for header in split_header_value(response.headers["Vary"]):
             header = header.upper().replace("-", "_")
             if header != "ACCEPT_LANGUAGE" or not is_accept_language_redundant:
-                headerlist.append("HTTP_" + header)
+                if header in {"CONTENT_LENGTH", "CONTENT_TYPE"}:
+                    headerlist.append(header)
+                else:
+                    headerlist.append("HTTP_" + header)
         headerlist.sort()
         cache.set(cache_key, headerlist, cache_timeout)
         return _generate_cache_key(request, request.method, headerlist, key_prefix)
