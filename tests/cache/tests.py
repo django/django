@@ -2502,6 +2502,29 @@ class CacheUtils(SimpleTestCase):
             get_cache_key(request_empty_headers),
         )
 
+    def test_learn_cache_key_content_type_and_length(self):
+        cases = [
+            ("Content-Type", "CONTENT_TYPE", "application/json", "text/html"),
+            ("Content-Length", "CONTENT_LENGTH", "10", "20"),
+        ]
+        for vary_header, meta_key, first_value, second_value in cases:
+            with self.subTest(vary_header=vary_header):
+                request = self.factory.get(self.path)
+                request.META[meta_key] = first_value
+                response = HttpResponse()
+                response.headers["Vary"] = vary_header
+                first_key = learn_cache_key(request, response)
+                request.META[meta_key] = second_value
+                second_key = get_cache_key(request)
+                request.META.pop(meta_key)
+                absent_key = get_cache_key(request)
+                self.assertIsNotNone(first_key)
+                self.assertIsNotNone(second_key)
+                self.assertIsNotNone(absent_key)
+                self.assertNotEqual(first_key, second_key)
+                self.assertNotEqual(first_key, absent_key)
+                self.assertNotEqual(second_key, absent_key)
+
     def test_learn_cache_key_no_header_collision(self):
         tests = [
             ({"X-Region": "EU", "X-Tenant": ""}, {"X-Region": "", "X-Tenant": "EU"}),
