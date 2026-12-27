@@ -252,12 +252,28 @@ class ModelAdminTests(TestCase):
         class Place(models.Model):
             country = models.ForeignKey(Country, models.CASCADE)
 
+        class Author(models.Model):
+            pass
+
+        class Profile(models.Model):
+            author = models.OneToOneField(
+                Author, models.CASCADE, related_name="profile"
+            )
+
         for ma, lookup in (
             (ModelAdmin(Region, self.site), "country__gt"),
             (ModelAdmin(Country, self.site), "place__gt"),
+            (ModelAdmin(Author, self.site), "profile__gt"),
+            (ModelAdmin(Author, self.site), "profile__isnull"),
         ):
             with self.subTest(lookup=lookup):
                 self.assertIs(ma.lookup_allowed(lookup, "1", request), False)
+
+        class AuthorAdmin(ModelAdmin):
+            list_filter = ["profile"]
+
+        ma = AuthorAdmin(Author, self.site)
+        self.assertIs(ma.lookup_allowed("profile__isnull", False, request), True)
 
     @isolate_apps("modeladmin")
     def test_disallowed_filtering_o2o_pk(self):
