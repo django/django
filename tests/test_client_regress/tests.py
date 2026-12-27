@@ -191,7 +191,7 @@ class AssertContainsTests(ExtraAssertMixin, SimpleTestCase):
             response,
             "thrice",
             expected_msg=msg,
-            msg_prefix="Custom prexix",
+            msg_prefix="Custom prefix",
         )
 
     def test_missing_content_with_count(self):

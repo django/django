@@ -1131,8 +1131,8 @@ Loader methods
         raised.
 
         The optional ``skip`` argument is a list of origins to ignore when
-        extending templates. This allow templates to extend other templates of
-        the same name. It also used to avoid recursion errors.
+        extending templates. This allows templates to extend other templates of
+        the same name. It is also used to avoid recursion errors.
 
         In general, it is enough to define :meth:`get_template_sources` and
         :meth:`get_contents` for custom template loaders. ``get_template()``

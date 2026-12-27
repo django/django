@@ -891,7 +891,7 @@ class FileCloseTests(SimpleTestCase):
         self.assertTrue(file1.closed)
         r.close()
 
-        # when multiple file are assigned as content, make sure they are all
+        # when multiple files are assigned as content, make sure they are all
         # closed with the response.
         file1 = open(filename)
         file2 = open(filename)
@@ -910,7 +910,7 @@ class FileCloseTests(SimpleTestCase):
         r.close()
         self.assertTrue(file1.closed)
 
-        # when multiple file are assigned as content, make sure they are all
+        # when multiple files are assigned as content, make sure they are all
         # closed with the response.
         file1 = open(filename)
         file2 = open(filename)

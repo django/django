@@ -1453,7 +1453,7 @@ bands: one for red, one for green, and one for blue.
 
         The spatial reference system of the raster, as a
         :class:`SpatialReference` instance. The SRS can be changed by
-        setting it to an other :class:`SpatialReference` or providing any input
+        setting it to another :class:`SpatialReference` or providing any input
         that is accepted by the :class:`SpatialReference` constructor.
 
         .. code-block:: pycon

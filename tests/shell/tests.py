@@ -421,7 +421,7 @@ class ShellCommandAutoImportsTestCase(SimpleTestCase):
                     shell.Command().get_namespace(verbosity=verbosity)
                     self.assertEqual(stdout.getvalue().strip(), expected)
 
-    def test_message_with_stdout_overriden_none_result(self):
+    def test_message_with_stdout_overridden_none_result(self):
         class TestCommand(shell.Command):
             def get_auto_imports(self):
                 return None

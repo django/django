@@ -256,10 +256,10 @@ process works as follows:
 #. Voting is by secret ballot containing the roster of candidates, and any
    relevant materials regarding the candidates, in a randomized order. Each
    voter may vote for up to five candidates on the ballot.
-#. The election conclude one week after it begins. The DSF Board then tally the
-   votes and produce a summary, including the total number of votes cast and
-   the number received by each candidate. This summary is ratified by a
-   majority vote of the DSF Board, then posted by the Secretary of the DSF to
+#. The election concludes one week after it begins. The DSF Board then tallies
+   the votes and produces a summary, including the total number of votes
+   cast and the number received by each candidate. This summary is ratified by
+   a majority vote of the DSF Board, then posted by the Secretary of the DSF to
    the `Django Forum`_. The five candidates with the highest vote totals
    immediately become the new steering council.
 

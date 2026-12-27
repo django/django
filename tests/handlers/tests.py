@@ -25,7 +25,7 @@ class HandlerTests(SimpleTestCase):
 
     def test_bad_path_info(self):
         """
-        A non-UTF-8 path populates PATH_INFO with an URL-encoded path and
+        A non-UTF-8 path populates PATH_INFO with a URL-encoded path and
         produces a 404.
         """
         environ = self.request_factory.get("/").environ

@@ -307,7 +307,7 @@ class DebugViewTests(SimpleTestCase):
         with self.settings(DEBUG=True):
             with self.assertLogs("django.request", "ERROR"):
                 response = self.client.get("/raises500/")
-            # We look for a HTML fragment of the form
+            # We look for an HTML fragment of the form
             # '<div class="context" id="c38123208">',
             # not '<div class="context" id="c38,123,208"'.
             self.assertContains(response, '<div class="context" id="', status_code=500)

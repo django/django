@@ -235,7 +235,7 @@ def main():
     print(f'git tag --sign --message="Tag {django_version}" {django_version}')
     print(f"git tag --verify {django_version}")
 
-    # Copy binaries outside the current repo tree to avoid lossing them.
+    # Copy binaries outside the current repo tree to avoid losing them.
     subprocess.run(["cp", "-r", dist_path, artifacts_path])
 
     # Make the binaries available to the world

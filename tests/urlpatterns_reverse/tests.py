@@ -1482,7 +1482,7 @@ class RequestURLconfTests(SimpleTestCase):
     )
     def test_reverse_inner_in_response_middleware(self):
         """
-        Test reversing an URL from the *overridden* URLconf from inside
+        Test reversing a URL from the *overridden* URLconf from inside
         a response middleware.
         """
         response = self.client.get("/second_test/")
@@ -1497,7 +1497,7 @@ class RequestURLconfTests(SimpleTestCase):
     )
     def test_reverse_outer_in_response_middleware(self):
         """
-        Test reversing an URL from the *default* URLconf from inside
+        Test reversing a URL from the *default* URLconf from inside
         a response middleware.
         """
         msg = (
@@ -1515,7 +1515,7 @@ class RequestURLconfTests(SimpleTestCase):
     )
     def test_reverse_inner_in_streaming(self):
         """
-        Test reversing an URL from the *overridden* URLconf from inside
+        Test reversing a URL from the *overridden* URLconf from inside
         a streaming response.
         """
         response = self.client.get("/second_test/")
@@ -1530,7 +1530,7 @@ class RequestURLconfTests(SimpleTestCase):
     )
     def test_reverse_outer_in_streaming(self):
         """
-        Test reversing an URL from the *default* URLconf from inside
+        Test reversing a URL from the *default* URLconf from inside
         a streaming response.
         """
         message = "Reverse for 'outer' not found."

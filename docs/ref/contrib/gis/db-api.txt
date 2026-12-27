@@ -211,7 +211,7 @@ For example:
 In this case, ``poly`` is the geographic field,
 :lookup:`contains <gis-contains>` is the spatial lookup type, ``pnt`` is the
 parameter (which may be a :class:`~django.contrib.gis.geos.GEOSGeometry` object
-or a string of GeoJSON , WKT, or HEXEWKB), and ``rst`` is a
+or a string of GeoJSON, WKT, or HEXEWKB), and ``rst`` is a
 :class:`~django.contrib.gis.gdal.GDALRaster` object.
 
 .. _spatial-lookup-raster:

@@ -332,7 +332,7 @@ class AdminActionsTest(TestCase):
         self.assertEqual(response.status_code, 200)
 
     def test_custom_function_action_no_perm_response(self):
-        """A custom action may returns an HttpResponse with a 403 code."""
+        """A custom action may return an HttpResponse with a 403 code."""
         action_data = {
             ACTION_CHECKBOX_NAME: [self.s1.pk],
             "action": "no_perm",

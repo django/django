@@ -226,7 +226,7 @@ class GEOSTest(SimpleTestCase, TestDataMixin):
         self.assertEqual(ls, ls.wkt)
         self.assertNotEqual(p, "bar")
         self.assertEqual(p, "POINT(5.0 23.0)")
-        # Error shouldn't be raise on equivalence testing with
+        # Error shouldn't be raised on equivalence testing with
         # an invalid type.
         for g in (p, ls):
             with self.subTest(g=g):

@@ -703,7 +703,7 @@ def compare_xml(want, got):
     got = got.strip().replace("\\n", "\n")
 
     # If the string is not a complete xml document, we may need to add a
-    # root element. This allow us to compare fragments, like "<foo/><bar/>"
+    # root element. This allows us to compare fragments, like "<foo/><bar/>"
     if not want.startswith("<?xml"):
         wrapper = "<root>%s</root>"
         want = wrapper % want

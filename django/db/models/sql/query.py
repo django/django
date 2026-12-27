@@ -2345,7 +2345,7 @@ class Query(BaseExpression):
                     continue
                 names_to_join = self.get_names_to_join(item)
                 # names_to_path() validates the lookup. A descriptive
-                # FieldError will be raise if it's not.
+                # FieldError will be raised if it's not.
                 self.names_to_path(names_to_join, self.model._meta)
             elif not hasattr(item, "resolve_expression"):
                 errors.append(item)

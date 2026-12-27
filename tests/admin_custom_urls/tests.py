@@ -32,11 +32,11 @@ class AdminCustomUrlsTest(TestCase):
         )
         Action.objects.create(
             name="path/to/html/document.html",
-            description="An action with a name similar to a HTML doc path.",
+            description="An action with a name similar to an HTML doc path.",
         )
         Action.objects.create(
             name="javascript:alert('Hello world');\">Click here</a>",
-            description="An action with a name suspected of being a XSS attempt",
+            description="An action with a name suspected of being an XSS attempt",
         )
 
     def setUp(self):

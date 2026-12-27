@@ -707,7 +707,7 @@ class UseMultipleObjectMixinTest(SimpleTestCase):
 class SingleObjectTemplateResponseMixinTest(SimpleTestCase):
     def test_template_mixin_without_template(self):
         """
-        We want to makes sure that if you use a template mixin, but forget the
+        We want to make sure that if you use a template mixin, but forget the
         template, it still tells you it's ImproperlyConfigured instead of
         TemplateDoesNotExist.
         """

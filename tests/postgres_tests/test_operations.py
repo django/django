@@ -245,7 +245,7 @@ class MigrateWhenHinted:
 
 @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific tests.")
 class CreateExtensionTests(PostgreSQLTestCase):
-    app_label = "test_allow_create_extention"
+    app_label = "test_allow_create_extension"
 
     @override_settings(DATABASE_ROUTERS=[NoMigrationRouter()])
     def test_no_allow_migrate(self):

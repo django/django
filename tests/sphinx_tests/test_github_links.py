@@ -160,7 +160,7 @@ class I:
 
     def test_github_linkcode_resolve_not_found(self):
         info = {
-            "module": "foo.bar.baz.hopefully_non_existant_module",
+            "module": "foo.bar.baz.hopefully_non_existent_module",
             "fullname": "MyClass",
         }
         self.assertIsNone(

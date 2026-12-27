@@ -27,7 +27,7 @@ def natural_key_serializer_test(self, format):
     # Create all the objects defined in the test data
     with connection.constraint_checks_disabled():
         objects = [
-            NaturalKeyAnchor.objects.create(id=1100, data="Natural Key Anghor"),
+            NaturalKeyAnchor.objects.create(id=1100, data="Natural Key Anchor"),
             FKDataNaturalKey.objects.create(id=1101, data_id=1100),
             FKDataNaturalKey.objects.create(id=1102, data_id=None),
         ]

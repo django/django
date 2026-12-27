@@ -609,7 +609,7 @@ class SQLCompiler:
             # in the event the later is also sliced it might result in invalid
             # SQL due to the usage of multiple LIMIT clauses. Prevent that from
             # happening by always including an empty resultset query to force
-            # the creation of an union.
+            # the creation of a union.
             empty_compiler.elide_empty = False
             parts.append(self._get_combinator_part_sql(empty_compiler))
         combinator_sql = self.connection.ops.set_operators[combinator]

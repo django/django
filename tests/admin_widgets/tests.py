@@ -214,7 +214,7 @@ class AdminFormfieldForDBFieldTests(SimpleTestCase):
 
     def test_formfield_overrides_for_datetime_field(self):
         """
-        Overriding the widget for DateTimeField doesn't overrides the default
+        Overriding the widget for DateTimeField doesn't override the default
         form_class for that field (#26449).
         """
 

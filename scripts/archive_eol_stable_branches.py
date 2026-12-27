@@ -72,7 +72,7 @@ def create_tag(checkout_dir, branch, commit_hash, last_update, *, dry_run=True):
 
 
 def delete_remote_and_local_branch(checkout_dir, branch, *, dry_run=True):
-    """Delete a remote branch from origin and the maching local branch."""
+    """Delete a remote branch from origin and the matching local branch."""
     try:
         run(
             ["git", "branch", "-D", branch],

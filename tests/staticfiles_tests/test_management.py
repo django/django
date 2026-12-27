@@ -28,7 +28,7 @@ from .storage import DummyStorage
 class TestNoFilesCreated:
     def test_no_files_created(self):
         """
-        Make sure no files were create in the destination directory.
+        Make sure no files were created in the destination directory.
         """
         self.assertEqual(os.listdir(settings.STATIC_ROOT), [])
 

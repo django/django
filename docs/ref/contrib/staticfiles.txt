@@ -399,7 +399,7 @@ like ``'django.contrib.staticfiles.storage.StaticFilesStorage'`` (the default).
 
 The method that is used when creating the hashed name of a file.
 Needs to return a hash for the given file name and content.
-By default it calculates a MD5 hash from the content's chunks as
+By default it calculates an MD5 hash from the content's chunks as
 mentioned above. Feel free to override this method to use your own
 hashing algorithm.
 

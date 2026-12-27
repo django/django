@@ -2592,8 +2592,8 @@ class CacheUtils(SimpleTestCase):
             ("Cookie, *", "*", True),
             ("Cookie,*", "*", True),
             ("Cookie , *", "*", True),
-            # Surronding whitespace on values must be stripped independently of
-            # the comma delimiter.
+            # Surrounding whitespace on values must be stripped independently
+            # of the comma delimiter.
             ("* ", "*", True),
             (" *", "*", True),
             ("Cookie, * ", "*", True),

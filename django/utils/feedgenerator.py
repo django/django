@@ -268,7 +268,7 @@ class SyndicationFeed:
     def latest_post_date(self):
         """
         Return the latest item's pubdate or updateddate. If no items
-        have either of these attributes this return the current UTC date/time.
+        have either of these attributes this returns the current UTC date/time.
         """
         latest_date = None
         date_keys = ("updateddate", "pubdate")

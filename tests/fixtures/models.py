@@ -1,7 +1,7 @@
 """
 Fixtures.
 
-Fixtures are a way of loading data into the database in bulk. Fixure data
+Fixtures are a way of loading data into the database in bulk. Fixture data
 can be stored in any serializable format (including JSON and XML). Fixtures
 are identified by name, and are stored in either a directory named 'fixtures'
 in the application directory, or in one of the directories named in the

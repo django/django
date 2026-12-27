@@ -1494,7 +1494,7 @@ class OtherModelTests(SimpleTestCase):
             ],
         )
 
-    def test_inherited_overriden_property_no_clash(self):
+    def test_inherited_overridden_property_no_clash(self):
         class Cheese:
             @property
             def filling_id(self):

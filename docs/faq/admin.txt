@@ -23,9 +23,9 @@ How do I automatically set a field's value to the user who last edited the objec
 ===============================================================================================
 
 The :class:`~django.contrib.admin.ModelAdmin` class provides customization
-hooks that allow you to transform an object as it saved, using details from the
-request. By extracting the current user from the request, and customizing the
-:meth:`~django.contrib.admin.ModelAdmin.save_model` hook, you can update an
+hooks that allow you to transform an object as it is saved, using details from
+the request. By extracting the current user from the request, and customizing
+the :meth:`~django.contrib.admin.ModelAdmin.save_model` hook, you can update an
 object to reflect the user that edited it. See :ref:`the documentation on
 ModelAdmin methods <model-admin-methods>` for an example.
 

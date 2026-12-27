@@ -4220,7 +4220,7 @@ class AutodetectorTests(BaseAutodetectorTests):
         )
 
     def test_unmanaged_remove_constraints(self):
-        """Test change detection of new constraints on an umnanaged model."""
+        """Test change detection of new constraints on an unmanaged model."""
         changes = self.get_changes(
             [self.author_unmanaged_name_check_constraint],
             [self.author_unmanaged_name_default],

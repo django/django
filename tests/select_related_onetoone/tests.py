@@ -275,7 +275,7 @@ class ReverseSelectRelatedTestCase(TestCase):
 
 class ReverseSelectRelatedValidationTests(SimpleTestCase):
     """
-    Rverse related fields should be listed in the validation message when an
+    Reverse related fields should be listed in the validation message when an
     invalid field is given in select_related().
     """
 

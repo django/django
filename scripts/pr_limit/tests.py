@@ -1,4 +1,4 @@
-"""Tests for the PR limit's exit paths and closure behaviour."""
+"""Tests for the PR limit's exit paths and closure behavior."""
 
 import unittest
 from datetime import datetime, timedelta, timezone

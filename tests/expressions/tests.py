@@ -1638,7 +1638,7 @@ class ExpressionsNumericTests(TestCase):
 
     def test_fill_with_value_from_same_object(self):
         """
-        We can fill a value in all objects with an other value of the
+        We can fill a value in all objects with another value of the
         same object.
         """
         self.assertQuerySetEqual(
@@ -1665,7 +1665,7 @@ class ExpressionsNumericTests(TestCase):
     def test_filter_not_equals_other_field(self):
         """
         We can filter for objects, where a value is not equals the value
-        of an other field.
+        of another field.
         """
         self.assertEqual(
             Number.objects.filter(integer__gt=0).update(integer=F("integer") + 1), 2
