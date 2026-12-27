@@ -1,6 +1,8 @@
 import re
+import unicodedata
 
 from django.core import validators
+from django.core.exceptions import ValidationError
 from django.utils.deconstruct import deconstructible
 from django.utils.translation import gettext_lazy as _
 
@@ -23,3 +25,11 @@ class UnicodeUsernameValidator(validators.RegexValidator):
         "numbers, and @/./+/-/_ characters."
     )
     flags = 0
+
+    def __call__(self, value):
+        value = str(value)
+        if not value or any(
+            unicodedata.category(char)[0] not in "LMN" and char not in "@._+-"
+            for char in value
+        ):
+            raise ValidationError(self.message, code=self.code, params={"value": value})

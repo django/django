@@ -376,7 +376,7 @@ class NumericPasswordValidatorTest(SimpleTestCase):
 
 class UsernameValidatorsTests(SimpleTestCase):
     def test_unicode_validator(self):
-        valid_usernames = ["joe", "René", "ᴮᴵᴳᴮᴵᴿᴰ", "أحمد"]
+        valid_usernames = ["joe", "René", "ᴮᴵᴳᴮᴵᴿᴰ", "أحمد", "लक्ष्य"]
         invalid_usernames = [
             "o'connell",
             "عبد ال",
