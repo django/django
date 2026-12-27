@@ -21,7 +21,7 @@ from hashlib import md5
 
 from django.conf import settings
 from django.core.cache import caches
-from django.http import HttpResponse, HttpResponseNotModified
+from django.http import HttpHeaders, HttpResponse, HttpResponseNotModified
 from django.utils.http import (
     http_date,
     parse_etags,
@@ -435,9 +435,9 @@ def learn_cache_key(request, response, cache_timeout=None, key_prefix=None, cach
         # multiple keys in the cache. See #18191 for details.
         headerlist = []
         for header in split_header_value(response.headers["Vary"]):
-            header = header.upper().replace("-", "_")
-            if header != "ACCEPT_LANGUAGE" or not is_accept_language_redundant:
-                headerlist.append("HTTP_" + header)
+            header = HttpHeaders.to_wsgi_name(header)
+            if header != "HTTP_ACCEPT_LANGUAGE" or not is_accept_language_redundant:
+                headerlist.append(header)
         headerlist.sort()
         cache.set(cache_key, headerlist, cache_timeout)
         return _generate_cache_key(request, request.method, headerlist, key_prefix)

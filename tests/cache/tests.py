@@ -2523,6 +2523,24 @@ class CacheUtils(SimpleTestCase):
                 self.assertIsNotNone(key_b)
                 self.assertNotEqual(key_a, key_b)
 
+    def test_learn_cache_key_unprefixed_headers(self):
+        # Content-Type and Content-Length have no HTTP_ prefix in request.META.
+        tests = [
+            ("Content-Type", "application/json", "application/xml"),
+            ("Content-Length", "10", "20"),
+        ]
+        for header, value_a, value_b in tests:
+            with self.subTest(header=header):
+                request_a = self.factory.get(self.path, headers={header: value_a})
+                request_b = self.factory.get(self.path, headers={header: value_b})
+                response = HttpResponse(headers={"Vary": header})
+                learn_cache_key(request_a, response)
+                key_a = get_cache_key(request_a)
+                key_b = get_cache_key(request_b)
+                self.assertIsNotNone(key_a)
+                self.assertIsNotNone(key_b)
+                self.assertNotEqual(key_a, key_b)
+
     def test_patch_cache_control(self):
         tests = (
             # Initial Cache-Control, kwargs to patch_cache_control, expected
