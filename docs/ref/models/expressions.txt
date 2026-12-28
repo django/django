@@ -954,10 +954,6 @@ ordinary sequence of rows.
 
         This attribute is set to ``'RANGE'``.
 
-    PostgreSQL has limited support for ``ValueRange`` and only supports use of
-    the standard start and end points, such as ``CURRENT ROW`` and ``UNBOUNDED
-    FOLLOWING``.
-
 .. class:: RowRange(start=None, end=None, exclusion=None)
 
     .. attribute:: frame_type

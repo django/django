@@ -1878,40 +1878,6 @@ class WindowFunctionTests(TestCase):
                 )
             )
 
-    @skipUnlessDBFeature("only_supports_unbounded_with_preceding_and_following")
-    def test_unsupported_range_frame_start(self):
-        msg = (
-            "%s only supports UNBOUNDED together with PRECEDING and FOLLOWING."
-            % connection.display_name
-        )
-        with self.assertRaisesMessage(NotSupportedError, msg):
-            list(
-                Employee.objects.annotate(
-                    test=Window(
-                        expression=Sum("salary"),
-                        order_by=F("hire_date").asc(),
-                        frame=ValueRange(start=-1),
-                    )
-                )
-            )
-
-    @skipUnlessDBFeature("only_supports_unbounded_with_preceding_and_following")
-    def test_unsupported_range_frame_end(self):
-        msg = (
-            "%s only supports UNBOUNDED together with PRECEDING and FOLLOWING."
-            % connection.display_name
-        )
-        with self.assertRaisesMessage(NotSupportedError, msg):
-            list(
-                Employee.objects.annotate(
-                    test=Window(
-                        expression=Sum("salary"),
-                        order_by=F("hire_date").asc(),
-                        frame=ValueRange(end=1),
-                    )
-                )
-            )
-
     def test_invalid_type_start_row_range(self):
         msg = "start argument must be an integer, zero, or None, but got 'a'."
         with self.assertRaisesMessage(ValueError, msg):

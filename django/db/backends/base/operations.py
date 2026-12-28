@@ -829,14 +829,6 @@ class BaseDatabaseOperations:
             )
         start_ = self.window_frame_value(start) or self.UNBOUNDED_PRECEDING
         end_ = self.window_frame_value(end) or self.UNBOUNDED_FOLLOWING
-        features = self.connection.features
-        if features.only_supports_unbounded_with_preceding_and_following and (
-            (start and start < 0) or (end and end > 0)
-        ):
-            raise NotSupportedError(
-                "%s only supports UNBOUNDED together with PRECEDING and "
-                "FOLLOWING." % self.connection.display_name
-            )
         return start_, end_
 
     def explain_query_prefix(self, format=None, **options):

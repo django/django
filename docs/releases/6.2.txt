@@ -417,7 +417,8 @@ Database backend API
 This section describes changes that may be needed in third-party database
 backends.
 
-* ...
+* The ``DatabaseFeatures.only_supports_unbounded_with_preceding_and_following``
+  attribute is removed.
 
 :mod:`django.contrib.admin`
 ---------------------------
