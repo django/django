@@ -1434,9 +1434,7 @@ localhost. This server prints to standard output all email headers and the
 email body. You then only need to set an SMTP backend's ``"host"`` and
 ``"port"`` :setting:`OPTIONS <MAILERS-OPTIONS>` accordingly. For a more
 detailed discussion of SMTP server options, see the documentation of the
-`aiosmtpd`_ module.
-
-.. _aiosmtpd: https://aiosmtpd.readthedocs.io/en/latest/
+:pypi:`aiosmtpd` module.
 
 For information about unit-testing the sending of emails in your application,
 see the :ref:`topics-testing-email` section of the testing documentation.

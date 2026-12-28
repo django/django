@@ -223,13 +223,11 @@ Thirdly, :ref:`cache key creation <using-vary-headers>` has been
 updated to take the request query string into account on ``GET``
 requests.
 
-Finally, support for pylibmc_ has been added to the memcached cache
+Finally, support for :pypi:`pylibmc` has been added to the memcached cache
 backend.
 
 For more details, see the :doc:`documentation on
 caching in Django</topics/cache>`.
-
-.. _pylibmc: http://sendapatch.se/projects/pylibmc/
 
 Permissions for inactive users
 ------------------------------
