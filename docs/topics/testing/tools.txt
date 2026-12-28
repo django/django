@@ -966,7 +966,8 @@ The class:
     error does not end the transaction it broke. Any query attempted before
     the block exits then raises
     :class:`~django.db.transaction.TransactionManagementError` rather than the
-    error you expected::
+    error you expected. In this example, ``Person.email`` is unique and the
+    test data already contains both addresses::
 
         class UniqueTests(TestCase):
             def test_unique_constraints(self):
