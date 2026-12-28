@@ -273,38 +273,42 @@ class Collector:
         """
         Group the querysets that update 'field' so that each group, combined
         with OR, refers to no more objects than a batch from get_del_batches().
-        Identical querysets, e.g. for objects collected through both a parent
-        and a child model of multi-table inheritance, are only used once.
+        Querysets that refer to an unknown number of objects are grouped
+        together.
         """
         if len(querysets) < 2:
             return [querysets] if querysets else []
-        lookups = []
+        sized = []
+        unsized = []
+        seen = set()
         for queryset in querysets:
             where = queryset.query.where
             lookup = where.children[0] if len(where.children) == 1 else None
             if (
                 where.negated
                 or not isinstance(lookup, In)
-                or not isinstance(lookup.rhs, (list, tuple))
+                or not lookup.rhs_is_direct_value()
             ):
-                # The number of objects is unknown, so combine all of them.
-                return [querysets]
-            lookups.append(lookup)
-        objs = list(chain.from_iterable(lookup.rhs for lookup in lookups))
+                unsized.append(queryset)
+            elif where not in seen:
+                # Objects collected through both a parent and a child model of
+                # multi-table inheritance give identical querysets.
+                seen.add(where)
+                sized.append((queryset, lookup.rhs))
+        # bulk_batch_size() needs all the objects, e.g. when there's no limit.
+        objs = list(chain.from_iterable(rhs for _, rhs in sized))
         batch_size = max(connections[self.using].ops.bulk_batch_size([field], objs), 1)
         batches = []
         batch_objs = 0
-        seen = set()
-        for lookup, queryset in zip(lookups, querysets):
-            if queryset.query.where in seen:
-                continue
-            seen.add(queryset.query.where)
-            if batches and batch_objs + len(lookup.rhs) <= batch_size:
+        for queryset, rhs in sized:
+            if batches and batch_objs + len(rhs) <= batch_size:
                 batches[-1].append(queryset)
-                batch_objs += len(lookup.rhs)
+                batch_objs += len(rhs)
             else:
                 batches.append([queryset])
-                batch_objs = len(lookup.rhs)
+                batch_objs = len(rhs)
+        if unsized:
+            batches.append(unsized)
         return batches
 
     def collect(

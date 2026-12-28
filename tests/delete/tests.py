@@ -681,6 +681,27 @@ class DeletionTests(TestCase):
             collector.delete()
         self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 2)
 
+    def test_field_updates_of_unknown_size_combined_separately(self):
+        m = M.objects.create()
+        r1, r2, r3, r4 = [R.objects.create() for _ in range(4)]
+        MRNull.objects.bulk_create(MRNull(m=m, r=r) for r in (r1, r2, r3, r4))
+        field = MRNull._meta.get_field("r")
+        r4_subquery = R.objects.filter(pk=r4.pk)
+        collector = Collector(using="default")
+        collector.add_field_update(field, None, MRNull.objects.filter(r__in=[r1]))
+        collector.add_field_update(field, None, MRNull.objects.filter(r__in=[r2]))
+        collector.add_field_update(field, None, MRNull.objects.filter(r=r3, m=m))
+        collector.add_field_update(
+            field, None, MRNull.objects.filter(r__in=r4_subquery)
+        )
+        with (
+            mock.patch.object(connection.ops, "bulk_batch_size", return_value=1),
+            self.capture_update_params(MRNull) as update_params,
+        ):
+            collector.delete()
+        self.assertEqual([len(params) for params in update_params], [1, 1, 3])
+        self.assertEqual(MRNull.objects.filter(r__isnull=True).count(), 4)
+
     def test_delete_with_keeping_parents(self):
         child = RChild.objects.create()
         parent_id = child.r_ptr_id
