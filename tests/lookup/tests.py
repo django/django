@@ -20,7 +20,7 @@ from django.db.models import (
     When,
 )
 from django.db.models.expressions import RawSQL
-from django.db.models.functions import Abs, Cast, Length, Substr
+from django.db.models.functions import Abs, Cast, Coalesce, Length, Substr
 from django.db.models.lookups import (
     Exact,
     GreaterThan,
@@ -1246,6 +1246,15 @@ class LookupTests(TestCase):
         sql = ctx.captured_queries[0]["sql"]
         self.assertIn("IN (%s)" % self.a1.pk, sql)
 
+    def test_in_ignore_none_lookup_cls(self):
+        with self.assertNumQueries(1) as ctx:
+            self.assertSequenceEqual(
+                Article.objects.filter(In(F("id"), [None, self.a1.id])),
+                [self.a1],
+            )
+        sql = ctx.captured_queries[0]["sql"]
+        self.assertIn("IN (%s)" % self.a1.pk, sql)
+
     def test_in_append_or_isnull(self):
         a8 = Article.objects.create(
             headline="Article 8", pub_date=datetime(2026, 9, 24), slug="a8"
@@ -2191,9 +2200,26 @@ class LookupQueryingTests(TestCase):
             Season.objects.get(Exact(F("games__home"), "NY") & Q(games__away="Boston")),
             self.s1,
         )
+        with self.assertNumQueries(1) as ctx:
+            self.assertEqual(
+                Season.objects.get(
+                    Exact(F("games__home"), "NY") & Exact(F("games__away"), "Boston")
+                ),
+                self.s1,
+            )
+        self.assertNotIn("LEFT OUTER", ctx.captured_queries[0]["sql"])
+
+    def test_multivalued_isnull(self):
         self.assertEqual(
-            Season.objects.get(
-                Exact(F("games__home"), "NY") & Exact(F("games__away"), "Boston")
+            Season.objects.get(IsNull(F("games"), True)),
+            self.s2,
+        )
+
+    def test_multivalued_coalesce(self):
+        product = Product.objects.create(qty_target=42)
+        self.assertEqual(
+            Product.objects.get(
+                Exact(Coalesce("stock__qty_available", "qty_target"), 42)
             ),
-            self.s1,
+            product,
         )

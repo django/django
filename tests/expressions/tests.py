@@ -1231,9 +1231,9 @@ class IterableLookupInnerExpressionsTests(TestCase):
         t1 = Time.objects.create(time=datetime.time(12, 0))
         t2 = Time.objects.create(time=datetime.time(14, 0))
         s1 = SimulationRun.objects.create(start=t1, end=t2, midpoint=midpoint)
-        SimulationRun.objects.create(start=t1, end=None, midpoint=midpoint)
-        SimulationRun.objects.create(start=None, end=t2, midpoint=midpoint)
-        SimulationRun.objects.create(start=None, end=None, midpoint=midpoint)
+        s2 = SimulationRun.objects.create(start=t1, end=None, midpoint=midpoint)
+        s3 = SimulationRun.objects.create(start=None, end=t2, midpoint=midpoint)
+        s4 = SimulationRun.objects.create(start=None, end=None, midpoint=midpoint)
 
         queryset = SimulationRun.objects.filter(
             midpoint__range=[F("start__time"), F("end__time")]
@@ -1246,7 +1246,7 @@ class IterableLookupInnerExpressionsTests(TestCase):
         queryset = SimulationRun.objects.exclude(
             midpoint__range=[F("start__time"), F("end__time")]
         )
-        self.assertQuerySetEqual(queryset, [], ordered=False)
+        self.assertQuerySetEqual(queryset, [s2, s3, s4], ordered=False)
         for alias in queryset.query.alias_map.values():
             if isinstance(alias, Join):
                 self.assertEqual(alias.join_type, constants.LOUTER)
