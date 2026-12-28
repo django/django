@@ -22,7 +22,6 @@ async
 atomicity
 auth
 authnz
-autobuild
 autocommit
 autocomplete
 autocompletion
@@ -48,7 +47,6 @@ backtick
 backticks
 backtraces
 balancer
-BaseDatabaseFeatures
 basename
 Bcc
 BCC'ed
@@ -84,7 +82,6 @@ camelCase
 cardinality
 centric
 centroid
-cffi
 changelist
 changeset
 charset
@@ -116,14 +113,12 @@ crs
 cryptographic
 cryptographically
 csrfmiddlewaretoken
-css
 csv
 ctime
 Ctrl
 customizability
 customizable
 customizations
-cvelib
 Dahl
 Danga
 Darussalam
@@ -138,8 +133,6 @@ deduplicate
 deduplicates
 deduplication
 deepcopy
-defaultfilters
-defaulttags
 deferrable
 deprecations
 deserialization
@@ -187,13 +180,11 @@ ETags
 exfiltration
 fallbacks
 favicon
-feedgenerator
 fieldset
 fieldsets
 filesystem
 filesystems
 fillfactor
-Firebird
 flatpage
 flatpages
 focusable
@@ -236,7 +227,6 @@ hashable
 hasher
 hashers
 headerlist
-hiredis
 Hoerner
 Holovaty
 Homebrew
@@ -265,7 +255,6 @@ IPv
 IPython
 ise
 iso
-isort
 iterable
 iterables
 iteratively
@@ -392,7 +381,6 @@ Peucker
 pgAdmin
 pgcrypto
 pgsql
-phonenumber
 picklable
 picosecond
 pingback
@@ -439,7 +427,6 @@ Punycode
 Puthraya
 py
 pyformat
-pyinotify
 pythonic
 pytz
 qs
@@ -465,7 +452,6 @@ recomputation
 recursed
 redeclare
 redirections
-redis
 redisplay
 redisplayed
 redisplaying
@@ -513,21 +499,18 @@ semiminor
 serializability
 serializer
 serializers
-setuptools
 shapefile
 shapefiles
 sharding
 shp
 sitewide
 sliceable
-smartif
 SMTP
 Solr
 Sorani
 sortable
 spatialreference
 Spectre
-sphinxcontrib
 Springmeyer
 sql
 sqlite
@@ -537,7 +520,6 @@ stacktrace
 stateful
 staticfile
 staticfiles
-statici
 storages
 stylesheet
 stylesheets
@@ -612,7 +594,6 @@ tv
 tx
 txt
 tzinfo
-tzlocal
 umask
 unaccent
 unannotated
