@@ -190,6 +190,15 @@ class DurationParseTests(unittest.TestCase):
             with self.subTest(source=source):
                 self.assertEqual(parse_duration(source), expected)
 
+    def test_empty_or_incomplete_formats(self):
+        for source in ("", "P", "PT", "P1DT"):
+            with self.subTest(source=source):
+                self.assertIsNone(parse_duration(source))
+
+        # Zero is valid when a duration component is present.
+        self.assertEqual(parse_duration("P0D"), timedelta(0))
+        self.assertEqual(parse_duration("PT0S"), timedelta(0))
+
     def test_iso_8601(self):
         test_values = (
             ("P4Y", None),

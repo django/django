@@ -40,9 +40,10 @@ standard_duration_re = _lazy_re_compile(
 iso8601_duration_re = _lazy_re_compile(
     r"^(?P<sign>[-+]?)"
     r"P"
+    r"(?=.*\d)"
     r"(?:(?P<weeks>\d+([.,]\d+)?)W)?"
     r"(?:(?P<days>\d+([.,]\d+)?)D)?"
-    r"(?:T"
+    r"(?:T(?=\d)"
     r"(?:(?P<hours>\d+([.,]\d+)?)H)?"
     r"(?:(?P<minutes>\d+([.,]\d+)?)M)?"
     r"(?:(?P<seconds>\d+([.,]\d+)?)S)?"
@@ -54,7 +55,7 @@ iso8601_duration_re = _lazy_re_compile(
 # year-month and mixed intervals cannot be converted to a timedelta and thus
 # aren't accepted.
 postgres_interval_re = _lazy_re_compile(
-    r"^"
+    r"^(?=.*\d)"
     r"(?:(?P<days>-?\d+) (days? ?))?"
     r"(?:(?P<sign>[-+])?"
     r"(?P<hours>\d+):"
