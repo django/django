@@ -134,7 +134,7 @@ the automatically created parent link serves as the primary key of
     ]
 
 This format is suitable for deserializing into a database using
-``serializers.deserialize()`` or the :cli:`loaddata` management command.
+``serializers.deserialize()`` or the :djadmin:`loaddata` management command.
 
 Deserializing data
 ==================
