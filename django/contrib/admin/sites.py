@@ -7,7 +7,7 @@ from django.contrib.admin import ModelAdmin, actions
 from django.contrib.admin.exceptions import AlreadyRegistered, NotRegistered
 from django.contrib.admin.options import EMPTY_VALUE_STRING
 from django.contrib.admin.views.autocomplete import AutocompleteJsonView
-from django.contrib.auth import REDIRECT_FIELD_NAME
+from django.contrib.auth import REDIRECT_FIELD_NAME, get_permission_codename
 from django.contrib.auth.decorators import login_not_required
 from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db.models.base import ModelBase
@@ -457,12 +457,28 @@ class AdminSite:
             pass
         else:
             model_class = content_type.model_class()
-            if (
-                model_class is not None
-                and self.is_registered(model_class)
-                and not self.get_model_admin(model_class).has_view_permission(request)
-            ):
-                raise PermissionDenied
+            if model_class is not None:
+                if self.is_registered(model_class):
+                    has_view_permission = self.get_model_admin(
+                        model_class
+                    ).has_view_permission(request)
+                elif model_class._meta.proxy and self.is_registered(
+                    model_class._meta.concrete_model
+                ):
+                    has_view_permission = self.get_model_admin(
+                        model_class._meta.concrete_model
+                    ).has_view_permission(request)
+                else:
+                    opts = model_class._meta
+                    has_view_permission = request.user.has_perm(
+                        "%s.%s"
+                        % (opts.app_label, get_permission_codename("view", opts))
+                    ) or request.user.has_perm(
+                        "%s.%s"
+                        % (opts.app_label, get_permission_codename("change", opts))
+                    )
+                if not has_view_permission:
+                    raise PermissionDenied
         return contenttype_views.shortcut(request, content_type_id, object_id)
 
     @no_append_slash

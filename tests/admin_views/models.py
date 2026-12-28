@@ -148,6 +148,18 @@ class ModelWithStringPrimaryKey(models.Model):
         return "/dummy/%s/" % self.string_pk
 
 
+class ModelWithStringPrimaryKeyProxy(ModelWithStringPrimaryKey):
+    class Meta:
+        proxy = True
+
+
+class UnregisteredModelWithAbsoluteUrl(models.Model):
+    name = models.CharField(max_length=100)
+
+    def get_absolute_url(self):
+        return "/unregistered/%s/" % self.pk
+
+
 class Color(models.Model):
     value = models.CharField(max_length=10)
     warm = models.BooleanField(default=False)

@@ -96,6 +96,7 @@ from .models import (
     MainPrepopulated,
     Media,
     ModelWithStringPrimaryKey,
+    ModelWithStringPrimaryKeyProxy,
     OtherStory,
     Paper,
     Parent,
@@ -140,6 +141,7 @@ from .models import (
     UnchangeableObject,
     UndeletableObject,
     UnorderedObject,
+    UnregisteredModelWithAbsoluteUrl,
     UserMessenger,
     UserProxy,
     Villain,
@@ -3622,6 +3624,68 @@ class AdminViewPermissionsTest(TestCase):
         self.client.force_login(self.deleteuser)
         response = self.client.get(shortcut_url)
         self.assertEqual(response.status_code, 403)
+
+    def test_shortcut_view_for_unregistered_model_permissions(self):
+        obj = UnregisteredModelWithAbsoluteUrl.objects.create(name="Unregistered")
+        model_ctype = ContentType.objects.get_for_model(
+            UnregisteredModelWithAbsoluteUrl
+        )
+        shortcut_url = reverse("admin:view_on_site", args=(model_ctype.pk, obj.pk))
+        self.client.force_login(self.deleteuser)
+        response = self.client.get(shortcut_url)
+        self.assertEqual(response.status_code, 403)
+
+        opts = UnregisteredModelWithAbsoluteUrl._meta
+        for permission in ["view", "change"]:
+            codename = get_permission_codename(permission, opts)
+            perm = get_perm(UnregisteredModelWithAbsoluteUrl, codename)
+            with self.subTest(permission=permission):
+                self.viewuser.user_permissions.set([perm])
+                self.client.force_login(self.viewuser)
+                response = self.client.get(shortcut_url)
+                self.assertEqual(response.status_code, 302)
+
+    def test_shortcut_view_for_unregistered_proxy_model_permissions(self):
+        obj = ModelWithStringPrimaryKeyProxy.objects.create(string_pk="proxy")
+        model_ctype = ContentType.objects.get_for_model(
+            ModelWithStringPrimaryKeyProxy, for_concrete_model=False
+        )
+        shortcut_url = reverse("admin:view_on_site", args=(model_ctype.pk, obj.pk))
+        self.client.force_login(self.deleteuser)
+        response = self.client.get(shortcut_url)
+        self.assertEqual(response.status_code, 403)
+
+        # Staff user with only the proxy's view permission is denied when the
+        # concrete model is registered on the AdminSite.
+        proxy_opts = ModelWithStringPrimaryKeyProxy._meta
+        proxy_perm = get_perm(
+            ModelWithStringPrimaryKeyProxy,
+            get_permission_codename("view", proxy_opts),
+        )
+        self.viewuser.user_permissions.set([proxy_perm])
+        self.client.force_login(self.viewuser)
+        response = self.client.get(shortcut_url)
+        self.assertEqual(response.status_code, 403)
+
+        # Concrete model view permission is respected through the registered
+        # concrete ModelAdmin.
+        concrete_opts = ModelWithStringPrimaryKey._meta
+        concrete_perm = get_perm(
+            ModelWithStringPrimaryKey,
+            get_permission_codename("view", concrete_opts),
+        )
+        self.viewuser.user_permissions.set([concrete_perm])
+        response = self.client.get(shortcut_url)
+        self.assertEqual(response.status_code, 302)
+
+        # Custom ModelAdmin.has_view_permission() denial on the registered
+        # concrete model cannot be bypassed via the unregistered proxy.
+        concrete_admin = site.get_model_admin(ModelWithStringPrimaryKey)
+        with mock.patch.object(
+            concrete_admin, "has_view_permission", return_value=False
+        ):
+            response = self.client.get(shortcut_url)
+            self.assertEqual(response.status_code, 403)
 
     def test_shortcut_view_with_view_or_change_permission_success(self):
         obj = ModelWithStringPrimaryKey.objects.create(string_pk="bar")
