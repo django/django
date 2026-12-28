@@ -1065,10 +1065,12 @@ class ManyToManyDescriptor(ReverseManyToOneDescriptor):
     def related_manager_cls(self):
         related_model = self.rel.related_model if self.reverse else self.rel.model
 
+        manager = related_model._default_manager
         return create_forward_many_to_many_manager(
-            related_model._default_manager.__class__,
+            manager.__class__,
             self.rel,
             reverse=self.reverse,
+            constructor_args=manager._constructor_args,
         )
 
     def _get_set_deprecation_msg_params(self):
@@ -1079,13 +1081,17 @@ class ManyToManyDescriptor(ReverseManyToOneDescriptor):
         )
 
 
-def create_forward_many_to_many_manager(superclass, rel, reverse):
+def create_forward_many_to_many_manager(
+    superclass, rel, reverse, *, constructor_args=None
+):
     """
     Create a manager for the either side of a many-to-many relation.
 
     This manager subclasses another manager, generally the default manager of
     the related model, and adds behaviors specific to many-to-many relations.
     """
+
+    args, kwargs = constructor_args or ((), {})
 
     class ManyRelatedManager(superclass, AltersData):
         if not reverse:
@@ -1112,7 +1118,7 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         }
 
         def __init__(self, instance=None):
-            super().__init__()
+            super().__init__(*args, **kwargs)
 
             # BaseManager.__init__() sets the instance's model to None.
             self.model = self.__class__.model
@@ -1144,7 +1150,10 @@ def create_forward_many_to_many_manager(superclass, rel, reverse):
         def __call__(self, *, manager):
             manager = getattr(self.model, manager)
             manager_class = create_forward_many_to_many_manager(
-                manager.__class__, rel, reverse
+                manager.__class__,
+                rel,
+                reverse,
+                constructor_args=manager._constructor_args,
             )
             return manager_class(instance=self.instance)
 

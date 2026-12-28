@@ -1,5 +1,6 @@
 from django.db import models
 from django.test import TestCase
+from django.test.utils import isolate_apps
 
 from .models import (
     Book,
@@ -244,6 +245,24 @@ class CustomManagerTests(TestCase):
             lambda c: c.first_name,
             ordered=False,
         )
+
+    @isolate_apps("custom_managers")
+    def test_m2m_manager_constructor_args(self):
+        class Author(models.Model):
+            objects = CustomManager("author")
+
+        class Publication(models.Model):
+            objects = CustomManager(arg="publication")
+            authors = models.ManyToManyField(Author)
+
+        self.assertEqual(Publication(pk=1).authors.init_arg, "author")
+        self.assertEqual(Author(pk=1).publication_set.init_arg, "publication")
+
+    def test_m2m_named_manager_constructor_args(self):
+        self.b1.authors.add(self.p1)
+        manager = self.b1.authors(manager="custom_queryset_custom_manager")
+        self.assertEqual(manager.init_arg, "hello")
+        self.assertSequenceEqual(manager.all(), [self.p1])
 
     def test_m2m_related_manager(self):
         bugs = Person.objects.create(first_name="Bugs", last_name="Bunny", fun=True)
