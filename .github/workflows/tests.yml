@@ -2,6 +2,7 @@ name: Tests
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
     paths-ignore:
       - 'docs/**'
   push:
@@ -11,14 +12,62 @@ on:
       - 'docs/**'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Give each PR edit its own group so it can't cancel queued or running tests.
+  group: ${{ github.workflow }}-${{ github.event.action == 'edited' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  pr_quality_and_limit:
+    # Don't run this for PR edits after the quality check has already passed.
+    if: >-
+      github.event.action != 'edited' ||
+      (github.repository == 'django/django' && github.base_ref == 'main' &&
+       contains(github.event.pull_request.labels.*.name, 'contribution-steps-pending'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_REPO: ${{ github.repository }}
+      PYTHONPATH: scripts
+    # Skipping the whole job would also skip tests on pushes and in forks.
+    steps:
+      - name: Checkout
+        if: &run-pr-quality-checks github.event_name == 'pull_request' && github.repository == 'django/django'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Without an explicit ref, checkout uses the PR merge commit and
+          # would run the PR's changes to the check scripts with GITHUB_TOKEN.
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Set up Python
+        if: *run-pr-quality-checks
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+      - name: Check contributor PR limit
+        if: *run-pr-quality-checks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scripts/pr_limit/check_pr.py
+      - name: Run PR quality checks
+        if: *run-pr-quality-checks
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          READ_ONLY: 'true'
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_CREATED_AT: ${{ github.event.pull_request.created_at }}
+        run: python scripts/pr_quality/check_pr.py
+
   windows:
+    needs: pr_quality_and_limit
     runs-on: windows-latest
     strategy:
       matrix:
@@ -49,6 +98,7 @@ jobs:
         run: python -Wall tests/runtests.py -v2
 
   ubuntu-free-threading:
+    needs: pr_quality_and_limit
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,6 +127,7 @@ jobs:
         run: python -Wall tests/runtests.py -v2
 
   javascript-tests:
+    needs: pr_quality_and_limit
     runs-on: ubuntu-latest
     name: JavaScript tests
     timeout-minutes: 60
@@ -97,6 +148,7 @@ jobs:
       - run: npm test
 
   scripts-tests:
+    needs: pr_quality_and_limit
     runs-on: ubuntu-latest
     name: Scripts tests
     timeout-minutes: 60

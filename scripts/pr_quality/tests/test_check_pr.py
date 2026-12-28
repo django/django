@@ -163,6 +163,9 @@ class BaseTestCase(unittest.TestCase):
         autoclose=True,
         trac_data=UNSET,
         comments=(),
+        read_only=False,
+        pr_action="",
+        contribution_steps_pending=False,
     ):
         if pr_created_at is UNSET:
             pr_created_at = (self.now - timedelta(days=2)).isoformat()
@@ -191,6 +194,9 @@ class BaseTestCase(unittest.TestCase):
                 pr_number=pr_number,
                 pr_created_at=pr_created_at,
                 autoclose=autoclose,
+                read_only=read_only,
+                pr_action=pr_action,
+                contribution_steps_pending=contribution_steps_pending,
                 gha_formatter=False,
             )
         return result, mock_summary, mock_gh
@@ -776,6 +782,78 @@ class TestIntegration(BaseTestCase):
         self.assertEqual(
             result_map["Trac ticket referenced"].title, check_pr.MISSING_TRAC_TICKET[0]
         )
+
+    def test_read_only_checks_without_managing_comments(self):
+        cases = [
+            (VALID_PR_BODY, VALID_PR_TITLE, None),
+            (VALID_PR_BODY, "", None),  # Missing ticket in title is a warning.
+            (make_pr_body(checked_items=0), VALID_PR_TITLE, 1),
+        ]
+        for body, title, expected in cases:
+            with self.subTest(title=title, expected=expected):
+                result, summary, mock_gh = self.call_main(
+                    repo="django/django",
+                    pr_body=body,
+                    pr_title=title,
+                    read_only=True,
+                    pr_action="opened",
+                )
+                self.assertEqual(result, expected)
+                summary.assert_called_once()
+                mock_gh.assert_not_called()
+
+    def test_pending_steps_label_on_failure(self):
+        for action in ("opened", "reopened", "synchronize"):
+            with self.subTest(action=action):
+                result, _, mock_gh = self.call_main(
+                    repo="django/django", pr_action=action
+                )
+                self.assertEqual(result, 1)
+                mock_gh.assert_any_call(
+                    "POST",
+                    "/issues/10/labels",
+                    "test-token",
+                    "django/django",
+                    {"labels": ["contribution-steps-pending"]},
+                )
+
+    def test_pending_steps_label_removed_when_unblocked(self):
+        for action, commits in (("edited", 0), ("synchronize", 0), ("edited", 5)):
+            with self.subTest(action=action, commits=commits):
+                result, _, mock_gh = self.call_main(
+                    repo="django/django",
+                    pr_action=action,
+                    contribution_steps_pending=True,
+                    pr_body=VALID_PR_BODY,
+                    pr_title="",  # A warning shouldn't block tests.
+                    commit_count=commits,
+                )
+                self.assertIsNone(result)
+                mock_gh.assert_any_call(
+                    "DELETE",
+                    "/issues/10/labels/contribution-steps-pending",
+                    "test-token",
+                    "django/django",
+                )
+
+    def test_pending_steps_label_unchanged(self):
+        cases = [
+            ("django/django", "edited", False, ""),
+            ("django/django", "edited", True, ""),
+            ("django/django", "opened", False, VALID_PR_BODY),
+            ("django/django", "ready_for_review", True, VALID_PR_BODY),
+            ("test/fork", "opened", False, ""),
+        ]
+        for repo, action, labeled, body in cases:
+            with self.subTest(repo=repo, action=action, labeled=labeled):
+                _, _, mock_gh = self.call_main(
+                    repo=repo,
+                    pr_action=action,
+                    contribution_steps_pending=labeled,
+                    pr_body=body,
+                )
+                for request in mock_gh.call_args_list:
+                    self.assertNotIn("/labels", request.args[1])
 
     def test_fully_valid_pr_no_comment_posted(self):
         result, _, mock_gh = self.call_main(
