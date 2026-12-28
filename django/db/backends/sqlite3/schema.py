@@ -1,10 +1,13 @@
 import copy
+from collections import deque
 from decimal import Decimal
 
 from django.apps.registry import Apps
 from django.db import NotSupportedError
 from django.db.backends.base.schema import (
     BaseDatabaseSchemaEditor,
+    _all_related_fields,
+    _is_relevant_relation,
     _related_non_m2m_objects,
 )
 from django.db.backends.ddl_references import Statement
@@ -327,8 +330,34 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             or (field.has_db_default() and not isinstance(field.db_default, Value))
         ):
             self._remake_table(model, create_field=field)
+            if field.primary_key:
+                self._rebuild_related_tables(model, field)
         else:
             super().add_field(model, field)
+
+    def _rebuild_related_tables(self, model, field):
+        """
+        Rebuild tables with foreign keys referencing a model's primary key
+        after a new primary key field replaces the previous one.
+        """
+        if not hasattr(field, "model") or field.model is model:
+            return
+        related_models = {}
+        queue = deque([field])
+        seen = {field}
+        while queue:
+            target = queue.popleft()
+            for rel in _all_related_fields(target.model):
+                if not _is_relevant_relation(rel, target):
+                    continue
+                if rel.related_model != field.model:
+                    related_models[rel.related_model] = None
+                remote_field = rel.remote_field
+                if remote_field not in seen:
+                    seen.add(remote_field)
+                    queue.append(remote_field)
+        for related_model in related_models:
+            self._remake_table(related_model)
 
     def remove_field(self, model, field):
         """

@@ -263,8 +263,9 @@ class ProjectState:
         self.models[model_key].fields[name] = field
         if self._relations is not None:
             self.resolve_model_field_relations(model_key, name, field)
-        # Delay rendering of relationships if it's not a relational field.
-        delay = not field.is_relation
+        # Delay rendering of relationships if it's not a relational or primary
+        # key field.
+        delay = not field.is_relation and not field.primary_key
         self.reload_model(*model_key, delay=delay)
 
     def remove_field(self, app_label, model_name, name):

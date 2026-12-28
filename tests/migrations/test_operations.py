@@ -1,4 +1,6 @@
 import math
+import unittest
+import uuid
 from decimal import Decimal
 
 from django.core.exceptions import FieldDoesNotExist
@@ -3070,6 +3072,377 @@ class OperationTests(OperationTestBase):
         operation.state_forwards(app_label, new_state)
         with connection.schema_editor() as editor:
             operation.database_forwards(app_label, editor, project_state, new_state)
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-specific test.")
+    def test_add_field_pk_abstract_to_concrete(self):
+        app_label = "test_afpkabs2conc"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Target",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("name", models.CharField(max_length=10)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "B",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("field", models.IntegerField()),
+                        ("field2", models.IntegerField()),
+                        ("code", models.CharField(max_length=10, unique=True)),
+                        ("fwd_m2m", models.ManyToManyField(f"{app_label}.Target")),
+                        (
+                            "self_fk",
+                            models.ForeignKey("self", models.CASCADE, null=True),
+                        ),
+                        ("self_m2m", models.ManyToManyField("self")),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "C",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("fk", models.ForeignKey(f"{app_label}.B", models.CASCADE)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "D",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("o2o", models.OneToOneField(f"{app_label}.B", models.CASCADE)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "RevM2M",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("m2m", models.ManyToManyField(f"{app_label}.B")),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "Through",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("b", models.ForeignKey(f"{app_label}.B", models.CASCADE)),
+                        ("name", models.CharField(max_length=10)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "ExplicitM2M",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        (
+                            "m2m",
+                            models.ManyToManyField(
+                                f"{app_label}.B", through=f"{app_label}.Through"
+                            ),
+                        ),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "ToFieldRef",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        (
+                            "b_code",
+                            models.ForeignKey(
+                                f"{app_label}.B", models.CASCADE, to_field="code"
+                            ),
+                        ),
+                    ],
+                ),
+            ],
+        )
+        operations = [
+            migrations.CreateModel(
+                "A",
+                fields=[
+                    ("id", models.BigAutoField(primary_key=True)),
+                    ("field", models.IntegerField()),
+                ],
+            ),
+            migrations.RemoveField("B", "field"),
+            migrations.RemoveField("B", "id"),
+            migrations.AddField(
+                "B",
+                "a_ptr",
+                models.OneToOneField(
+                    f"{app_label}.A",
+                    models.CASCADE,
+                    auto_created=True,
+                    default=1,
+                    parent_link=True,
+                    primary_key=True,
+                    serialize=False,
+                ),
+                preserve_default=False,
+            ),
+        ]
+        self.apply_operations(app_label, project_state.clone(), operations)
+        expected_target = (f"{app_label}_b", "a_ptr_id")
+        for table, cols in [
+            (f"{app_label}_c", ["fk_id"]),
+            (f"{app_label}_d", ["o2o_id"]),
+            (f"{app_label}_revm2m_m2m", ["b_id"]),
+            (f"{app_label}_b_fwd_m2m", ["b_id"]),
+            (f"{app_label}_b_self_m2m", ["from_b_id"]),
+            (f"{app_label}_b_self_m2m", ["to_b_id"]),
+            (f"{app_label}_through", ["b_id"]),
+            (f"{app_label}_b", ["self_fk_id"]),
+        ]:
+            self.assertFKExists(table, cols, expected_target)
+        self.assertFKExists(
+            f"{app_label}_tofieldref", ["b_code_id"], (f"{app_label}_b", "code")
+        )
+        # Reversal should restore references back to b.id.
+        self.unapply_operations(app_label, project_state, operations)
+        restored_target = (f"{app_label}_b", "id")
+        for table, cols in [
+            (f"{app_label}_c", ["fk_id"]),
+            (f"{app_label}_d", ["o2o_id"]),
+            (f"{app_label}_revm2m_m2m", ["b_id"]),
+            (f"{app_label}_b_fwd_m2m", ["b_id"]),
+            (f"{app_label}_b_self_m2m", ["from_b_id"]),
+            (f"{app_label}_b_self_m2m", ["to_b_id"]),
+            (f"{app_label}_through", ["b_id"]),
+            (f"{app_label}_b", ["self_fk_id"]),
+        ]:
+            self.assertFKExists(table, cols, restored_target)
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-specific test.")
+    def test_add_field_uuid_pk_updates_related_tables(self):
+        app_label = "test_afuupkrel"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "B",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("field2", models.IntegerField()),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "C",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("fk", models.ForeignKey(f"{app_label}.B", models.CASCADE)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "D",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("m2m", models.ManyToManyField(f"{app_label}.B")),
+                    ],
+                ),
+            ],
+        )
+        self.apply_operations(
+            app_label,
+            project_state,
+            operations=[
+                migrations.RemoveField("B", "id"),
+                migrations.AddField(
+                    "B",
+                    "uid",
+                    models.UUIDField(default=uuid.uuid4, primary_key=True),
+                    preserve_default=False,
+                ),
+            ],
+        )
+        self.assertFKExists(f"{app_label}_c", ["fk_id"], (f"{app_label}_b", "uid"))
+        self.assertFKExists(f"{app_label}_d_m2m", ["b_id"], (f"{app_label}_b", "uid"))
+        with connection.cursor() as cursor:
+            b_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_b"
+                )
+                if c.name == "uid"
+            ][0]
+            c_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_c"
+                )
+                if c.name == "fk_id"
+            ][0]
+            m2m_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_d_m2m"
+                )
+                if c.name == "b_id"
+            ][0]
+        self.assertEqual(b_type, c_type)
+        self.assertEqual(b_type, m2m_type)
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-specific test.")
+    def test_add_field_pk_updates_mti_and_transitive_fk(self):
+        app_label = "test_afpkmtitrans"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "B",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("field2", models.IntegerField()),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "Child",
+                    fields=[
+                        (
+                            "b_ptr",
+                            models.OneToOneField(
+                                f"{app_label}.B",
+                                models.CASCADE,
+                                auto_created=True,
+                                parent_link=True,
+                                primary_key=True,
+                                serialize=False,
+                            ),
+                        ),
+                        ("extra", models.IntegerField()),
+                    ],
+                    bases=(f"{app_label}.b",),
+                ),
+                migrations.CreateModel(
+                    "GrandDep",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        (
+                            "child",
+                            models.ForeignKey(f"{app_label}.Child", models.CASCADE),
+                        ),
+                    ],
+                ),
+            ],
+        )
+        self.apply_operations(
+            app_label,
+            project_state,
+            operations=[
+                migrations.RemoveField("B", "id"),
+                migrations.AddField(
+                    "B",
+                    "uid",
+                    models.UUIDField(default=uuid.uuid4, primary_key=True),
+                    preserve_default=False,
+                ),
+            ],
+        )
+        self.assertFKExists(
+            f"{app_label}_child", ["b_ptr_id"], (f"{app_label}_b", "uid")
+        )
+        self.assertFKExists(
+            f"{app_label}_granddep", ["child_id"], (f"{app_label}_child", "b_ptr_id")
+        )
+        with connection.cursor() as cursor:
+            b_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_b"
+                )
+                if c.name == "uid"
+            ][0]
+            child_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_child"
+                )
+                if c.name == "b_ptr_id"
+            ][0]
+            grand_type = [
+                c.type_code
+                for c in connection.introspection.get_table_description(
+                    cursor, f"{app_label}_granddep"
+                )
+                if c.name == "child_id"
+            ][0]
+        self.assertEqual(b_type, child_type)
+        self.assertEqual(b_type, grand_type)
+
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-specific test.")
+    def test_add_field_pk_preserves_related_data(self):
+        app_label = "test_afpkpresdata"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "B",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("field", models.IntegerField()),
+                        ("field2", models.IntegerField()),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "C",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("fk", models.ForeignKey(f"{app_label}.B", models.CASCADE)),
+                    ],
+                ),
+            ],
+        )
+        B = project_state.apps.get_model(app_label, "B")
+        C = project_state.apps.get_model(app_label, "C")
+        b = B.objects.create(field=10, field2=20)
+        c = C.objects.create(fk=b)
+
+        def copy_b_to_a(apps, schema_editor):
+            A_model = apps.get_model(app_label, "A")
+            B_model = apps.get_model(app_label, "B")
+            for row in B_model.objects.all():
+                A_model.objects.create(id=row.id, field=row.field)
+
+        new_state = self.apply_operations(
+            app_label,
+            project_state,
+            operations=[
+                migrations.CreateModel(
+                    "A",
+                    fields=[
+                        ("id", models.BigAutoField(primary_key=True)),
+                        ("field", models.IntegerField()),
+                    ],
+                ),
+                migrations.RunPython(copy_b_to_a),
+                migrations.RemoveField("B", "field"),
+                migrations.RemoveField("B", "id"),
+                migrations.AddField(
+                    "B",
+                    "a_ptr",
+                    models.OneToOneField(
+                        f"{app_label}.A",
+                        models.CASCADE,
+                        auto_created=True,
+                        default=1,
+                        parent_link=True,
+                        primary_key=True,
+                        serialize=False,
+                    ),
+                    preserve_default=False,
+                ),
+            ],
+        )
+        self.assertFKExists(f"{app_label}_c", ["fk_id"], (f"{app_label}_b", "a_ptr_id"))
+        NewB = new_state.apps.get_model(app_label, "B")
+        NewC = new_state.apps.get_model(app_label, "C")
+        migrated_c = NewC.objects.get(pk=c.pk)
+        self.assertEqual(migrated_c.fk_id, b.id)
+        self.assertEqual(migrated_c.fk.field2, 20)
+        self.assertEqual(NewB.objects.get(pk=b.id).a_ptr_id, b.id)
 
     @skipUnlessDBFeature("supports_foreign_keys")
     def test_alter_field_reloads_state_on_fk_with_to_field_target_type_change(self):
