@@ -65,6 +65,11 @@ class Book(models.Model):
         return self.title
 
 
+class Article(models.Model):
+    title = models.CharField(max_length=100, unique_for_date="published")
+    published = models.DateField()
+
+
 class Pet(models.Model):
     name = models.CharField(max_length=100)
     owner = models.ForeignKey(Person, models.CASCADE)

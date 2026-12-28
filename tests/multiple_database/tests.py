@@ -7,12 +7,13 @@ from unittest.mock import Mock
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.core import management
+from django.core.exceptions import ValidationError
 from django.db import DEFAULT_DB_ALIAS, router, transaction
 from django.db.models import signals
 from django.db.utils import ConnectionRouter
 from django.test import SimpleTestCase, TestCase, override_settings, skipIfDBFeature
 
-from .models import Book, Person, Pet, Review, UserProfile
+from .models import Article, Book, Person, Pet, Review, UserProfile
 from .routers import AuthRouter, TestRouter, WriteRouter
 
 
@@ -2389,6 +2390,28 @@ class RouterUsed(Exception):
         self.mode = mode
         self.model = model
         self.hints = hints
+
+
+@override_settings(DATABASE_ROUTERS=[WriteToOtherRouter()])
+class ValidateUniqueRoutingTests(TestCase):
+    databases = {"default", "other"}
+
+    def test_unique_checks_use_write_database(self):
+        Person.objects.using("other").create(name="Alice")
+        with self.assertRaises(ValidationError) as cm:
+            Person(name="Alice").validate_unique()
+        self.assertEqual(list(cm.exception.message_dict), ["name"])
+
+    def test_unique_checks_ignore_other_databases(self):
+        Person.objects.using("default").create(name="Alice")
+        Person(name="Alice").validate_unique()
+
+    def test_date_checks_use_write_database(self):
+        today = datetime.date.today()
+        Article.objects.using("other").create(title="Alice", published=today)
+        with self.assertRaises(ValidationError) as cm:
+            Article(title="Alice", published=today).validate_unique()
+        self.assertEqual(list(cm.exception.message_dict), ["title"])
 
 
 class RouteForWriteTestCase(TestCase):
