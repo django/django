@@ -1266,7 +1266,7 @@ class WindowFunctionTests(TestCase):
                 partition_by="department",
                 frame=ValueRange(end=2, exclusion=WindowFrameExclusion.CURRENT_ROW),
             )
-        ).order_by("department", "salary")
+        ).order_by("department", "salary", "hire_date")
         self.assertIn(
             "RANGE BETWEEN UNBOUNDED PRECEDING AND 2 FOLLOWING EXCLUDE CURRENT ROW",
             str(qs.query),
