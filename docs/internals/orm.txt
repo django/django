@@ -1,0 +1,163 @@
+=============
+ORM internals
+=============
+
+.. warning::
+
+    This document describes internal implementation details of Django's ORM for
+    contributors and third-party database backend authors. Unless documented
+    in the public reference documentation, the classes, methods, and structures
+    described here are **not** public API and are **not** covered by Django's
+    backwards-compatibility or deprecation policy.
+
+This guide gives a high-level overview of how Django's Object-Relational Mapper
+(ORM) turns Python ``QuerySet`` calls into SQL and executes them against a
+database backend.
+
+Overview of the query lifecycle
+===============================
+
+When a ``QuerySet`` is evaluated (for example by iterating over it or calling
+``list()``), the query passes through four main layers:
+
+1. **Public API (``django/db/models/query.py``):**
+   Methods such as ``filter()``, ``exclude()``, ``annotate()``, and
+   ``values()`` clone the ``QuerySet`` and delegate structural changes to its
+   underlying ``Query`` object (``queryset.query``).
+
+2. **Query representation (``django/db/models/sql/query.py``):**
+   ``Query`` stores the database-independent representation of a query:
+   selected columns, joins/aliases, ``WhereNode`` filter trees, annotations,
+   ordering, grouping, and slicing.
+
+3. **SQL compilation (``django/db/models/sql/compiler.py``):**
+   Calling ``query.get_compiler(using=...)`` instantiates the appropriate
+   compiler class (such as ``SQLCompiler``) for the target database backend.
+   The compiler traverses the ``Query`` and calls ``as_sql(compiler, connection)``
+   on expressions and lookups to produce a ``(sql, params)`` tuple.
+
+4. **Backend execution (``django/db/backends/``):**
+   The compiler executes the SQL using a database cursor from the active
+   backend. ``ModelIterable`` (and related iterables in
+   ``django/db/models/query.py``) then turn result rows back into model
+   instances, dicts, or tuples.
+
+Key modules
+===========
+
+``django/db/models/``
+---------------------
+
+* ``base.py`` — ``Model`` and ``ModelBase`` metaclass definitions.
+* ``options.py`` — ``Options`` (``model._meta``), storing field and relation
+  metadata.
+* ``manager.py`` — ``Manager`` and ``BaseManager``.
+* ``query.py`` — ``QuerySet`` and result iterables (``ModelIterable``,
+  ``ValuesIterable``, ``ValuesListIterable``, etc.).
+* ``query_utils.py`` — shared helpers including ``Q``, ``PathInfo``,
+  ``DeferredAttribute``, ``RegisterLookupMixin``, and ``FilteredRelation``.
+* ``expressions.py`` and ``aggregates.py`` — expression AST nodes (``F``,
+  ``Value``, ``Func``, ``Subquery``, ``Aggregate``, etc.).
+* ``lookups.py`` — lookup classes (``Exact``, ``In``, ``Contains``, etc.)
+  and transforms.
+* ``deletion.py`` — ``Collector`` for cascading deletes.
+
+``django/db/models/sql/``
+-------------------------
+
+* ``query.py`` — ``Query`` and ``JoinPromoter``.
+* ``subqueries.py`` — specialized ``Query`` subclasses:
+  ``InsertQuery``, ``UpdateQuery``, ``DeleteQuery``, and ``AggregateQuery``.
+* ``compiler.py`` — SQL compiler classes that translate a ``Query`` into SQL.
+* ``where.py`` — ``WhereNode`` and boolean tree logic for ``WHERE`` /
+  ``HAVING`` clauses.
+* ``datastructures.py`` — table/join nodes (``BaseTable``, ``Join``,
+  ``MultiJoin``, ``Empty``).
+* ``constants.py`` — join type and clause constants (e.g. ``INNER``,
+  ``LOUTER``, ``GET_ITERATOR_CHUNK_SIZE``).
+
+``django/db/backends/base/``
+----------------------------
+
+Third-party and built-in database backends subclass these base classes:
+
+* ``base.py`` — ``BaseDatabaseWrapper`` (connection management and wrapper
+  wiring).
+* ``operations.py`` — ``BaseDatabaseOperations`` (SQL generation hooks,
+  quoting, and value conversions).
+* ``features.py`` — ``BaseDatabaseFeatures`` (capability flags controlling ORM
+  and test behavior).
+* ``schema.py`` — ``BaseDatabaseSchemaEditor`` (DDL operations used by
+  migrations).
+* ``introspection.py`` — ``BaseDatabaseIntrospection`` (reading existing
+  database schema).
+* ``creation.py`` — ``BaseDatabaseCreation`` (creating and destroying test
+  databases).
+* ``client.py`` — ``BaseDatabaseClient`` (command-line database client).
+* ``validation.py`` — ``BaseDatabaseValidation`` (backend-specific system
+  checks).
+
+SQL compiler classes
+====================
+
+All compiler classes live in ``django/db/models/sql/compiler.py`` and inherit
+from ``SQLCompiler``:
+
+* ``SQLCompiler`` — compiles ``SELECT`` queries (including ordering,
+  grouping, ``DISTINCT``, ``LIMIT``/``OFFSET``, and related object selection).
+* ``SQLInsertCompiler`` — compiles ``INSERT`` statements for ``InsertQuery``
+  (including bulk inserts and returning fields).
+* ``SQLUpdateCompiler`` — compiles ``UPDATE`` statements for ``UpdateQuery``.
+* ``SQLDeleteCompiler`` — compiles ``DELETE`` statements for ``DeleteQuery``.
+* ``SQLAggregateCompiler`` — compiles outer aggregate wrapper queries for
+  ``AggregateQuery``.
+
+Each backend can override compiler classes by specifying its own
+``compiler_module`` on its ``DatabaseOperations`` class.
+
+Core internal helpers
+=====================
+
+``PathInfo``
+------------
+
+Defined in ``django/db/models/query_utils.py`` as a ``namedtuple``,
+``PathInfo`` describes a single hop along a relation lookup (such as
+``fk__somecol``) in model terms:
+
+.. code-block:: python
+
+    PathInfo = namedtuple(
+        "PathInfo",
+        "from_opts to_opts target_fields join_field m2m direct filtered_relation",
+    )
+
+* ``from_opts`` / ``to_opts`` — ``Options`` (``_meta``) for the source and
+  target models.
+* ``target_fields`` — tuple of fields joined against on the target model.
+* ``join_field`` — the field backing the relation.
+* ``m2m`` — ``True`` if the relation is many-to-many.
+* ``direct`` — ``True`` if the relation is defined on the source model (forward
+  relation) rather than reverse.
+* ``filtered_relation`` — any ``FilteredRelation`` attached to this hop, or
+  ``None``.
+
+``Query.names_to_path()`` converts lookup path segments into a list of
+``PathInfo`` objects, which ``Query.setup_joins()`` then turns into concrete
+table joins (``Join`` / ``BaseTable``).
+
+``JoinPromoter``
+----------------
+
+Defined in ``django/db/models/sql/query.py``, ``JoinPromoter`` decides whether
+joins created while building a filter tree can stay as ``INNER JOIN`` or must
+be promoted to ``LEFT OUTER JOIN`` (``LOUTER``).
+
+It tracks how many branches of a logical node require each table alias (in
+``self.votes``) and accounts for the node's connector (``AND``, ``OR``, or
+``XOR``) and negation:
+
+* Negated ``AND`` behaves like ``OR``; negated ``OR`` behaves like ``AND``.
+* Non-negated ``XOR`` follows ``OR`` promotion rules; negated ``XOR``
+  promotes joins to ``LOUTER`` so an ``INNER JOIN`` does not discard matching
+  rows too early.
