@@ -5339,6 +5339,116 @@ class AutodetectorTests(BaseAutodetectorTests):
             changes, "otherapp", 0, [("migrations", "0002_second")]
         )
 
+    def get_changes_deleting_author(self, *otherapp_operations):
+        """
+        Return the changes for deleting testapp.Author after each list of
+        operations was applied by its own otherapp migration.
+        """
+        graph = MigrationGraph()
+        id_field = ("id", models.AutoField(primary_key=True))
+        initial = migrations.Migration("0001_initial", "testapp")
+        initial.operations = [
+            migrations.CreateModel("Author", [id_field]),
+            migrations.CreateModel("Publisher", [id_field]),
+        ]
+        graph.add_node(("testapp", "0001_initial"), initial)
+        parent = ("testapp", "0001_initial")
+        for number, ops in enumerate(otherapp_operations, start=1):
+            migration = migrations.Migration(f"{number:04}_auto", "otherapp")
+            migration.operations = ops
+            key = ("otherapp", migration.name)
+            graph.add_node(key, migration)
+            graph.add_dependency(migration, key, parent)
+            parent = key
+        after = graph.make_state()
+        after.remove_model("testapp", "author")
+        return MigrationAutodetector(graph.make_state(), after).changes(graph)
+
+    def test_delete_model_depends_on_previously_removed_references(self):
+        """
+        Deleting a model depends on the migrations of other apps that used to
+        reference it. Otherwise, the model could be deleted before migrations
+        that reference it are applied to a new database.
+        """
+        id_field = ("id", models.AutoField(primary_key=True))
+        fk = models.ForeignKey("testapp.Author", models.CASCADE)
+        m2m = models.ManyToManyField("testapp.Author")
+        create_book = migrations.CreateModel("Book", [id_field])
+        remove_field = migrations.RemoveField("Book", "author")
+        tests = [
+            ("foreign key", [migrations.AddField("Book", "author", fk)], remove_field),
+            (
+                "many-to-many",
+                [migrations.AddField("Book", "author", m2m)],
+                remove_field,
+            ),
+            (
+                "through",
+                [
+                    migrations.AddField(
+                        "Book",
+                        "publishers",
+                        models.ManyToManyField(
+                            "testapp.Publisher", through="testapp.Author"
+                        ),
+                    )
+                ],
+                migrations.RemoveField("Book", "publishers"),
+            ),
+            (
+                "altered foreign key",
+                [migrations.AddField("Book", "author", fk)],
+                migrations.AlterField(
+                    "Book",
+                    "author",
+                    models.ForeignKey("testapp.Publisher", models.CASCADE),
+                ),
+            ),
+            (
+                "deleted referencing model",
+                [migrations.CreateModel("Review", [id_field, ("author", fk)])],
+                migrations.DeleteModel("Review"),
+            ),
+        ]
+        for name, add_reference, remove_reference in tests:
+            with self.subTest(name):
+                changes = self.get_changes_deleting_author(
+                    [create_book], add_reference, [remove_reference]
+                )
+                self.assertEqual(list(changes), ["testapp"])
+                self.assertNumberMigrations(changes, "testapp", 1)
+                self.assertOperationTypes(changes, "testapp", 0, ["DeleteModel"])
+                self.assertMigrationDependencies(
+                    changes,
+                    "testapp",
+                    0,
+                    [("testapp", "0001_initial"), ("otherapp", "0003_auto")],
+                )
+
+    def test_delete_model_without_previous_references(self):
+        """
+        Deleting a model doesn't depend on apps that never referenced it.
+        """
+        changes = self.get_changes_deleting_author(
+            [
+                migrations.CreateModel(
+                    "Book",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        (
+                            "publisher",
+                            models.ForeignKey("testapp.Publisher", models.CASCADE),
+                        ),
+                    ],
+                )
+            ],
+            [migrations.RemoveField("Book", "publisher")],
+        )
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertMigrationDependencies(
+            changes, "testapp", 0, [("testapp", "0001_initial")]
+        )
+
     def test_alter_fk_before_model_deletion(self):
         """
         ForeignKeys are altered _before_ the model they used to

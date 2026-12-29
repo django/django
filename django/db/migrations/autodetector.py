@@ -11,9 +11,11 @@ from django.db.migrations.migration import Migration
 from django.db.migrations.operations.models import AlterModelOptions
 from django.db.migrations.optimizer import MigrationOptimizer
 from django.db.migrations.questioner import MigrationQuestioner
+from django.db.migrations.state import ProjectState
 from django.db.migrations.utils import (
     COMPILED_REGEX_TYPE,
     RegexObject,
+    field_references,
     resolve_relation,
 )
 
@@ -177,6 +179,7 @@ class MigrationAutodetector:
         # Prepare lists of fields and generate through model map
         self._prepare_field_lists()
         self._generate_through_model_map()
+        self._generate_past_references_map(graph)
 
         # Generate non-rename model operations
         self.generate_deleted_models()
@@ -263,6 +266,35 @@ class MigrationAutodetector:
                         old_model_name,
                         field_name,
                     )
+
+    def _generate_past_references_map(self, graph=None):
+        """
+        Map each deleted model to the fields of other apps that referenced it
+        at any point in the migration history, even if they no longer do, so
+        that the model isn't deleted before migrations that rely on it.
+        """
+        self.past_references = defaultdict(set)
+        deleted_models = self.old_model_keys - self.new_model_keys
+        if not graph or not deleted_models:
+            return
+        state = ProjectState(real_apps=self.from_state.real_apps)
+        for node in graph._generate_plan(graph.leaf_nodes(), at_end=True):
+            # An app's references can only be removed by its own migrations, so
+            # it's sufficient to look for them before each one is applied.
+            for model_key, model_state in state.models.items():
+                if model_key[0] != node[0]:
+                    continue
+                for field_name, field in model_state.fields.items():
+                    if not field.remote_field:
+                        continue
+                    for deleted_model in deleted_models:
+                        if deleted_model[0] != node[0] and field_references(
+                            model_key, field, deleted_model
+                        ):
+                            self.past_references[deleted_model].add(
+                                (*model_key, field_name)
+                            )
+            state = graph.nodes[node].mutate_state(state, preserve=False)
 
     @staticmethod
     def _resolve_dependency(dependency):
@@ -994,6 +1026,14 @@ class MigrationAutodetector:
                 dependencies.append(
                     OperationDependency(
                         app_label, model_name, name, OperationDependency.Type.REMOVE
+                    )
+                )
+            # Fields that no longer reference the model were removed or altered
+            # by existing migrations.
+            for past_reference in self.past_references[app_label, model_name]:
+                dependencies.append(
+                    OperationDependency(
+                        *past_reference, OperationDependency.Type.REMOVE
                     )
                 )
             # We're referenced in another field's through=
