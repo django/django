@@ -643,14 +643,22 @@ def _get_changed_fields(form, changed_data):
             isinstance(label, Promise)
             and isinstance(form, BaseModelForm)
             and field_name in form.base_fields
+            # A label set on the form instance can have the same text.
+            and label is form.base_fields[field_name].label
             and field_name not in form.declared_fields
             and field_name not in (form._meta.labels or {})
         ):
-            # Model fields apply capfirst() to their verbose name. Keep the
-            # original message ID and defer capitalization until display.
-            verbose_name = form.instance._meta.get_field(field_name).verbose_name
-            if label != verbose_name and label == capfirst(verbose_name):
-                label = verbose_name
-                changes.setdefault("capitalized_fields", []).append(index)
+            # Extra form fields may be missing from the model or share
+            # their name with a reverse relation.
+            try:
+                model_field = form.instance._meta.get_field(field_name)
+            except FieldDoesNotExist:
+                model_field = None
+            if isinstance(model_field, models.Field):
+                # Keep the message ID and defer capfirst() until display.
+                verbose_name = model_field.verbose_name
+                if label != verbose_name and label == capfirst(verbose_name):
+                    label = verbose_name
+                    changes.setdefault("capitalized_fields", []).append(index)
         changes["fields"].append(str(label or field_name))
     return changes

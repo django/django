@@ -140,6 +140,35 @@ class LogEntryTests(TestCase):
             [{"changed": {"fields": ["First name", "Last name"]}}],
         )
 
+    def test_logentry_change_message_extra_base_field(self):
+        # An extra field may also share its name with a reverse relation.
+        for name in ("extra", "logentry"):
+            with self.subTest(name=name):
+                UserForm = forms.modelform_factory(User, fields=["username"])
+                UserForm.base_fields[name] = forms.CharField(label=_("Extra field"))
+                form = UserForm({"username": "ada", name: "value"})
+                message = construct_change_message(form, None, add=False)
+                logentry = LogEntry(change_message=json.dumps(message))
+                self.assertEqual(
+                    logentry.get_change_message(), "Changed Username and Extra field."
+                )
+
+    def test_logentry_change_message_label_overridden_in_init(self):
+        class UserForm(forms.ModelForm):
+            class Meta:
+                model = User
+                fields = ["first_name"]
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.fields["first_name"].label = _("First name")
+
+        form = UserForm({"first_name": "Ada"})
+        self.assertEqual(
+            construct_change_message(form, None, add=False),
+            [{"changed": {"fields": ["First name"]}}],
+        )
+
     def test_logentry_change_message_not_json(self):
         """LogEntry.change_message was a string before Django 1.10."""
         logentry = LogEntry(change_message="non-JSON string")
