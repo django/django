@@ -599,6 +599,10 @@ Miscellaneous
   :meth:`~django.contrib.sessions.backends.base.SessionBase.get_expiry_date`
   instead.
 
+* The format of the value hashed to create password reset tokens has changed.
+  Password reset links generated before upgrading to Django 6.2 will no longer
+  work, and users will need to request new ones.
+
 .. _deprecated-features-6.2:
 
 Features deprecated in 6.2
