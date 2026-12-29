@@ -12,9 +12,11 @@ from django.core.validators import EMPTY_VALUES, URLValidator
 from django.db import models, router
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.deletion import Collector
+from django.forms.models import BaseModelForm
 from django.forms.utils import pretty_name
 from django.urls import NoReverseMatch, reverse
 from django.utils import formats, timezone
+from django.utils.functional import Promise
 from django.utils.hashable import make_hashable
 from django.utils.html import format_html
 from django.utils.regex_helper import _lazy_re_compile
@@ -596,10 +598,8 @@ def construct_change_message(form, formsets, add):
             # Deactivate translations while fetching verbose_name for form
             # field labels and using `field_name`, if verbose_name is not
             # provided. Translations will happen later on LogEntry access.
-            changed_field_labels = _get_changed_field_labels_from_form(
-                form, changed_data
-            )
-        change_message.append({"changed": {"fields": changed_field_labels}})
+            changes = _get_changed_fields(form, changed_data)
+        change_message.append({"changed": changes})
     if formsets:
         with translation_override(None):
             for formset in formsets:
@@ -618,9 +618,7 @@ def construct_change_message(form, formsets, add):
                             "changed": {
                                 "name": str(changed_object._meta.verbose_name),
                                 "object": str(changed_object),
-                                "fields": _get_changed_field_labels_from_form(
-                                    formset.forms[0], changed_fields
-                                ),
+                                **_get_changed_fields(formset.forms[0], changed_fields),
                             }
                         }
                     )
@@ -636,12 +634,23 @@ def construct_change_message(form, formsets, add):
     return change_message
 
 
-def _get_changed_field_labels_from_form(form, changed_data):
-    changed_field_labels = []
-    for field_name in changed_data:
-        try:
-            verbose_field_name = form.fields[field_name].label or field_name
-        except KeyError:
-            verbose_field_name = field_name
-        changed_field_labels.append(str(verbose_field_name))
-    return changed_field_labels
+def _get_changed_fields(form, changed_data):
+    changes = {"fields": []}
+    for index, field_name in enumerate(changed_data):
+        field = form.fields.get(field_name)
+        label = field.label if field else None
+        if (
+            isinstance(label, Promise)
+            and isinstance(form, BaseModelForm)
+            and field_name in form.base_fields
+            and field_name not in form.declared_fields
+            and field_name not in (form._meta.labels or {})
+        ):
+            # Model fields apply capfirst() to their verbose name. Keep the
+            # original message ID and defer capitalization until display.
+            verbose_name = form.instance._meta.get_field(field_name).verbose_name
+            if label != verbose_name and label == capfirst(verbose_name):
+                label = verbose_name
+                changes.setdefault("capitalized_fields", []).append(index)
+        changes["fields"].append(str(label or field_name))
+    return changes

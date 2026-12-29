@@ -6,7 +6,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
-from django.utils.text import get_text_list
+from django.utils.text import capfirst, get_text_list
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
@@ -141,28 +141,20 @@ class LogEntry(models.Model):
                         messages.append(gettext("Added."))
 
                 elif "changed" in sub_message:
-                    sub_message["changed"]["fields"] = get_text_list(
-                        [
-                            gettext(field_name)
-                            for field_name in sub_message["changed"]["fields"]
-                        ],
-                        gettext("and"),
-                    )
-                    if "name" in sub_message["changed"]:
-                        sub_message["changed"]["name"] = gettext(
-                            sub_message["changed"]["name"]
-                        )
+                    changed = sub_message["changed"]
+                    fields = [gettext(label) for label in changed["fields"]]
+                    for index in changed.get("capitalized_fields", ()):
+                        fields[index] = capfirst(fields[index])
+                    changed["fields"] = get_text_list(fields, gettext("and"))
+                    if "name" in changed:
+                        changed["name"] = gettext(changed["name"])
                         messages.append(
                             gettext("Changed {fields} for {name} “{object}”.").format(
-                                **sub_message["changed"]
+                                **changed
                             )
                         )
                     else:
-                        messages.append(
-                            gettext("Changed {fields}.").format(
-                                **sub_message["changed"]
-                            )
-                        )
+                        messages.append(gettext("Changed {fields}.").format(**changed))
 
                 elif "deleted" in sub_message:
                     sub_message["deleted"]["name"] = gettext(
