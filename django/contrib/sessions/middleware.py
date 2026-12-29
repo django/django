@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.sessions.backends.base import UpdateError
 from django.contrib.sessions.exceptions import SessionInterrupted
 from django.middleware import MiddlewareMixin
-from django.utils.cache import patch_vary_headers
+from django.utils.cache import add_never_cache_headers, patch_vary_headers
 from django.utils.http import http_date
 
 
@@ -29,6 +29,7 @@ class SessionMiddleware(MiddlewareMixin):
         """
         try:
             accessed = request.session.accessed
+            load_failed = getattr(request.session, "load_failed", False)
             modified = request.session.modified
             empty = request.session.is_empty()
         except AttributeError:
@@ -36,12 +37,19 @@ class SessionMiddleware(MiddlewareMixin):
         # First check if we need to delete this cookie.
         # The session should be deleted only if the session is entirely empty.
         if settings.SESSION_COOKIE_NAME in request.COOKIES and empty:
-            response.delete_cookie(
-                settings.SESSION_COOKIE_NAME,
-                path=settings.SESSION_COOKIE_PATH,
-                domain=settings.SESSION_COOKIE_DOMAIN,
-                samesite=settings.SESSION_COOKIE_SAMESITE,
-            )
+            if load_failed and not modified:
+                # The session couldn't be loaded and may still be in the
+                # session store. Keep the cookie for the session to be
+                # found again, and prevent this response from being cached
+                # for it.
+                add_never_cache_headers(response)
+            else:
+                response.delete_cookie(
+                    settings.SESSION_COOKIE_NAME,
+                    path=settings.SESSION_COOKIE_PATH,
+                    domain=settings.SESSION_COOKIE_DOMAIN,
+                    samesite=settings.SESSION_COOKIE_SAMESITE,
+                )
             need_vary_cookie = True
         else:
             # If the session was accessed, it must be varied on, regardless of

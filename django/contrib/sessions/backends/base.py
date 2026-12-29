@@ -40,6 +40,11 @@ class SessionBase:
     TEST_COOKIE_NAME = "testcookie"
     TEST_COOKIE_VALUE = "worked"
 
+    # Set by a backend when the session couldn't be loaded because of an
+    # error in the session store, as opposed to a session that is missing,
+    # until the session is deleted.
+    load_failed = False
+
     __not_given = object()
 
     def __init__(self, session_key=None):
