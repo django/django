@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
 from django.db.backends.base.operations import BaseDatabaseOperations
@@ -299,6 +300,11 @@ class DatabaseOperations(BaseDatabaseOperations):
         if value is not None:
             value = timezone.make_aware(value, self.connection.timezone)
         return value
+
+    def convert_durationfield_value(self, value, expression, connection):
+        if isinstance(value, Decimal):
+            value = round(value)
+        return super().convert_durationfield_value(value, expression, connection)
 
     def convert_uuidfield_value(self, value, expression, connection):
         if value is not None:
