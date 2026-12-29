@@ -121,6 +121,13 @@ def set_script_prefix(prefix):
     """
     Set the script prefix for the current thread.
     """
+    parsed_prefix = urlsplit(prefix)
+    # urlsplit() doesn't find a host in URLs starting with three slashes, but
+    # browsers do.
+    if parsed_prefix.scheme or parsed_prefix.netloc or prefix.startswith("///"):
+        raise ValueError(
+            f"The script prefix {prefix!r} must not include a URL scheme or host."
+        )
     if not prefix.endswith("/"):
         prefix += "/"
     _prefixes.value = prefix
