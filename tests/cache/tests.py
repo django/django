@@ -647,7 +647,6 @@ class BaseCacheTests:
         self.assertEqual(cache.get("key3"), "sausage")
         self.assertEqual(cache.get("key4"), "lobster bisque")
 
-    @retry()
     def test_forever_timeout(self):
         """
         Passing in None into timeout results in a value that is cached forever
@@ -664,6 +663,8 @@ class BaseCacheTests:
         self.assertEqual(cache.get("key3"), "sausage")
         self.assertEqual(cache.get("key4"), "lobster bisque")
 
+    @retry()
+    def test_touch_forever_timeout(self):
         cache.set("key5", "belgian fries", timeout=1)
         self.assertIs(cache.touch("key5", timeout=None), True)
         time.sleep(2)
