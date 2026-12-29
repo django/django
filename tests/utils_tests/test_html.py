@@ -320,6 +320,11 @@ class TestUtilsHtml(SimpleTestCase):
 
     def test_smart_urlquote(self):
         items = (
+            (r"http://example.com\@other.com", "http://example.com/@other.com"),
+            (r"https://example.com\a\b", "https://example.com/a/b"),
+            (r"HTTP://example.com\path?q=a\b#c\d", "http://example.com/path?q=a%5Cb#c%5Cd"),
+            ("http://example.com/%5Cpath", "http://example.com/%5Cpath"),
+            (r"mailto:a\b", "mailto:a%5Cb"),
             # IDN is encoded as percent-encoded ("quoted") UTF-8 (#36013).
             ("http://öäü.com/", "http://%C3%B6%C3%A4%C3%BC.com/"),
             ("https://faß.example.com", "https://fa%C3%9F.example.com"),

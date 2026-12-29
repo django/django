@@ -250,6 +250,15 @@ def smart_urlquote(url):
         # see also https://bugs.python.org/issue16285
         return quote(segment, safe=RFC3986_SUBDELIMS + RFC3986_GENDELIMS + "~")
 
+    # Browsers treat backslashes as slashes in special URL paths and authorities.
+    # Leave query strings and fragments unchanged.
+    url_before_fragment, fragment_separator, fragment = url.partition("#")
+    url_before_query, query_separator, query = url_before_fragment.partition("?")
+    scheme = url_before_query.lstrip().partition(":")[0].lower()
+    if scheme in {"ftp", "file", "http", "https", "ws", "wss"}:
+        url_before_query = url_before_query.replace("\\", "/")
+        url = f"{url_before_query}{query_separator}{query}{fragment_separator}{fragment}"
+    
     try:
         scheme, netloc, path, query, fragment = urlsplit(url)
     except ValueError:
