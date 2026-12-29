@@ -339,6 +339,10 @@ Tests
   also available on ``AsyncClient``, ``RequestFactory``, and
   ``AsyncRequestFactory``.
 
+* :class:`~django.test.runner.DiscoverRunner` now installs a
+  :func:`threading.excepthook` handler while running tests and reports
+  unhandled exceptions raised in threads as test errors.
+
 URLs
 ~~~~
 
