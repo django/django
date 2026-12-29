@@ -1,5 +1,6 @@
 import io
 import pickle
+import sys
 import threading
 import unittest
 from unittest import mock
@@ -15,13 +16,21 @@ from django.test.runner import (
 )
 
 
+class CustomSystemExit(SystemExit):
+    pass
+
+
+def _run_in_thread(target, name="worker"):
+    thread = threading.Thread(target=target, name=name)
+    thread.start()
+    thread.join()
+
+
 def _run_in_failing_thread(message="boom", name="failing-worker"):
     def target():
         raise ValueError(message)
 
-    thread = threading.Thread(target=target, name=name)
-    thread.start()
-    thread.join()
+    _run_in_thread(target, name=name)
 
 
 def _make_sample_cases():
@@ -76,6 +85,26 @@ def _make_sample_cases():
             self.assertEqual(len(seen), 1)
             self.assertEqual(str(seen[0].exc_value), "handled boom")
 
+    class SystemExitThreadTest(SimpleTestCase):
+        def runTest(self):
+            _run_in_thread(lambda: sys.exit(0), name="sys-exit-worker")
+
+    class NonZeroSystemExitThreadTest(SimpleTestCase):
+        def runTest(self):
+            _run_in_thread(lambda: sys.exit(1), name="sys-exit-nonzero-worker")
+
+    class SystemExitSubclassThreadTest(SimpleTestCase):
+        def runTest(self):
+            def target():
+                raise CustomSystemExit("subclass boom")
+
+            _run_in_thread(target, name="sys-exit-subclass-worker")
+
+    class SystemExitAndErrorThreadTest(SimpleTestCase):
+        def runTest(self):
+            _run_in_thread(lambda: sys.exit(0), name="sys-exit-worker")
+            _run_in_failing_thread("real boom", name="real-worker")
+
     class PassingTest(SimpleTestCase):
         def runTest(self):
             pass
@@ -89,6 +118,10 @@ def _make_sample_cases():
         "setupclass": SetUpClassThreadErrorTest,
         "teardownclass": TearDownClassThreadErrorTest,
         "override": CustomHookOverrideTest,
+        "system_exit": SystemExitThreadTest,
+        "system_exit_nonzero": NonZeroSystemExitThreadTest,
+        "system_exit_subclass": SystemExitSubclassThreadTest,
+        "system_exit_and_error": SystemExitAndErrorThreadTest,
         "passing": PassingTest,
     }
 
@@ -224,6 +257,38 @@ class ThreadExceptionRunnerTests(SimpleTestCase):
         self.assertEqual(result.testsRun, 1)
         self.assertEqual(len(result.errors), 1)
 
+    def test_thread_system_exit_ignored(self):
+        original = threading.excepthook
+        cases = _make_sample_cases()
+        _, result, _ = self._run_suite(
+            [cases["system_exit"](), cases["system_exit_nonzero"]()]
+        )
+        self.assertIs(result.wasSuccessful(), True)
+        self.assertEqual(result.testsRun, 2)
+        self.assertEqual(result.errors, [])
+        self.assertEqual(result.failures, [])
+        self.assertIs(threading.excepthook, original)
+
+    def test_thread_system_exit_subclass_reported_as_error(self):
+        cases = _make_sample_cases()
+        _, result, _ = self._run_suite([cases["system_exit_subclass"]()])
+        self.assertIs(result.wasSuccessful(), False)
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(len(result.failures), 0)
+        tb = result.errors[0][1]
+        self.assertIn("CustomSystemExit: subclass boom", tb)
+        self.assertIn("Unhandled exception in thread sys-exit-subclass-worker", tb)
+
+    def test_thread_system_exit_does_not_mask_real_thread_exception(self):
+        cases = _make_sample_cases()
+        _, result, _ = self._run_suite([cases["system_exit_and_error"]()])
+        self.assertIs(result.wasSuccessful(), False)
+        self.assertEqual(len(result.errors), 1)
+        self.assertEqual(len(result.failures), 0)
+        tb = result.errors[0][1]
+        self.assertIn("ValueError: real boom", tb)
+        self.assertIn("Unhandled exception in thread real-worker", tb)
+
 
 class RemoteThreadExceptionTests(SimpleTestCase):
     def test_remote_test_result_remains_picklable(self):
@@ -266,3 +331,44 @@ class RemoteThreadExceptionTests(SimpleTestCase):
         self.assertEqual(len(replayed.errors), 1)
         self.assertIn("teardownclass boom", replayed.errors[0][1])
         self.assertIsInstance(replayed.errors[0][0], unittest.suite._ErrorHolder)
+
+    def test_remote_runner_ignores_thread_system_exit(self):
+        cases = _make_sample_cases()
+        tests = [cases["system_exit"](), cases["system_exit_nonzero"]()]
+        suite = unittest.TestSuite(tests)
+        remote_result = RemoteTestRunner().run(suite)
+
+        self.assertIs(remote_result.wasSuccessful(), True)
+        event_names = [event[0] for event in remote_result.events]
+        self.assertNotIn("addError", event_names)
+        self.assertEqual(event_names.count("addSuccess"), 2)
+
+        replayed = unittest.TestResult()
+        pts = ParallelTestSuite([suite], processes=2)
+        for event in remote_result.events:
+            pts.handle_event(replayed, tests, event)
+        self.assertIs(replayed.wasSuccessful(), True)
+        self.assertEqual(replayed.errors, [])
+        self.assertEqual(replayed.failures, [])
+
+    def test_remote_runner_records_system_exit_subclass_as_error(self):
+        cases = _make_sample_cases()
+        test = cases["system_exit_subclass"]()
+        suite = unittest.TestSuite([test])
+        remote_result = RemoteTestRunner().run(suite)
+
+        self.assertIs(remote_result.wasSuccessful(), False)
+        event_names = [event[0] for event in remote_result.events]
+        self.assertIn("addError", event_names)
+        self.assertNotIn("addSuccess", event_names)
+
+        replayed = unittest.TestResult()
+        pts = ParallelTestSuite([suite], processes=2)
+        for event in remote_result.events:
+            pts.handle_event(replayed, [test], event)
+        self.assertEqual(len(replayed.errors), 1)
+        self.assertIn("CustomSystemExit: subclass boom", replayed.errors[0][1])
+        self.assertIn(
+            "Unhandled exception in thread sys-exit-subclass-worker",
+            replayed.errors[0][1],
+        )

@@ -79,6 +79,8 @@ class ThreadExceptionTestResultMixin:
         super().__init__(*args, **kwargs)
 
     def _handle_thread_exception(self, args):
+        if args.exc_type is SystemExit:
+            return
         exc_value = args.exc_value if args.exc_value is not None else args.exc_type()
         note = (
             f"Unhandled exception in thread {args.thread.name}"
