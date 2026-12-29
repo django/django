@@ -78,6 +78,8 @@ The query content is available as :attr:`HttpRequest.body
 responses. Conditional request processing with ``ETag`` or ``Last-Modified``
 validators is supported.
 
+See :ref:`query-method-compatibility` for backward-incompatible aspects.
+
 Multiline template tags
 -----------------------
 
@@ -373,6 +375,30 @@ Validators
 Backwards incompatible changes in 6.2
 =====================================
 
+.. _query-method-compatibility:
+
+Impact of HTTP ``QUERY`` method on existing views
+-------------------------------------------------
+
+* Views decorated with :func:`~django.views.decorators.http.require_safe` now
+  also accept the ``QUERY`` method, which :rfc:`RFC 10008 <10008#section-2>`
+  defines as safe and idempotent. Use
+  ``@require_http_methods(["GET", "HEAD"])`` to keep the previous behavior.
+
+* :attr:`View.http_method_names
+  <django.views.generic.base.View.http_method_names>` now includes
+  ``"query"``. Rename any existing attributes or methods named ``query`` on
+  class-based views, or override this attribute to keep the previous behavior.
+
+* :class:`~django.middleware.http.ConditionalGetMiddleware` now computes
+  ``ETag`` headers for, and returns HTTP 304 responses to, conditional
+  ``QUERY`` requests.
+
+* With :setting:`DEBUG` and :setting:`APPEND_SLASH` enabled,
+  :class:`~django.middleware.common.CommonMiddleware` now raises a
+  ``RuntimeError`` for ``QUERY`` requests to a URL without a trailing slash, as
+  it already did for ``DELETE``, ``POST``, ``PUT``, and ``PATCH``.
+
 .. _multiline-template-tags-compatibility:
 
 Multiline template tag parsing
@@ -520,20 +546,6 @@ PostgreSQL 16 and higher.
 
 Miscellaneous
 -------------
-
-* Views decorated with :func:`~django.views.decorators.http.require_safe` now
-  also accept the ``QUERY`` method, which :rfc:`RFC 10008 <10008#section-2>`
-  defines as safe and idempotent. Use ``require_http_methods(["GET", "HEAD"])``
-  to keep the previous behavior.
-
-* :class:`~django.middleware.http.ConditionalGetMiddleware` now computes
-  ``ETag`` headers for, and returns HTTP 304 responses to, conditional
-  ``QUERY`` requests.
-
-* With :setting:`DEBUG` and :setting:`APPEND_SLASH` enabled,
-  :class:`~django.middleware.common.CommonMiddleware` now raises a
-  ``RuntimeError`` for ``QUERY`` requests to a URL without a trailing slash, as
-  it already did for ``DELETE``, ``POST``, ``PUT``, and ``PATCH``.
 
 * To facilitate the deprecation of the ``safe`` parameter of
   :class:`~django.http.JsonResponse`, it now defaults to ``False``, because the
