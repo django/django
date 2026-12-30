@@ -76,7 +76,7 @@ class DeletionTests(TestCase):
         """
         PoetFormSet = modelformset_factory(Poet, fields="__all__", can_delete=True)
         poet = Poet.objects.create(name="test")
-        # One existing untouched and two new unvalid forms
+        # One existing untouched and two new invalid forms
         data = {
             "form-TOTAL_FORMS": "3",
             "form-INITIAL_FORMS": "1",

@@ -698,7 +698,7 @@ class AuthenticationFormTest(TestDataMixin, TestCase):
             "password": " pass ",
         }
         form = AuthenticationForm(None, data)
-        form.is_valid()  # Not necessary to have valid credentails for the test.
+        form.is_valid()  # Not necessary to have valid credentials for the test.
         self.assertEqual(form.cleaned_data["password"], data["password"])
 
     @override_settings(AUTH_USER_MODEL="auth_tests.IntegerUsernameUser")
