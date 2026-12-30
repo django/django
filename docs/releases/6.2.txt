@@ -258,6 +258,9 @@ Forms
   :class:`~django.forms.Textarea` widget. Like other widgets, when set to
   ``"hidden"`` it now renders the ``hidden`` HTML attribute.
 
+* The new ``media_class`` attribute of widgets and forms allows using a
+  subclass of :class:`~django.forms.Media`.
+
 Generic Views
 ~~~~~~~~~~~~~
 
@@ -458,6 +461,9 @@ backends.
 
 * The undocumented ``django.contrib.admin.tests`` module was removed.
 
+* The admin change list now renders all form assets in the ``extrahead`` block.
+  Previously, CSS assets were rendered in the ``extrastyle`` block.
+
 * :meth:`.ModelAdmin.get_deleted_objects` now checks delete permissions for
   related objects that would be deleted, even if their models are not
   registered in the admin. Staff users may need additional model delete
@@ -546,6 +552,10 @@ PostgreSQL 16 and higher.
 
 Miscellaneous
 -------------
+
+* Adding instances of :class:`~django.forms.Media` subclasses, or using the
+  subscript operator on them, now returns an instance of the subclass rather
+  than of ``Media``.
 
 * To facilitate the deprecation of the ``safe`` parameter of
   :class:`~django.http.JsonResponse`, it now defaults to ``False``, because the

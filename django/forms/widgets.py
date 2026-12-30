@@ -138,10 +138,19 @@ class Stylesheet(MediaAsset):
 
 @html_safe
 class Media:
-    def __init__(self, media=None, css=None, js=None):
+    media_types = MEDIA_TYPES
+
+    def __init__(self, media=None, css=None, js=None, **assets):
+        if unknown := assets.keys() - set(self.media_types):
+            raise TypeError("Unknown media types: %s" % ", ".join(sorted(unknown)))
         if media is not None:
             css = getattr(media, "css", {})
             js = getattr(media, "js", [])
+            assets = {
+                name: getattr(media, name, [])
+                for name in self.media_types
+                if name not in MEDIA_TYPES
+            }
         else:
             if css is None:
                 css = {}
@@ -149,6 +158,8 @@ class Media:
                 js = []
         self._css_lists = [self._normalize_css(css)]
         self._js_lists = [self._normalize_js(js)]
+        for name, items in assets.items():
+            setattr(self, f"_{name}_lists", [list(items or [])])
 
     @staticmethod
     def _normalize_js(js):
@@ -182,11 +193,20 @@ class Media:
     def _js(self):
         return self.merge(*self._js_lists)
 
+    def get_assets(self, name):
+        """Return the merged assets of the given media type."""
+        if name not in self.media_types:
+            raise KeyError('Unknown media type "%s"' % name)
+        if name in MEDIA_TYPES:
+            return getattr(self, "_" + name)
+        return self.merge(*getattr(self, f"_{name}_lists", []))
+
     def render(self, *, attrs=None):
         return mark_safe(
             "\n".join(
                 chain.from_iterable(
-                    getattr(self, "render_" + name)(attrs=attrs) for name in MEDIA_TYPES
+                    getattr(self, "render_" + name)(attrs=attrs)
+                    for name in self.media_types
                 )
             )
         )
@@ -229,9 +249,12 @@ class Media:
 
     def __getitem__(self, name):
         """Return a Media object that only contains media of the given type."""
-        if name in MEDIA_TYPES:
-            return Media(**{str(name): getattr(self, "_" + name)})
-        raise KeyError('Unknown media type "%s"' % name)
+        assets = self.get_assets(name)
+        subset = copy.copy(self)
+        for media_type in self.media_types:
+            lists = [assets] if media_type == name else []
+            setattr(subset, f"_{media_type}_lists", lists)
+        return subset
 
     @staticmethod
     def merge(*lists):
@@ -264,15 +287,16 @@ class Media:
     def __add__(self, other):
         if not isinstance(other, Media):
             return NotImplemented
-        combined = Media()
-        combined._css_lists = self._css_lists[:]
-        combined._js_lists = self._js_lists[:]
-        for item in other._css_lists:
-            if item and item not in self._css_lists:
-                combined._css_lists.append(item)
-        for item in other._js_lists:
-            if item and item not in self._js_lists:
-                combined._js_lists.append(item)
+        # Use the most specific class to keep the media types it adds. Copy the
+        # object as the constructor of a subclass may have another signature.
+        combined = copy.copy(other if isinstance(other, type(self)) else self)
+        for name in combined.media_types:
+            attr = f"_{name}_lists"
+            lists = getattr(self, attr, [])
+            new_lists = [
+                item for item in getattr(other, attr, []) if item and item not in lists
+            ]
+            setattr(combined, attr, lists + new_lists)
         return combined
 
 
@@ -288,6 +312,7 @@ def media_property(cls):
         # Get the media definition for this class
         definition = getattr(cls, "Media", None)
         if definition:
+            media_class = getattr(self, "media_class", Media)
             extend = getattr(definition, "extend", True)
             if extend:
                 if extend is True:
@@ -296,8 +321,8 @@ def media_property(cls):
                     m = Media()
                     for medium in extend:
                         m += base[medium]
-                return m + Media(definition)
-            return Media(definition)
+                return m + media_class(definition)
+            return media_class(definition)
         return base
 
     return property(_media)
@@ -322,6 +347,7 @@ class Widget(metaclass=MediaDefiningClass):
     is_localized = False
     is_required = False
     supports_microseconds = True
+    media_class = Media
     use_fieldset = False
 
     def __init__(self, attrs=None):
@@ -1087,7 +1113,7 @@ class MultiWidget(Widget):
         Media for a multiwidget is the combination of all media of the
         subwidgets.
         """
-        media = Media()
+        media = self.media_class()
         for w in self.widgets:
             media += w.media
         return media

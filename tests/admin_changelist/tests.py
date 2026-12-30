@@ -22,12 +22,14 @@ from django.db import DatabaseError, connection
 from django.db.models import F, Field, IntegerField
 from django.db.models.functions import Upper
 from django.db.models.lookups import Contains, Exact
+from django.forms import Media
 from django.template import Context, Template, TemplateSyntaxError
 from django.test import TestCase, override_settings, skipUnlessDBFeature
 from django.test.client import RequestFactory
 from django.test.utils import CaptureQueriesContext, register_lookup
 from django.urls import reverse
 from django.utils import formats
+from django.utils.html import format_html
 
 from .admin import (
     BandAdmin,
@@ -450,6 +452,35 @@ class ChangeListTests(TestCase):
             table_output,
             msg_prefix='Failed to find "name" list_editable field',
         )
+
+    def test_custom_media_type(self):
+        class PreloadMedia(Media):
+            media_types = (*Media.media_types, "preload")
+
+            def render_preload(self, *, attrs=None):
+                return [
+                    format_html('<link rel="modulepreload" href="{}">', path)
+                    for path in self.get_assets("preload")
+                ]
+
+        class PreloadAdmin(admin.ModelAdmin):
+            media_class = PreloadMedia
+
+            class Media:
+                css = {"all": ["/a.css"]}
+                js = ["/a.js"]
+                preload = ["/dep.js"]
+
+        m = PreloadAdmin(Band, custom_site)
+        request = self._mocked_authenticated_request("/band/", self.superuser)
+        response = m.changelist_view(request).render()
+        for tag in [
+            '<link href="/a.css" media="all" rel="stylesheet">',
+            '<script src="/a.js"></script>',
+            '<link rel="modulepreload" href="/dep.js">',
+        ]:
+            with self.subTest(tag=tag):
+                self.assertContains(response, tag, count=1, html=True)
 
     def test_result_list_editable(self):
         """
