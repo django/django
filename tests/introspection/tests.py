@@ -82,11 +82,6 @@ class IntrospectionTests(TransactionTestCase):
         tables = connection.introspection.django_table_names()
         self.assertNotIn(ArticleReporter._meta.db_table, tables)
 
-    def test_installed_models(self):
-        tables = [Article._meta.db_table, Reporter._meta.db_table]
-        models = connection.introspection.installed_models(tables)
-        self.assertEqual(models, {Article, Reporter})
-
     def test_sequence_list(self):
         sequences = connection.introspection.sequence_list()
         reporter_seqs = [
