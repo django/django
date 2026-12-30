@@ -250,7 +250,7 @@ def lang_stats(resources=None, languages=None, verbosity=0):
             p = run(
                 ["msgfmt", "-vc", "-o", "/dev/null", po_path],
                 capture_output=True,
-                env={"LANG": "C"},
+                env={**os.environ, "LC_ALL": "C"},
                 encoding="utf-8",
                 verbosity=verbosity,
             )
