@@ -551,7 +551,7 @@ class KeyTransform(ProcessJSONLHSMixin, Transform):
                 # this long ("ORA-40597: Array subscript too long"). Treat
                 # it as a non-matching index, the same as Oracle itself
                 # treats an in-bounds-length but out-of-bounds index.
-                return "NULL", params
+                return "NULL", ()
         return self._process_as_oracle(lhs, params, connection, key_transforms)
 
     def as_postgresql(self, compiler, connection):
