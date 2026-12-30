@@ -212,6 +212,9 @@ class HasKeyLookup(PostgresOperatorLookup):
                 rhs_key_transforms, include_root=False
             )
             rhs_json_path += self.compile_json_path_final_key(connection, final_key)
+            if connection.vendor == "oracle" and not isinstance(key, KeyTransform):
+                # KeyTransform.preprocess_lhs() already escapes percent signs.
+                rhs_json_path = rhs_json_path.replace("%", "%%")
             yield lhs_sql, lhs_params, lhs_json_path + rhs_json_path
 
     def _combine_sql_parts(self, parts):

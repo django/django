@@ -894,6 +894,9 @@ class TestQuerying(TestCase):
     def test_lookups_special_chars(self):
         test_keys = [
             "CONTROL",
+            "discount%",
+            "100%%",
+            "%s",
             "single'",
             "dollar$",
             "dot.dot",
@@ -922,6 +925,19 @@ class TestQuerying(TestCase):
                 results = NullableJSONModel.objects.filter(condition)
                 with self.subTest(key=key, lookup=lookup):
                     self.assertSequenceEqual(results, [obj])
+
+    def test_has_key_nested_percent(self):
+        obj = NullableJSONModel.objects.create(value={"discount%": {"100%%": 1}})
+        tests = [
+            Q(**{"value__discount%__has_key": "100%%"}),
+            Q(value__has_key=F("value__discount%__100%%")),
+            Q(value__has_key=KeyTransform("100%%", KeyTransform("discount%", "value"))),
+        ]
+        for condition in tests:
+            with self.subTest(condition=condition):
+                self.assertSequenceEqual(
+                    NullableJSONModel.objects.filter(condition), [obj]
+                )
 
     def test_lookups_special_chars_double_quotes(self):
         test_keys = [
