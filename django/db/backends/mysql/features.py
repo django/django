@@ -199,12 +199,6 @@ class DatabaseFeatures(BaseDatabaseFeatures):
         return not self.connection.mysql_is_mariadb
 
     @cached_property
-    def can_introspect_json_field(self):
-        if self.connection.mysql_is_mariadb:
-            return self.can_introspect_check_constraints
-        return True
-
-    @cached_property
     def supports_index_column_ordering(self):
         if self._mysql_storage_engine != "InnoDB":
             return False
