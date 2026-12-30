@@ -125,13 +125,9 @@ class PostGISOperations(BaseSpatialOperations, DatabaseOperations):
 
     Adapter = PostGISAdapter
 
-    collect = geom_func_prefix + "Collect"
-    extent = geom_func_prefix + "Extent"
     extent3d = geom_func_prefix + "3DExtent"
     length3d = geom_func_prefix + "3DLength"
-    makeline = geom_func_prefix + "MakeLine"
     perimeter3d = geom_func_prefix + "3DPerimeter"
-    unionagg = geom_func_prefix + "Union"
 
     gis_operators = {
         "bbcontains": PostGISOperator(op="~", raster=True),
