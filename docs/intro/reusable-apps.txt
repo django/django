@@ -315,7 +315,8 @@ working. We'll now fix this by installing our new ``django-polls`` package.
    solution (see below).
 
 #. To install the package, use pip (you already :ref:`installed it
-   <installing-reusable-apps-prerequisites>`, right?):
+   <installing-reusable-apps-prerequisites>`, right?).
+   Run this command from the directory that contains ``django-polls``.
 
    .. code-block:: shell
 
