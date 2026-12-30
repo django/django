@@ -145,6 +145,12 @@ class DatabaseWrapper(BaseDatabaseWrapper):
             _data_types["UUIDField"] = "uuid"
         return _data_types
 
+    data_type_check_constraints = {
+        "PositiveBigIntegerField": "`%(column)s` >= 0",
+        "PositiveIntegerField": "`%(column)s` >= 0",
+        "PositiveSmallIntegerField": "`%(column)s` >= 0",
+    }
+
     # For these data types MySQL and MariaDB don't support full width database
     # indexes.
     _limited_data_types = (
@@ -382,17 +388,6 @@ class DatabaseWrapper(BaseDatabaseWrapper):
     @cached_property
     def display_name(self):
         return "MariaDB" if self.mysql_is_mariadb else "MySQL"
-
-    @cached_property
-    def data_type_check_constraints(self):
-        if self.features.supports_column_check_constraints:
-            check_constraints = {
-                "PositiveBigIntegerField": "`%(column)s` >= 0",
-                "PositiveIntegerField": "`%(column)s` >= 0",
-                "PositiveSmallIntegerField": "`%(column)s` >= 0",
-            }
-            return check_constraints
-        return {}
 
     @cached_property
     def mysql_server_data(self):

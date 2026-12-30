@@ -386,10 +386,7 @@ class DatabaseOperations(BaseDatabaseOperations):
         return super().insert_statement(on_conflict=on_conflict)
 
     def on_conflict_suffix_sql(self, fields, on_conflict, update_fields, unique_fields):
-        if (
-            on_conflict == OnConflict.UPDATE
-            and self.connection.features.supports_update_conflicts_with_target
-        ):
+        if on_conflict == OnConflict.UPDATE:
             return "ON CONFLICT(%s) DO UPDATE SET %s" % (
                 ", ".join(map(self.quote_name, unique_fields)),
                 ", ".join(
