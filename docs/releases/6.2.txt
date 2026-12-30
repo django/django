@@ -446,6 +446,9 @@ backends.
 * The ``DatabaseFeatures.only_supports_unbounded_with_preceding_and_following``
   attribute is removed.
 
+* The unused ``BaseDatabaseSchemaEditor.alter_db_tablespace()`` method and
+  ``sql_retablespace_table`` attribute are removed.
+
 :mod:`django.contrib.admin`
 ---------------------------
 

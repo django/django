@@ -88,7 +88,6 @@ class BaseDatabaseSchemaEditor:
     # Overrideable SQL templates
     sql_create_table = "CREATE TABLE %(table)s (%(definition)s)"
     sql_rename_table = "ALTER TABLE %(old_table)s RENAME TO %(new_table)s"
-    sql_retablespace_table = "ALTER TABLE %(table)s SET TABLESPACE %(new_tablespace)s"
     sql_delete_table = "DROP TABLE %(table)s CASCADE"
 
     sql_create_column = "ALTER TABLE %(table)s ADD COLUMN %(column)s %(definition)s"
@@ -747,17 +746,6 @@ class BaseDatabaseSchemaEditor:
                     "comment": self.quote_value(new_db_table_comment or ""),
                 }
             )
-
-    def alter_db_tablespace(self, model, old_db_tablespace, new_db_tablespace):
-        """Move a model's table between tablespaces."""
-        self.execute(
-            self.sql_retablespace_table
-            % {
-                "table": self.quote_name(model._meta.db_table),
-                "old_tablespace": self.quote_name(old_db_tablespace),
-                "new_tablespace": self.quote_name(new_db_tablespace),
-            }
-        )
 
     def add_field(self, model, field):
         """
