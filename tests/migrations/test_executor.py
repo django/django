@@ -152,6 +152,7 @@ class ExecutorTests(MigrationTestBase):
         """
         Applying a non-atomic migration works as expected.
         """
+        self.add_table_cleanup("migrations_book", "migrations_publisher")
         executor = MigrationExecutor(connection)
         with self.assertRaisesMessage(RuntimeError, "Abort migration"):
             executor.migrate([("migrations", "0001_initial")])
@@ -172,6 +173,7 @@ class ExecutorTests(MigrationTestBase):
         An atomic operation is properly rolled back inside a non-atomic
         migration.
         """
+        self.add_table_cleanup("migrations_editor")
         executor = MigrationExecutor(connection)
         with self.assertRaisesMessage(RuntimeError, "Abort migration"):
             executor.migrate([("migrations", "0001_initial")])

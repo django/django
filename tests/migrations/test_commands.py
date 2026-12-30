@@ -3091,6 +3091,7 @@ class SquashMigrationsTests(MigrationTestBase):
         Replacement migrations are partially applied. Then we squash again and
         verify that only unapplied migrations will be applied by "migrate".
         """
+        self.add_table_cleanup("migrations_mymodel1", "migrations_mymodel2")
         out = io.StringIO()
 
         with self.temporary_migration_module(
