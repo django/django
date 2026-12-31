@@ -76,13 +76,13 @@ class ForTagTests(SimpleTestCase):
 
     @setup(
         {
-            "for-generator": "{% for val in values %}"
+            "for-tag-generator": "{% for val in values %}"
             "{{ val }}{% if not forloop.last %}, {% endif %}{% endfor %}"
         }
     )
     def test_forloop_last_with_generator(self):
         values = (i for i in range(1, 4))
-        output = self.engine.render_to_string("for-generator", {"values": values})
+        output = self.engine.render_to_string("for-tag-generator", {"values": values})
         self.assertEqual(output, "1, 2, 3")
 
     @setup(
