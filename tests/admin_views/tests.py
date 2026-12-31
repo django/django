@@ -9773,7 +9773,9 @@ class AdminDeleteSelectedFieldLimitTest(TestCase):
 
     @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=10)
     def test_delete_selected_refused_when_selection_exceeds_field_limit(self):
-        persons = Person.objects.bulk_create(
+        # bulk_create() doesn't set primary keys on every backend, so read
+        # them back from the database.
+        Person.objects.bulk_create(
             [Person(name="Person %d" % i, gender=1) for i in range(20)]
         )
         response = self.client.post(
@@ -9785,7 +9787,9 @@ class AdminDeleteSelectedFieldLimitTest(TestCase):
                 # Only the visible page is posted; select_across widens it to
                 # the whole queryset, which is what the confirmation form
                 # would then have to post field by field.
-                "_selected_action": [str(person.pk) for person in persons[:2]],
+                "_selected_action": [
+                    str(pk) for pk in Person.objects.values_list("pk", flat=True)[:2]
+                ],
             },
             follow=True,
         )
@@ -9798,7 +9802,9 @@ class AdminDeleteSelectedFieldLimitTest(TestCase):
 
     @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=10)
     def test_delete_selected_under_field_limit_still_confirms(self):
-        persons = Person.objects.bulk_create(
+        # bulk_create() doesn't set primary keys on every backend, so read
+        # them back from the database.
+        Person.objects.bulk_create(
             [Person(name="Person %d" % i, gender=1) for i in range(4)]
         )
         response = self.client.post(
@@ -9806,7 +9812,9 @@ class AdminDeleteSelectedFieldLimitTest(TestCase):
             {
                 "index": 0,
                 "action": ["delete_selected"],
-                "_selected_action": [str(person.pk) for person in persons],
+                "_selected_action": [
+                    str(pk) for pk in Person.objects.values_list("pk", flat=True)
+                ],
             },
         )
         self.assertTemplateUsed(response, "admin/delete_selected_confirmation.html")
