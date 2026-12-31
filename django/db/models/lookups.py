@@ -69,7 +69,7 @@ class Lookup(Expression):
                 value = value.resolve_expression(compiler.query)
                 sql, sql_params = compiler.compile(value)
                 sqls.append(sql)
-                sqls_params.extend(sql_params)
+                sqls_params.append(sql_params)
         else:
             _, params = self.get_db_prep_lookup(rhs, connection)
             sqls, sqls_params = ["%s"] * len(params), params
@@ -353,6 +353,14 @@ class FieldGetDbPrepValueIterableMixin(FieldGetDbPrepValueMixin):
                 for sql, param in zip(*pre_processed, strict=True)
             )
         )
+        new_params_list = []
+        for p in params:
+            unpacked = []
+            if len(p) == 1 and isinstance(p[0], tuple):
+                unpacked.extend(p[0])
+                p = unpacked
+            new_params_list.append(p)
+        params = tuple(new_params_list)
         params = itertools.chain.from_iterable(params)
         return sql, tuple(params)
 

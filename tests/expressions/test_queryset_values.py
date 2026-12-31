@@ -113,16 +113,13 @@ class ValuesExpressionsTests(TestCase):
             qs = JSONFieldModel.objects.filter(
                 name__firstchar__in=["this", "that"]
             ).values(user_query_field, "name")
-            # This query should work, but currently it trips on a ValueError
-            # via zip(..., strict=True) to prevent a parameter deficit.
-            with self.assertRaises(ValueError):
-                self.assertCountEqual(
-                    qs,
-                    [
-                        {user_query_field: None, "name": "this"},
-                        {user_query_field: None, "name": "that"},
-                    ],
-                )
+            self.assertCountEqual(
+                qs,
+                [
+                    {user_query_field: None, "name": "this"},
+                    {user_query_field: None, "name": "that"},
+                ],
+            )
 
     def test_values_expression_group_by(self):
         # values() applies annotate() first, so values selected are grouped by
