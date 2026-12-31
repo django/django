@@ -15,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from io import StringIO
+from pathlib import Path
 from unittest import mock
 
 from user_commands.utils import AssertFormatterFailureCaughtContext
@@ -42,6 +43,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from django.test import LiveServerTestCase, SimpleTestCase, TestCase, override_settings
 from django.test.utils import captured_stderr, captured_stdout
 from django.urls import path
+from django.utils._os import symlinks_supported
 from django.utils.version import PY313, PY314, get_docs_version
 from django.views.static import serve
 
@@ -2609,6 +2611,38 @@ class ExecuteFromCommandLine(SimpleTestCase):
                         execute_from_command_line([command] + args)
                 self.assertIn(f"usage: {command} shell", out.getvalue())
                 self.assertEqual(err.getvalue(), "")
+
+
+class TemplateCommandTests(AdminScriptTestCase):
+    def test_destination_is_file(self):
+        target = Path(self.test_dir, "destination")
+        target.write_bytes(b"keep me")
+        for command in ("startproject", "startapp"):
+            with self.subTest(command=command):
+                out, err = self.run_django_admin([command, "example", target.name])
+                self.assertNoOutput(out)
+                self.assertEqual(err, f"CommandError: '{target}' is not a directory.\n")
+                self.assertEqual(target.read_bytes(), b"keep me")
+
+    @unittest.skipUnless(symlinks_supported(), "Symlinks are not supported.")
+    def test_destination_is_symlink_to_file(self):
+        original = Path(self.test_dir, "original")
+        original.write_bytes(b"keep me")
+        target = Path(self.test_dir, "destination")
+        target.symlink_to(original)
+        out, err = self.run_django_admin(["startproject", "example", target.name])
+        self.assertNoOutput(out)
+        self.assertEqual(err, f"CommandError: '{target}' is not a directory.\n")
+        self.assertTrue(target.is_symlink())
+        self.assertEqual(original.read_bytes(), b"keep me")
+
+    def test_destination_parent_is_file(self):
+        parent = Path(self.test_dir, "parent")
+        parent.write_bytes(b"keep me")
+        out, err = self.run_django_admin(["startapp", "example", "parent/destination"])
+        self.assertNoOutput(out)
+        self.assertRegex(err, "^CommandError: ")
+        self.assertEqual(parent.read_bytes(), b"keep me")
 
 
 @override_settings(ROOT_URLCONF="admin_scripts.urls")
