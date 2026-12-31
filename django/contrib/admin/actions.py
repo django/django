@@ -2,6 +2,7 @@
 Built-in, globally-available admin actions.
 """
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.admin import helpers
 from django.contrib.admin.decorators import action
@@ -58,6 +59,23 @@ def delete_selected(modeladmin, request, queryset):
         return None
 
     objects_name = model_ngettext(queryset)
+
+    # The confirmation form posts one hidden field per object, so a selection
+    # larger than the request field limit can never be confirmed.
+    field_limit = settings.DATA_UPLOAD_MAX_NUMBER_FIELDS
+    if field_limit is not None and len(queryset) + 3 > field_limit:
+        modeladmin.message_user(
+            request,
+            _(
+                "The %(count)d selected objects are too many to confirm in a "
+                "single request, because the confirmation form sends one field "
+                "per object and DATA_UPLOAD_MAX_NUMBER_FIELDS is %(limit)d. "
+                "Select fewer objects and try again."
+            )
+            % {"count": len(queryset), "limit": field_limit},
+            messages.ERROR,
+        )
+        return None
 
     if perms_needed or protected:
         title = _("Cannot delete %(name)s") % {"name": objects_name}

@@ -9758,3 +9758,56 @@ class AdminSiteFinalCatchAllPatternTests(TestCase):
         response = self.client.get(unknown_url)
         # Does not redirect to the admin login.
         self.assertEqual(response.status_code, 404)
+
+
+@override_settings(ROOT_URLCONF="admin_views.urls", USE_I18N=True, LANGUAGE_CODE="en")
+class AdminDeleteSelectedFieldLimitTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            username="super", email="super@example.com", password="secret"
+        )
+
+    def setUp(self):
+        self.client.force_login(self.superuser)
+
+    @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=10)
+    def test_delete_selected_refused_when_selection_exceeds_field_limit(self):
+        persons = Person.objects.bulk_create(
+            [Person(name="Person %d" % i, gender=1) for i in range(20)]
+        )
+        response = self.client.post(
+            reverse("admin:admin_views_person_changelist"),
+            {
+                "index": 0,
+                "action": ["delete_selected"],
+                "select_across": "1",
+                # Only the visible page is posted; select_across widens it to
+                # the whole queryset, which is what the confirmation form
+                # would then have to post field by field.
+                "_selected_action": [str(person.pk) for person in persons[:2]],
+            },
+            follow=True,
+        )
+        self.assertEqual(Person.objects.count(), 20)
+        self.assertContains(response, "Select fewer objects and try again.")
+        self.assertContains(
+            response,
+            "The 20 selected objects are too many to confirm in a single request",
+        )
+
+    @override_settings(DATA_UPLOAD_MAX_NUMBER_FIELDS=10)
+    def test_delete_selected_under_field_limit_still_confirms(self):
+        persons = Person.objects.bulk_create(
+            [Person(name="Person %d" % i, gender=1) for i in range(4)]
+        )
+        response = self.client.post(
+            reverse("admin:admin_views_person_changelist"),
+            {
+                "index": 0,
+                "action": ["delete_selected"],
+                "_selected_action": [str(person.pk) for person in persons],
+            },
+        )
+        self.assertTemplateUsed(response, "admin/delete_selected_confirmation.html")
+        self.assertEqual(Person.objects.count(), 4)
