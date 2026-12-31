@@ -1,7 +1,10 @@
 "Functions that help with dynamically creating decorators for views."
 
+from contextvars import ContextVar
 from functools import partial, update_wrapper, wraps
-from inspect import iscoroutinefunction, markcoroutinefunction
+from inspect import iscoroutinefunction, isfunction, markcoroutinefunction
+
+from asgiref.sync import async_to_sync, sync_to_async
 
 
 class classonlymethod(classmethod):
@@ -120,11 +123,125 @@ def decorator_from_middleware(middleware_class):
     return make_middleware_decorator(middleware_class)()
 
 
+def _is_new_style_middleware(middleware_class):
+    if isfunction(middleware_class):
+        return True
+
+    if not isinstance(middleware_class, type):
+        return False
+
+    hooks = (
+        "process_request",
+        "process_response",
+        "process_exception",
+        "process_template_response",
+    )
+
+    if any(hasattr(middleware_class, hook) for hook in hooks):
+        return False
+
+    return any("__call__" in cls.__dict__ for cls in middleware_class.__mro__)
+
+
 def make_middleware_decorator(middleware_class):
     def _make_decorator(*m_args, **m_kwargs):
         def _decorator(view_func):
-            middleware = middleware_class(view_func, *m_args, **m_kwargs)
+            if _is_new_style_middleware(middleware_class):
+                view_is_async = iscoroutinefunction(view_func)
+                sync_capable = getattr(middleware_class, "sync_capable", True)
+                async_capable = getattr(middleware_class, "async_capable", False)
 
+                if not sync_capable and not async_capable:
+                    raise ValueError("Middleware must support sync or async execution.")
+
+                middleware_is_async = async_capable and (
+                    view_is_async or not sync_capable
+                )
+
+                adapted_view = view_func
+
+                if middleware_is_async and not view_is_async:
+                    adapted_view = sync_to_async(view_func, thread_sensitive=True)
+                elif not middleware_is_async and view_is_async:
+                    adapted_view = async_to_sync(view_func)
+
+                view_args = ContextVar("view_args")
+                process_view = None
+
+                if middleware_is_async:
+
+                    async def get_response(request, *args, **kwargs):
+                        if not legacy and not (args or kwargs):
+                            args, kwargs = view_args.get()
+                        if process_view is not None:
+                            result = await process_view(
+                                request, view_func, args, kwargs
+                            )
+                            if result is not None:
+                                return result
+                        return await adapted_view(request, *args, **kwargs)
+
+                else:
+
+                    def get_response(request, *args, **kwargs):
+                        if not legacy and not (args or kwargs):
+                            args, kwargs = view_args.get()
+                        if process_view is not None:
+                            result = process_view(request, view_func, args, kwargs)
+                            if result is not None:
+                                return result
+                        return adapted_view(request, *args, **kwargs)
+
+                middleware_instance = middleware_class(
+                    get_response, *m_args, **m_kwargs
+                )
+
+                legacy = not callable(middleware_instance)
+                if legacy:
+                    middleware_instance = _wrap_legacy_middleware(
+                        adapted_view, middleware_instance
+                    )
+                else:
+                    process_view = getattr(middleware_instance, "process_view", None)
+                    if process_view is not None:
+                        hook_is_async = iscoroutinefunction(process_view)
+                        if middleware_is_async and not hook_is_async:
+                            process_view = sync_to_async(
+                                process_view, thread_sensitive=True
+                            )
+                        elif not middleware_is_async and hook_is_async:
+                            process_view = async_to_sync(process_view)
+                if middleware_is_async:
+
+                    async def _async_wrapper(request, *args, **kwargs):
+                        token = view_args.set((args, kwargs))
+                        try:
+                            return await middleware_instance(request)
+                        finally:
+                            view_args.reset(token)
+
+                    wrapper = _async_wrapper
+                    if not view_is_async:
+                        wrapper = async_to_sync(wrapper)
+
+                else:
+
+                    def _sync_wrapper(request, *args, **kwargs):
+                        token = view_args.set((args, kwargs))
+                        try:
+                            return middleware_instance(request)
+                        finally:
+                            view_args.reset(token)
+
+                    wrapper = _sync_wrapper
+                    if view_is_async:
+                        wrapper = sync_to_async(wrapper, thread_sensitive=True)
+
+                return wraps(view_func)(wrapper)
+            middleware = middleware_class(view_func, *m_args, **m_kwargs)
+            return _wrap_legacy_middleware(view_func, middleware)
+
+        def _wrap_legacy_middleware(view_func, middleware):
             def _pre_process_request(request, *args, **kwargs):
                 if hasattr(middleware, "process_request"):
                     result = middleware.process_request(request)

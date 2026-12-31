@@ -356,6 +356,10 @@ Utilities
 * The new :func:`django.utils.asyncio.maybe_aclosing` returns a context manager
   that calls ``aclose()`` on a caller-provided iterator only if it defines one.
 
+* :func:`~django.utils.decorators.decorator_from_middleware` and
+  :func:`~django.utils.decorators.decorator_from_middleware_with_args`
+  now support callable middleware.
+
 * ...
 
 Validators
