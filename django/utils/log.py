@@ -79,6 +79,14 @@ def configure_logging(logging_config, logging_settings):
             logging_config_func(logging_settings)
 
 
+# Maps each character that str.splitlines() treats as a line break to its
+# escaped form, e.g. "\n" to "\\n" and "\u2028" to "\\u2028".
+_LINE_BREAK_ESCAPES = {
+    ord(char): char.encode("unicode_escape").decode()
+    for char in "\n\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+}
+
+
 class AdminEmailHandler(logging.Handler):
     """An exception log handler that emails log entries to site admins.
 
@@ -179,9 +187,10 @@ class AdminEmailHandler(logging.Handler):
 
     def format_subject(self, subject):
         """
-        Escape CR and LF characters.
+        Escape CR, LF, and other characters that str.splitlines() treats as
+        line breaks, since email headers can't contain them.
         """
-        return subject.replace("\n", "\\n").replace("\r", "\\r")
+        return subject.translate(_LINE_BREAK_ESCAPES)
 
 
 class CallbackFilter(logging.Filter):

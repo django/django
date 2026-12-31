@@ -411,6 +411,36 @@ class AdminEmailHandlerTest(SimpleTestCase):
         self.assertNotIn("\r", mail.outbox[0].subject)
         self.assertEqual(mail.outbox[0].subject, expected_subject)
 
+    @override_settings(
+        ADMINS=["admin@example.com"],
+        EMAIL_SUBJECT_PREFIX="",
+        DEBUG=False,
+    )
+    def test_subject_accepts_other_line_breaks(self):
+        """
+        Other characters that str.splitlines() treats as line breaks are
+        escaped too, since email headers can't contain them.
+        """
+        tests = [
+            ("\x0b", "\\x0b"),
+            ("\x0c", "\\x0c"),
+            ("\x1c", "\\x1c"),
+            ("\x1d", "\\x1d"),
+            ("\x1e", "\\x1e"),
+            ("\x85", "\\x85"),
+            ("\u2028", "\\u2028"),
+            ("\u2029", "\\u2029"),
+        ]
+        for char, escaped in tests:
+            with self.subTest(char=char):
+                mail.outbox = []
+                self.logger.error(f"Message {char} with a line break")
+                self.assertEqual(len(mail.outbox), 1)
+                self.assertEqual(
+                    mail.outbox[0].subject,
+                    f"ERROR: Message {escaped} with a line break",
+                )
+
     # RemovedInDjango2028Warning.
     @override_settings(ADMINS=["admin@example.com"])
     @ignore_no_default_mailer_warning()
