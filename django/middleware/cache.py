@@ -96,17 +96,19 @@ class UpdateCacheMiddleware(MiddlewareMixin):
         if response.streaming or response.status_code not in (200, 304):
             return response
 
-        # Don't cache responses that set a user-specific (and maybe security
-        # sensitive) cookie while varying on Cookie.
-        if response.cookies and has_vary_header(response, "Cookie"):
-            return response
-
         # Don't cache responses when the Cache-Control header is set to
         # private, no-cache, or no-store. Qualified forms like
         # `private="Set-Cookie"` reduce to their directive name and match too.
         cache_control_parts = set(
             split_directive_names(response.get("Cache-Control", ""))
         )
+
+        # Don't cache responses that set cookies in this shared cache,
+        # unless explicitly marked public: a cached Set-Cookie would be
+        # replayed to other visitors. Varying on Cookie doesn't help,
+        # since the stored response still carries the cookie value.
+        if response.cookies and "public" not in cache_control_parts:
+            return response
         if cache_control_parts.intersection({"private", "no-cache", "no-store"}):
             return response
 

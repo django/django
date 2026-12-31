@@ -1115,6 +1115,9 @@ class BaseCacheTests:
         def get_response(req):
             response = HttpResponse(content)
             response.set_cookie("foo", "bar")
+            # Cookie-setting responses are only cached when explicitly
+            # marked public.
+            response.headers["Cache-Control"] = "public"
             return response
 
         update_middleware = UpdateCacheMiddleware(get_response)
@@ -2357,6 +2360,25 @@ class CacheUtils(SimpleTestCase):
                 response.headers["Cache-Control"] = header_value
                 self.assertEqual(get_max_age(response), expected)
 
+    def test_get_max_age_s_maxage_and_duplicates(self):
+        tests = [
+            ("max-age=600, s-maxage=0", 0),
+            ("s-maxage=60, max-age=600", 60),
+            ("max-age=600, max-age=0", 0),
+            ("max-age=0, max-age=600", 0),
+            ("s-maxage=600, s-maxage=60, max-age=0", 60),
+            # An invalid s-maxage is ignored, falling back to max-age.
+            ("s-maxage=invalid, max-age=600", 600),
+            # Negative values are returned as-is, like max-age.
+            ("s-maxage=-1", -1),
+            ("s-maxage=-1, max-age=600", -1),
+        ]
+        for header_value, expected in tests:
+            with self.subTest(header_value=header_value):
+                response = HttpResponse()
+                response.headers["Cache-Control"] = header_value
+                self.assertEqual(get_max_age(response), expected)
+
     def test_get_cache_key(self):
         request = self.factory.get(self.path)
         response = HttpResponse()
@@ -3303,6 +3325,37 @@ class CacheMiddlewareTest(SimpleTestCase):
 
         # The response refreshed an existing cookie so it must not be cached.
         self.assertIsNone(cache_middleware.process_request(request))
+
+    def test_cookie_without_vary_not_cached(self):
+        """
+        A response that sets a cookie without Vary: Cookie (or an explicit
+        public directive) is not cached, so the Set-Cookie isn't replayed
+        to other visitors from the shared cache.
+        """
+
+        def cookie_view(request):
+            response = HttpResponse("content")
+            response.set_cookie("session", "secret")
+            return response
+
+        request = self.factory.get("/view/")
+        cache_middleware = CacheMiddleware(cookie_view)
+        self.assertIsNone(cache_middleware.process_request(request))
+        cache_middleware(request)
+        self.assertIsNone(cache_middleware.process_request(request))
+
+    def test_public_cookie_cached(self):
+        def cookie_view(request):
+            response = HttpResponse("content")
+            response.set_cookie("theme", "dark")
+            response.headers["Cache-Control"] = "public"
+            return response
+
+        request = self.factory.get("/view/")
+        cache_middleware = CacheMiddleware(cookie_view)
+        self.assertIsNone(cache_middleware.process_request(request))
+        cache_middleware(request)
+        self.assertIsNotNone(cache_middleware.process_request(request))
 
     def test_304_response_has_http_caching_headers_but_not_cached(self):
         original_view = mock.Mock(return_value=HttpResponseNotModified())

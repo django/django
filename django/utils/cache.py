@@ -105,18 +105,27 @@ def patch_cache_control(response, **kwargs):
 
 def get_max_age(response):
     """
-    Return the max-age from the response Cache-Control header as an integer,
+    Return the s-maxage (or max-age) from the response Cache-Control
+    header as an integer,
     or None if it wasn't found or wasn't an integer.
     """
     if not response.has_header("Cache-Control"):
         return
-    cc = dict(
-        _to_tuple(el) for el in split_header_value(response.headers["Cache-Control"])
-    )
-    try:
-        return int(cc["max-age"])
-    except (ValueError, TypeError, KeyError):
-        pass
+    # This is a shared cache, so s-maxage takes precedence over max-age
+    # (RFC 9111, Section 5.2.2.10). For duplicate directives, use the
+    # most restrictive (smallest) value.
+    values = {}
+    for el in split_header_value(response.headers["Cache-Control"]):
+        name, value = _to_tuple(el)
+        if name in ("max-age", "s-maxage"):
+            try:
+                value = int(value)
+            except (ValueError, TypeError):
+                continue
+            values.setdefault(name, []).append(value)
+    for name in ("s-maxage", "max-age"):
+        if name in values:
+            return min(values[name])
 
 
 def set_response_etag(response):
