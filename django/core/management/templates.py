@@ -1,4 +1,5 @@
 import argparse
+import keyword
 import mimetypes
 import os
 import posixpath
@@ -268,8 +269,8 @@ class TemplateCommand(BaseCommand):
                     app=self.app_or_project,
                 )
             )
-        # Check it's a valid directory name.
-        if not name.isidentifier():
+        # Names must be identifiers and cannot be Python keywords.
+        if not name.isidentifier() or keyword.iskeyword(name):
             raise CommandError(
                 "'{name}' is not a valid {app} {type}. Please make sure the "
                 "{type} is a valid identifier.".format(

@@ -2652,7 +2652,7 @@ class StartProject(LiveServerTestCase, AdminScriptTestCase):
         """
         Make sure the startproject management command validates a project name
         """
-        for bad_name in ("7testproject", "../testproject"):
+        for bad_name in ("7testproject", "../testproject", "class"):
             with self.subTest(project_name=bad_name):
                 args = ["startproject", bad_name]
                 testproject_dir = os.path.join(self.test_dir, bad_name)
@@ -3118,7 +3118,7 @@ class StartProject(LiveServerTestCase, AdminScriptTestCase):
 class StartApp(AdminScriptTestCase):
     def test_invalid_name(self):
         """startapp validates that app name is a valid Python identifier."""
-        for bad_name in ("7testproject", "../testproject"):
+        for bad_name in ("7testproject", "../testproject", "class"):
             with self.subTest(app_name=bad_name):
                 args = ["startapp", bad_name]
                 testproject_dir = os.path.join(self.test_dir, bad_name)
@@ -3152,6 +3152,7 @@ class StartApp(AdminScriptTestCase):
     def test_invalid_target_name(self):
         for bad_target in (
             "invalid.dir_name",
+            "class",
             "7invalid_dir_name",
             ".invalid_dir_name",
         ):
