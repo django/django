@@ -457,6 +457,17 @@ class CheckSecretKeyTest(SimpleTestCase):
         )
         self.assertEqual(base.check_secret_key(None), [base.W009])
 
+    @override_settings(SECRET_KEY=bytes(range(192, 256)))
+    def test_okay_secret_key_bytes(self):
+        self.assertEqual(base.check_secret_key(None), [])
+
+    @override_settings(
+        SECRET_KEY=base.SECRET_KEY_INSECURE_PREFIX.encode("ascii")
+        + bytes(range(192, 256))
+    )
+    def test_insecure_secret_key_bytes(self):
+        self.assertEqual(base.check_secret_key(None), [base.W009])
+
 
 class CheckSecretKeyFallbacksTest(SimpleTestCase):
     @override_settings(SECRET_KEY_FALLBACKS=[("abcdefghijklmnopqrstuvwx" * 2) + "ab"])
@@ -550,6 +561,21 @@ class CheckSecretKeyFallbacksTest(SimpleTestCase):
                 Warning(base.W025.msg % "SECRET_KEY_FALLBACKS[1]", id=base.W025.id),
                 Warning(base.W025.msg % "SECRET_KEY_FALLBACKS[2]", id=base.W025.id),
             ],
+        )
+
+    @override_settings(SECRET_KEY_FALLBACKS=[bytes(range(192, 256))])
+    def test_okay_secret_key_fallbacks_bytes(self):
+        self.assertEqual(base.check_secret_key_fallbacks(None), [])
+
+    @override_settings(
+        SECRET_KEY_FALLBACKS=[
+            base.SECRET_KEY_INSECURE_PREFIX.encode("ascii") + bytes(range(192, 256))
+        ]
+    )
+    def test_insecure_secret_key_fallbacks_bytes(self):
+        self.assertEqual(
+            base.check_secret_key_fallbacks(None),
+            [Warning(base.W025.msg % "SECRET_KEY_FALLBACKS[0]", id=base.W025.id)],
         )
 
 

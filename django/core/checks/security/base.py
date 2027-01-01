@@ -239,10 +239,13 @@ def check_ssl_redirect(app_configs, **kwargs):
 
 
 def _check_secret_key(secret_key):
+    prefix = SECRET_KEY_INSECURE_PREFIX
+    if isinstance(secret_key, bytes):
+        prefix = prefix.encode("ascii")
     return (
         len(set(secret_key)) >= SECRET_KEY_MIN_UNIQUE_CHARACTERS
         and len(secret_key) >= SECRET_KEY_MIN_LENGTH
-        and not secret_key.startswith(SECRET_KEY_INSECURE_PREFIX)
+        and not secret_key.startswith(prefix)
     )
 
 
