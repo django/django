@@ -138,6 +138,14 @@ All attributes should be considered read-only, unless stated otherwise.
     ``enctype="multipart/form-data"``. Otherwise, ``FILES`` will be a blank
     dictionary-like object.
 
+    For a multipart part to appear in ``FILES``, its ``Content-Disposition``
+    header must supply a ``name`` and a nonempty ``filename``.
+
+    .. versionchanged:: 6.2
+
+        :rfc:`2231` extended parameters, such as ``name*`` and ``filename*``,
+        in multipart ``Content-Disposition`` headers are ignored.
+
 .. attribute:: HttpRequest.META
 
     A dictionary containing all available HTTP headers. Available headers
