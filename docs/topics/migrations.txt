@@ -723,6 +723,53 @@ added a dependency that specifies the last migration of ``app2``::
             migrations.RunPython(move_m1),
         ]
 
+
+.. note::
+
+    Migration dependencies do not ensure that data created by
+    :data:`~django.db.models.signals.post_migrate` handlers is available.
+    This signal is sent after the :cli:`migrate` command finishes
+    running migrations, rather than after each individual migration.
+
+    For example, :mod:`django.contrib.auth` creates model permissions in a
+    ``post_migrate`` handler. A data migration cannot assume that these
+    permissions already exist, particularly when migrating a new database,
+    even if it depends on the migrations of the ``auth`` app.
+
+    To create data that depends on these permissions, use a
+    ``post_migrate`` receiver instead of a data migration. Register the
+    receiver in the ``ready()`` method of an app that has a ``models``
+    module and is listed after ``django.contrib.auth`` and
+    ``django.contrib.admin`` in :setting:`INSTALLED_APPS`. This ensures
+    that the admin permissions have been created before the receiver runs.
+    For example::
+
+        from django.apps import AppConfig
+        from django.db.models.signals import post_migrate
+
+
+        def create_spam_group(sender, apps, using, **kwargs):
+            Group = apps.get_model("auth", "Group")
+            Permission = apps.get_model("auth", "Permission")
+            permission = Permission.objects.using(using).get(
+                content_type__app_label="admin",
+                codename="view_logentry",
+            )
+            group, _ = Group.objects.using(using).get_or_create(name="spam_user_group")
+            group.permissions.add(permission)
+
+
+        class MyAppConfig(AppConfig):
+            name = "myapp"
+
+            def ready(self):
+                post_migrate.connect(
+                    create_spam_group,
+                    sender=self,
+                    dispatch_uid="myapp.create_spam_group",
+                )
+
+
 More advanced migrations
 ------------------------
 
