@@ -461,6 +461,52 @@ For example:
 Combining ``Media`` objects with assets in a conflicting order results in a
 ``MediaOrderConflictWarning``.
 
+Customizing the ``Media`` class
+-------------------------------
+
+.. versionadded:: 6.2
+
+To support another type of assets than CSS and JavaScript, subclass ``Media``,
+add the type to ``media_types``, and define a ``render_<type>()`` method. Then,
+set the ``media_class`` attribute of your widgets or forms to the subclass. For
+example, to preload JavaScript modules::
+
+    from django import forms
+    from django.templatetags.static import static
+    from django.utils.html import format_html, format_html_join
+
+
+    class PreloadMedia(forms.Media):
+        media_types = (*forms.Media.media_types, "preload")
+
+        def render_preload(self, *, attrs=None):
+            attributes = format_html_join("", ' {}="{}"', (attrs or {}).items())
+            return [
+                format_html(
+                    '<link rel="modulepreload" href="{}"{}>', static(path), attributes
+                )
+                for path in self.get_assets("preload")
+            ]
+
+
+    class EditorWidget(forms.Textarea):
+        media_class = PreloadMedia
+
+        class Media:
+            preload = ["editor-core.js"]
+            js = [forms.Script("editor.js", type="module")]
+
+Types are rendered in the order of ``media_types``. Each type is a list of
+:term:`hashable` assets, and ``get_assets()`` returns them without duplicates.
+``attrs`` is an optional dictionary of HTML attributes to add to each element,
+such as the :ref:`CSP nonce <csp-nonce>`.
+
+Forms include the custom assets of their widgets. However, if the widgets of a
+form or :class:`~django.forms.MultiWidget` use different subclasses of
+``Media``, only the types supported by the first one are kept. To keep all of
+them, set the ``media_class`` of the form or ``MultiWidget`` to a class that
+inherits from these subclasses and lists all their types in ``media_types``.
+
 ``Media`` on Forms
 ==================
 

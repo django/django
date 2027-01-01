@@ -2,7 +2,7 @@ from django.forms import CharField, Form, Media, MultiWidget, TextInput
 from django.forms.widgets import MediaAsset, Script, Stylesheet
 from django.template import Context, Template
 from django.test import SimpleTestCase, override_settings
-from django.utils.html import html_safe
+from django.utils.html import format_html, html_safe
 from django.utils.safestring import mark_safe
 
 
@@ -1136,3 +1136,176 @@ class FormsMediaObjectTestCase(SimpleTestCase):
             '<link href="/path/to/css1" media="all" rel="stylesheet">\n'
             '<script src="/path/to/js1"></script>',
         )
+
+
+class PreloadMedia(Media):
+    media_types = (*Media.media_types, "preload")
+
+    def render_preload(self, *, attrs=None):
+        return [
+            format_html('<link rel="modulepreload" href="{}">', path)
+            for path in self.get_assets("preload")
+        ]
+
+
+class MediaSubclassTests(SimpleTestCase):
+    def test_render(self):
+        media = PreloadMedia(js=["/a.js"], preload=["/dep.js"])
+        self.assertEqual(
+            str(media),
+            '<script src="/a.js"></script>\n<link rel="modulepreload" href="/dep.js">',
+        )
+
+    def test_getitem(self):
+        media = PreloadMedia(js=["/a.js"], preload=["/dep.js"])
+        self.assertEqual(str(media["js"]), '<script src="/a.js"></script>')
+        self.assertEqual(
+            str(media["preload"]), '<link rel="modulepreload" href="/dep.js">'
+        )
+        with self.assertRaisesMessage(KeyError, 'Unknown media type "preload"'):
+            Media()["preload"]
+
+    def test_get_assets(self):
+        media = PreloadMedia(
+            css={"all": ["/a.css"]}, js=["/a.js"], preload=["/dep.js", "/dep.js"]
+        )
+        self.assertEqual(
+            media.get_assets("css"), {"all": [Stylesheet("/a.css", media="all")]}
+        )
+        self.assertEqual(media.get_assets("js"), ["/a.js"])
+        self.assertEqual(media.get_assets("preload"), ["/dep.js"])
+        with self.assertRaisesMessage(KeyError, 'Unknown media type "preload"'):
+            Media().get_assets("preload")
+
+    def test_init_unknown_type(self):
+        with self.assertRaisesMessage(TypeError, "Unknown media types: other"):
+            PreloadMedia(preload=["/dep.js"], other=["/other.js"])
+
+    def test_add(self):
+        a = PreloadMedia(js=["/a.js"], preload=["/dep1.js", "/dep2.js"])
+        b = PreloadMedia(preload=["/dep2.js", "/dep3.js"])
+        plain = Media(js=["/b.js"])
+        tests = [
+            (a, b, ["/a.js"], ["/dep1.js", "/dep2.js", "/dep3.js"]),
+            (a, plain, ["/a.js", "/b.js"], ["/dep1.js", "/dep2.js"]),
+            (plain, a, ["/b.js", "/a.js"], ["/dep1.js", "/dep2.js"]),
+        ]
+        for left, right, expected_js, expected_preload in tests:
+            with self.subTest(left=left, right=right):
+                merged = left + right
+                self.assertIs(type(merged), PreloadMedia)
+                self.assertEqual(merged._js, expected_js)
+                self.assertEqual(merged.get_assets("preload"), expected_preload)
+
+    def test_custom_constructor(self):
+        class BundleMedia(Media):
+            def __init__(self, bundle):
+                super().__init__(css={"all": [f"/{bundle}.css"]}, js=[f"/{bundle}.js"])
+                self.bundle = bundle
+
+        media = BundleMedia("a")
+        plain = Media(js=["/b.js"])
+        tests = [
+            (media["js"], {}, ["/a.js"]),
+            (media + plain, media._css, ["/a.js", "/b.js"]),
+            (plain + media, media._css, ["/b.js", "/a.js"]),
+        ]
+        for result, expected_css, expected_js in tests:
+            with self.subTest(expected_js=expected_js):
+                self.assertIs(type(result), BundleMedia)
+                self.assertEqual(result.bundle, "a")
+                self.assertEqual(result._css, expected_css)
+                self.assertEqual(result._js, expected_js)
+        # The operands aren't modified.
+        self.assertEqual(media._js, ["/a.js"])
+        self.assertEqual(plain._js, ["/b.js"])
+
+    def test_form(self):
+        class PreloadWidget(TextInput):
+            @property
+            def media(self):
+                return super().media + PreloadMedia(preload=["/dep.js"])
+
+        class ChildWidget(PreloadWidget):
+            class Media:
+                js = ["/child.js"]
+
+        class PreloadForm(Form):
+            plain = CharField()
+            custom = CharField(widget=ChildWidget)
+            multi = CharField(widget=MultiWidget([TextInput, PreloadWidget]))
+
+            class Media:
+                js = ["/form.js"]
+
+        media = PreloadForm().media
+        self.assertEqual(media._js, ["/child.js", "/form.js"])
+        self.assertEqual(media.get_assets("preload"), ["/dep.js"])
+
+    def test_widget_media_class(self):
+        class ParentWidget(TextInput):
+            media_class = PreloadMedia
+
+            class Media:
+                js = ["/parent.js"]
+                preload = ["/dep1.js"]
+
+        class ChildWidget(ParentWidget):
+            class Media:
+                preload = ["/dep2.js"]
+
+        class NoExtendWidget(ParentWidget):
+            class Media:
+                extend = False
+                preload = ["/dep2.js"]
+
+        class PartialExtendWidget(ParentWidget):
+            class Media:
+                extend = ["preload"]
+                js = ["/child.js"]
+
+        tests = [
+            (ParentWidget, ["/parent.js"], ["/dep1.js"]),
+            (ChildWidget, ["/parent.js"], ["/dep1.js", "/dep2.js"]),
+            (NoExtendWidget, [], ["/dep2.js"]),
+            (PartialExtendWidget, ["/child.js"], ["/dep1.js"]),
+        ]
+        for widget_class, expected_js, expected_preload in tests:
+            with self.subTest(widget_class.__name__):
+                media = widget_class().media
+                self.assertEqual(media._js, expected_js)
+                self.assertEqual(media.get_assets("preload"), expected_preload)
+
+    def test_media_class_unrelated_subclasses(self):
+        class OtherMedia(Media):
+            pass
+
+        class CombinedMedia(OtherMedia, PreloadMedia):
+            pass
+
+        class OtherWidget(TextInput):
+            media = OtherMedia(js=["/other.js"])
+
+        class PreloadWidget(TextInput):
+            media = PreloadMedia(preload=["/dep.js"])
+
+        class CustomForm(Form):
+            media_class = CombinedMedia
+            other = CharField(widget=OtherWidget)
+            preload = CharField(widget=PreloadWidget)
+
+            class Media:
+                preload = ["/form-dep.js"]
+
+        class CustomMultiWidget(MultiWidget):
+            media_class = CombinedMedia
+
+        tests = [
+            (CustomForm(), ["/dep.js", "/form-dep.js"]),
+            (CustomMultiWidget([OtherWidget, PreloadWidget]), ["/dep.js"]),
+        ]
+        for obj, expected_preload in tests:
+            with self.subTest(type(obj).__name__):
+                self.assertIs(type(obj.media), CombinedMedia)
+                self.assertEqual(obj.media._js, ["/other.js"])
+                self.assertEqual(obj.media.get_assets("preload"), expected_preload)

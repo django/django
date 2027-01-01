@@ -12,7 +12,6 @@
   {% if cl.formset or action_form %}
     <script src="{% url 'admin:jsi18n' %}" {% csp_nonce_attr %}></script>
   {% endif %}
-  {% csp_nonce_attr media.css %}
   {% if not actions_on_top and not actions_on_bottom %}
     <style {% csp_nonce_attr %}>
       #changelist table thead th:first-child {width: inherit}
@@ -22,7 +21,7 @@
 
 {% block extrahead %}
 {{ block.super }}
-{% csp_nonce_attr media.js %}
+{% csp_nonce_attr media %}
 <script src="{% static 'admin/js/filters.js' %}" defer {% csp_nonce_attr %}></script>
 {% endblock %}
 

@@ -61,6 +61,7 @@ class BaseForm(RenderableFormMixin):
     field_order = None
     prefix = None
     use_required_attribute = True
+    media_class = Media
 
     template_name_div = "django/forms/div.html"
     template_name_p = "django/forms/p.html"
@@ -385,7 +386,7 @@ class BaseForm(RenderableFormMixin):
     @property
     def media(self):
         """Return all media required to render the widgets on this form."""
-        media = Media()
+        media = self.media_class()
         for field in self.fields.values():
             media += field.widget.media
         return media
