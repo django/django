@@ -1030,6 +1030,29 @@ It also provides an additional method:
                 self.assertEqual(mail.outbox[0].subject, "Contact Form")
                 self.assertEqual(mail.outbox[0].body, "I like your site")
 
+    In asynchronous tests, use it as an asynchronous context manager with
+    ``async with``::
+
+        from django.core import mail
+        from django.test import TestCase
+
+
+        class AsyncContactTests(TestCase):
+            async def test_post(self):
+                async with self.captureOnCommitCallbacks(execute=True) as callbacks:
+                    response = await self.async_client.post(
+                        "/contact/",
+                        {"message": "I like your site"},
+                    )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(len(callbacks), 1)
+                self.assertEqual(len(mail.outbox), 1)
+
+    .. versionchanged:: 6.2
+
+        Support for ``async with`` was added.
+
 .. _live-test-server:
 
 ``LiveServerTestCase``
