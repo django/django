@@ -22,9 +22,6 @@ class Serializer(base.Serializer):
         self._current = None
         self.objects = []
 
-    def end_serialization(self):
-        pass
-
     def start_object(self, obj):
         self._current = {}
 
