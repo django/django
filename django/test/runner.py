@@ -12,6 +12,7 @@ import pickle
 import random
 import sys
 import textwrap
+import threading
 import time
 import unittest
 import unittest.suite
@@ -64,7 +65,97 @@ class QueryFormatter(logging.Formatter):
         return super().format(record)
 
 
-class DebugSQLTextTestResult(unittest.TextTestResult):
+class ThreadExceptionTestResultMixin:
+    """
+    Capture unhandled exceptions raised in threads via threading.excepthook and
+    report them as test errors.
+    """
+
+    def __init__(self, *args, **kwargs):
+        self._thread_exceptions = []
+        self._thread_exceptions_lock = threading.Lock()
+        self._original_threading_excepthook = None
+        self._thread_excepthook_installed = False
+        super().__init__(*args, **kwargs)
+
+    def _handle_thread_exception(self, args):
+        if args.exc_type is SystemExit:
+            return
+        exc_value = args.exc_value if args.exc_value is not None else args.exc_type()
+        note = (
+            f"Unhandled exception in thread {args.thread.name}"
+            if args.thread is not None
+            else "Unhandled exception in thread"
+        )
+        exc_value.add_note(note)
+        with self._thread_exceptions_lock:
+            self._thread_exceptions.append(
+                (args.exc_type, exc_value, args.exc_traceback)
+            )
+
+    def _drain_thread_exceptions(self):
+        with self._thread_exceptions_lock:
+            exceptions = self._thread_exceptions
+            self._thread_exceptions = []
+        return exceptions
+
+    def _install_thread_excepthook(self):
+        if self._thread_excepthook_installed:
+            return
+        self._original_threading_excepthook = threading.excepthook
+        threading.excepthook = self._handle_thread_exception
+        self._thread_excepthook_installed = True
+
+    def _restore_thread_excepthook(self):
+        if not self._thread_excepthook_installed:
+            return
+        threading.excepthook = self._original_threading_excepthook
+        self._original_threading_excepthook = None
+        self._thread_excepthook_installed = False
+
+    def _report_orphan_thread_exceptions(
+        self, description="unhandled thread exception"
+    ):
+        for exc_info in self._drain_thread_exceptions():
+            self.addError(unittest.suite._ErrorHolder(description), exc_info)
+
+    def startTestRun(self):
+        super().startTestRun()
+        self._install_thread_excepthook()
+
+    def startTest(self, test):
+        self._report_orphan_thread_exceptions()
+        super().startTest(test)
+
+    def _record_success(self, test):
+        super().addSuccess(test)
+
+    def addSuccess(self, test):
+        thread_exceptions = self._drain_thread_exceptions()
+        if thread_exceptions:
+            for exc_info in thread_exceptions:
+                self.addError(test, exc_info)
+            return
+        self._record_success(test)
+
+    def stopTest(self, test):
+        for exc_info in self._drain_thread_exceptions():
+            self.addError(test, exc_info)
+        super().stopTest(test)
+
+    def stopTestRun(self):
+        try:
+            self._report_orphan_thread_exceptions()
+        finally:
+            self._restore_thread_excepthook()
+            super().stopTestRun()
+
+
+class TextTestResult(ThreadExceptionTestResultMixin, unittest.TextTestResult):
+    pass
+
+
+class DebugSQLTextTestResult(TextTestResult):
     def __init__(self, stream, descriptions, verbosity):
         self.logger = logging.getLogger("django.db.backends")
         self.logger.setLevel(logging.DEBUG)
@@ -121,7 +212,7 @@ class DebugSQLTextTestResult(unittest.TextTestResult):
             self.stream.writeln(sql_debug)
 
 
-class PDBDebugResult(unittest.TextTestResult):
+class PDBDebugResult(TextTestResult):
     """
     Custom result class that triggers a PDB session when an error or failure
     occurs.
@@ -162,7 +253,7 @@ class DummyList:
         pass
 
 
-class RemoteTestResult(unittest.TestResult):
+class RemoteTestResult(ThreadExceptionTestResultMixin, unittest.TestResult):
     """
     Extend unittest.TestResult to record events in the child processes so they
     can be replayed in the parent process. Events include things like which
@@ -193,6 +284,10 @@ class RemoteTestResult(unittest.TestResult):
         state.pop("_stderr_buffer", None)
         state.pop("_original_stdout", None)
         state.pop("_original_stderr", None)
+        state.pop("_thread_exceptions", None)
+        state.pop("_thread_exceptions_lock", None)
+        state.pop("_original_threading_excepthook", None)
+        state.pop("_thread_excepthook_installed", None)
         return state
 
     @property
@@ -304,10 +399,7 @@ failure and get a correct traceback.
     def addError(self, test, err):
         self.check_picklable(test, err)
 
-        event_occurred_before_first_test = self.test_index == -1
-        if event_occurred_before_first_test and isinstance(
-            test, unittest.suite._ErrorHolder
-        ):
+        if isinstance(test, unittest.suite._ErrorHolder):
             self.events.append(("addError", self.test_index, test.id(), err))
         else:
             self.events.append(("addError", self.test_index, err))
@@ -330,9 +422,9 @@ failure and get a correct traceback.
             self.events.append(("addSubTest", self.test_index, subtest, err))
         super().addSubTest(test, subtest, err)
 
-    def addSuccess(self, test):
+    def _record_success(self, test):
         self.events.append(("addSuccess", self.test_index))
-        super().addSuccess(test)
+        super()._record_success(test)
 
     def addSkip(self, test, reason):
         self.events.append(("addSkip", self.test_index, reason))
@@ -385,7 +477,14 @@ class RemoteTestRunner:
         unittest.registerResult(result)
         result.failfast = self.failfast
         result.buffer = self.buffer
-        test(result)
+        result._install_thread_excepthook()
+        try:
+            test(result)
+        finally:
+            try:
+                result._report_orphan_thread_exceptions()
+            finally:
+                result._restore_thread_excepthook()
         return result
 
 
@@ -662,12 +761,7 @@ class ParallelTestSuite(unittest.TestSuite):
         if handler is None:
             return
         test_index = event[1]
-        event_occurred_before_first_test = test_index == -1
-        if (
-            event_name == "addError"
-            and event_occurred_before_first_test
-            and len(event) >= 4
-        ):
+        if event_name == "addError" and len(event) >= 4:
             test_id = event[2]
             test = unittest.suite._ErrorHolder(test_id)
             args = event[3:]
@@ -1092,6 +1186,7 @@ class DiscoverRunner:
             return DebugSQLTextTestResult
         elif self.pdb:
             return PDBDebugResult
+        return TextTestResult
 
     def get_test_runner_kwargs(self):
         kwargs = {
