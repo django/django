@@ -22,7 +22,7 @@ from importlib import import_module
 import django
 from django.core.management import call_command
 from django.db import connections
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, TransactionTestCase
 from django.test.utils import NullTimeKeeper, TimeKeeper, iter_test_cases
 from django.test.utils import setup_databases as _setup_databases
 from django.test.utils import setup_test_environment
@@ -751,6 +751,31 @@ class Shuffler:
         return [hashes[hashed] for hashed in sorted(hashes)]
 
 
+class _SerializedRollbackTransactionTestCaseType(type):
+    def __instancecheck__(cls, instance):
+        return (
+            isinstance(instance, TransactionTestCase) and instance.serialized_rollback
+        )
+
+    def __subclasscheck__(cls, subclass):
+        return (
+            issubclass(subclass, TransactionTestCase) and subclass.serialized_rollback
+        ) or super().__subclasscheck__(subclass)
+
+
+class _SerializedRollbackTransactionTestCase(
+    metaclass=_SerializedRollbackTransactionTestCaseType
+):
+    """
+    Match TransactionTestCase instances with serialized_rollback=True.
+
+    Such tests must run before other TransactionTestCases because their
+    database flush doesn't emit post_migrate, while other TransactionTestCases
+    re-create data (e.g. content types) in post_migrate handlers, which would
+    conflict with the serialized data loaded by the next serialized test.
+    """
+
+
 class DiscoverRunner:
     """A Django test runner that uses unittest2 test discovery."""
 
@@ -758,7 +783,7 @@ class DiscoverRunner:
     parallel_test_suite = ParallelTestSuite
     test_runner = unittest.TextTestRunner
     test_loader = unittest.defaultTestLoader
-    reorder_by = (TestCase, SimpleTestCase)
+    reorder_by = (TestCase, _SerializedRollbackTransactionTestCase, SimpleTestCase)
 
     def __init__(
         self,
