@@ -35,6 +35,10 @@ class DurationFieldTest(FormFieldAssertionsMixin, SimpleTestCase):
             f.clean("not_a_time")
         with self.assertRaisesMessage(ValidationError, msg):
             DurationField().clean("P3(3D")
+        for value in ("P", "PT", "P1DT"):
+            with self.subTest(value=value):
+                with self.assertRaisesMessage(ValidationError, msg):
+                    f.clean(value)
 
     def test_durationfield_clean_not_required(self):
         f = DurationField(required=False)
