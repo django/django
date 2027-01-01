@@ -39,10 +39,10 @@ class PRLimitTests(unittest.TestCase):
             patch.object(check_pr, "comment_exists", return_value=False)
         )
 
-    def run_check(self, **kwargs):
+    def run_check(self, expected_status=0, **kwargs):
         with self.assertLogs(check_pr.logger, level="INFO") as logs:
             result = check_pr.main(REPO, TOKEN, PR_NUMBER, now=NOW, **kwargs)
-        self.assertEqual(result, 0)
+        self.assertEqual(result, expected_status)
         return [record.getMessage() for record in logs.records]
 
     def assert_no_changes(self):
@@ -54,7 +54,7 @@ class PRLimitTests(unittest.TestCase):
     def test_already_closed(self):
         self.request.return_value = make_pr(state="closed")
         self.assertEqual(
-            self.run_check(autoclose=True),
+            self.run_check(autoclose=True, expected_status=1),
             ["PR #20 is already closed -- skipping."],
         )
         self.assert_no_changes()
@@ -72,13 +72,15 @@ class PRLimitTests(unittest.TestCase):
             with self.subTest(count=count):
                 self.commits.return_value = count
                 if count < check_pr.MIN_COMMITS:
+                    status = 1
                     expected = [
                         "PR #20 exceeds the limit; other recent open PRs: #19.",
                         "AUTOCLOSE is disabled -- would comment and close PR #20.",
                     ]
                 else:
+                    status = 0
                     expected = ["PR #20 author meets the commit threshold."]
-                self.assertEqual(self.run_check(), expected)
+                self.assertEqual(self.run_check(expected_status=status), expected)
                 self.assert_no_changes()
 
     def test_no_other_prs(self):
@@ -99,18 +101,20 @@ class PRLimitTests(unittest.TestCase):
                     make_pr(19, cutoff + timedelta(seconds=seconds))
                 ]
                 if seconds < 0:
+                    status = 0
                     expected = ["PR #20 author has no other recent open PRs."]
                 else:
+                    status = 1
                     expected = [
                         "PR #20 exceeds the limit; other recent open PRs: #19.",
                         "AUTOCLOSE is disabled -- would comment and close PR #20.",
                     ]
-                self.assertEqual(self.run_check(), expected)
+                self.assertEqual(self.run_check(expected_status=status), expected)
                 self.assert_no_changes()
 
     def test_autoclose_disabled_by_default(self):
         self.assertEqual(
-            self.run_check(),
+            self.run_check(expected_status=1),
             [
                 "PR #20 exceeds the limit; other recent open PRs: #19.",
                 "AUTOCLOSE is disabled -- would comment and close PR #20.",
@@ -122,7 +126,7 @@ class PRLimitTests(unittest.TestCase):
     def test_target_closed_during_checks(self):
         self.request.side_effect = [make_pr(), make_pr(state="closed")]
         self.assertEqual(
-            self.run_check(autoclose=True),
+            self.run_check(autoclose=True, expected_status=1),
             ["PR #20 exceeds the limit; other recent open PRs: #19."],
         )
         self.assert_no_changes()
@@ -134,7 +138,7 @@ class PRLimitTests(unittest.TestCase):
                 self.request.reset_mock()
                 self.comment_exists.return_value = existing_comment
                 self.assertEqual(
-                    self.run_check(autoclose=True),
+                    self.run_check(autoclose=True, expected_status=1),
                     [
                         "PR #20 exceeds the limit; other recent open PRs: #19.",
                         "Closed PR #20 because its author has reached the limit.",

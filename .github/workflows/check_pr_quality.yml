@@ -39,6 +39,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RECHECK: ${{ github.event_name == 'schedule' }}
+          PR_ACTION: ${{ github.event.action }}
+          CONTRIBUTION_STEPS_PENDING: ${{ contains(github.event.pull_request.labels.*.name, 'contribution-steps-pending') }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_BODY: ${{ github.event.pull_request.body }}
           PR_TITLE: ${{ github.event.pull_request.title }}

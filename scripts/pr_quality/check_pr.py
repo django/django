@@ -14,10 +14,13 @@ Required environment variables:
 
 Optional environment variables:
     AUTOCLOSE     Set to "true" to close failing PRs (default: false)
+    CONTRIBUTION_STEPS_PENDING  Whether the contribution steps are pending
+    PR_ACTION     Pull request event action
     PR_AUTHOR     PR author's GitHub login
     PR_BODY       Pull request body text
     PR_CREATED_AT PR creation timestamp (ISO 8601)
     PR_TITLE      Pull request title
+    READ_ONLY     Set to "true" to leave comments and labels unchanged
     RECHECK       Set to "true" to recheck open PRs after their grace period
 """
 
@@ -54,6 +57,7 @@ from pr_quality.errors import (
 )
 
 LARGE_PR_THRESHOLD = 80  # additions + deletions
+PENDING_STEPS_LABEL = "contribution-steps-pending"
 MIN_WORDS = 5
 SKIPPED = object()  # Sentinel: check was not applicable and was skipped.
 TICKET_NOT_FOUND = object()  # Sentinel: Trac returned HTTP 404 for the ticket.
@@ -449,8 +453,11 @@ def main(
     autoclose=True,
     summary_file=None,
     gha_formatter=False,
+    read_only=False,
+    pr_action="",
+    contribution_steps_pending=False,
 ):
-    """Post quality-check feedback without closing the PR."""
+    """Check the PR and optionally post feedback without closing it."""
     setup_logging(logger, gha_formatter)
 
     created_at = datetime.fromisoformat(pr_created_at) if pr_created_at else None
@@ -466,15 +473,38 @@ def main(
         created_date=created_at.date() if created_at else None,
         commit_count=commit_count,
     )
-    if not results:
+    if not results and not contribution_steps_pending:
         return
-    write_job_summary(pr_number, results, summary_file)
+    if results:
+        write_job_summary(pr_number, results, summary_file)
 
     failures = [
         msg.as_details(level=level)
         for _, msg, level in results
         if msg is not None and msg is not SKIPPED and level == LEVEL_ERROR
     ]
+    if read_only:
+        return 1 if failures else None
+
+    # Only mark failures on events that would otherwise start tests. A later
+    # edit to an already tested PR must not schedule a second test run.
+    if repo == "django/django":
+        labels_url = f"/issues/{pr_number}/labels"
+        if (
+            failures
+            and not contribution_steps_pending
+            and pr_action in ("opened", "reopened", "synchronize")
+        ):
+            github_request(
+                "POST", labels_url, token, repo, {"labels": [PENDING_STEPS_LABEL]}
+            )
+        elif (
+            not failures
+            and contribution_steps_pending
+            and pr_action != "ready_for_review"
+        ):
+            github_request("DELETE", f"{labels_url}/{PENDING_STEPS_LABEL}", token, repo)
+
     warning_msgs = [
         msg.as_details(level=level)
         for _, msg, level in results
@@ -609,8 +639,13 @@ if __name__ == "__main__":
             pr_author=os.environ.get("PR_AUTHOR", ""),
             pr_body=os.environ.get("PR_BODY", ""),
             pr_number=os.environ["PR_NUMBER"],
+            pr_action=os.environ.get("PR_ACTION", ""),
+            contribution_steps_pending=(
+                os.environ.get("CONTRIBUTION_STEPS_PENDING", "").lower() == "true"
+            ),
             pr_title=os.environ.get("PR_TITLE", ""),
             pr_created_at=os.environ.get("PR_CREATED_AT"),
+            read_only=os.environ.get("READ_ONLY", "").lower() == "true",
             autoclose=os.environ.get("AUTOCLOSE", "").lower() == "true",
             summary_file=os.environ.get("GITHUB_STEP_SUMMARY"),
             gha_formatter=os.environ.get("GITHUB_ACTIONS"),

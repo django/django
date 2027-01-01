@@ -2,7 +2,7 @@
 """
 Limit open pull requests from new Django contributors.
 
-Close a PR if its author has fewer than five commits on main, has another
+Fail if the PR's author has fewer than five commits on main, has another
 open PR created within the past 180 days, and does not have triage, write,
 maintain, or admin permissions on the repository.
 
@@ -107,7 +107,8 @@ def main(repo, token, pr_number, autoclose=False, now=None):
     pr = github_request("GET", f"/pulls/{pr_number}", token, repo)
     if pr["state"] != "open":
         logger.info("PR #%s is already closed -- skipping.", pr_number)
-        return 0
+        # The PR Limit workflow may have already closed this PR.
+        return 1
 
     author = pr["user"]["login"]
     if has_exempt_permissions(author, repo, token):
@@ -137,12 +138,12 @@ def main(repo, token, pr_number, autoclose=False, now=None):
             "AUTOCLOSE is disabled -- would comment and close PR #%s.",
             pr_number,
         )
-        return 0
+        return 1
 
     # Do not comment if the target PR was closed while checks were running.
     pr = github_request("GET", f"/pulls/{pr_number}", token, repo)
     if pr["state"] != "open":
-        return 0
+        return 1
 
     # Post the explanation first. If commenting fails, leave the PR open.
     if not comment_exists(pr_number, repo, token):
@@ -155,7 +156,7 @@ def main(repo, token, pr_number, autoclose=False, now=None):
         )
     github_request("PATCH", f"/pulls/{pr_number}", token, repo, {"state": "closed"})
     logger.info("Closed PR #%s because its author has reached the limit.", pr_number)
-    return 0
+    return 1
 
 
 if __name__ == "__main__":
