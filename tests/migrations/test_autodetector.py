@@ -3320,6 +3320,81 @@ class AutodetectorTests(BaseAutodetectorTests):
             old_name="book_title_author_idx",
         )
 
+    def _get_index_together_to_indexes_states(self):
+        """
+        Return before and after states in which two models replace their
+        historical index_together with an equivalent index and a third model is
+        unchanged.
+        """
+        fields = [
+            ("id", models.AutoField(primary_key=True)),
+            ("first", models.CharField(max_length=200)),
+            ("second", models.CharField(max_length=200)),
+        ]
+        unchanged = ModelState("testapp", "Unchanged", fields)
+        before = [
+            ModelState(
+                "testapp", "Bar", fields, {"index_together": {("first", "second")}}
+            ),
+            ModelState(
+                "testapp", "Foo", fields, {"index_together": {("second", "first")}}
+            ),
+            unchanged,
+        ]
+        after = [
+            ModelState(
+                "testapp",
+                "Bar",
+                fields,
+                {"indexes": [models.Index(fields=["first", "second"], name="bar_idx")]},
+            ),
+            ModelState(
+                "testapp",
+                "Foo",
+                fields,
+                {"indexes": [models.Index(fields=["second", "first"], name="foo_idx")]},
+            ),
+            unchanged,
+        ]
+        return before, after
+
+    def test_rename_index_together_to_index_multiple_models(self):
+        changes = self.get_changes(*self._get_index_together_to_indexes_states())
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(changes, "testapp", 0, ["RenameIndex", "RenameIndex"])
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            0,
+            model_name="bar",
+            new_name="bar_idx",
+            old_fields=("first", "second"),
+        )
+        self.assertOperationAttributes(
+            changes,
+            "testapp",
+            0,
+            1,
+            model_name="foo",
+            new_name="foo_idx",
+            old_fields=("second", "first"),
+        )
+
+    def test_create_altered_indexes_checks_index_together_once(self):
+        before, after = self._get_index_together_to_indexes_states()
+        autodetector = MigrationAutodetector(
+            self.make_project_state(before), self.make_project_state(after)
+        )
+        autodetector._detect_changes()
+        with mock.patch.object(
+            autodetector,
+            "_get_altered_foo_together_operations",
+            wraps=autodetector._get_altered_foo_together_operations,
+        ) as mocked:
+            autodetector.create_altered_indexes()
+        mocked.assert_called_once_with("index_together")
+
     def test_order_fields_indexes(self):
         """Test change detection of reordering of fields in indexes."""
         changes = self.get_changes(
