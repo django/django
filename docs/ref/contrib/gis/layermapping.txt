@@ -142,7 +142,10 @@ Keyword Arguments
                        from the given  model will create models unique
                        only to the given name(s). Geometries from
                        each feature will be added into the collection
-                       associated with the unique model. Forces
+                       associated with the unique model. If the unique
+                       model's geometry isn't a collection (for example,
+                       a point), it's replaced with the feature's
+                       geometry instead. Forces
                        the transaction mode to be ``'autocommit'``.
 
 ``using``              Sets the database to use when importing spatial data.

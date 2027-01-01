@@ -6,6 +6,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib.gis.gdal import DataSource
+from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
 from django.contrib.gis.utils.layermapping import (
     InvalidDecimal,
     InvalidString,
@@ -358,6 +359,74 @@ class LayerMapTest(TestCase):
         hu.refresh_from_db()
         self.assertIsNotNone(hu.mpoly)
         self.assertEqual(hu.mpoly.ogr.num_coords, 449)
+
+    def test_unique_replaces_point(self):
+        """A matching model's point is replaced by the feature's point."""
+        City.objects.create(
+            name="Houston",
+            population=0,
+            density=0,
+            dt=datetime.date(2000, 1, 1),
+            point=Point(0, 0),
+        )
+        lm = LayerMapping(City, city_shp, city_mapping, unique="name")
+        lm.save(silent=True, strict=True)
+        # Importing again updates the existing models.
+        lm.save(silent=True, strict=True)
+        self.assertEqual(City.objects.count(), 3)
+        point = City.objects.get(name="Houston").point
+        layer = DataSource(city_shp)[0]
+        feat_geom = next(f.geom for f in layer if f["Name"].value == "Houston")
+        self.assertAlmostEqual(point.x, feat_geom.x, 5)
+        self.assertAlmostEqual(point.y, feat_geom.y, 5)
+
+    def test_unique_replaces_linestring(self):
+        """A matching model's path is replaced by the feature's line string."""
+        Interstate.objects.create(
+            name="I-35", length=0, path=LineString((0, 0), (1, 1))
+        )
+        lm = LayerMapping(Interstate, inter_shp, inter_mapping, unique="name")
+        # The last feature has an invalid length and is skipped.
+        lm.save(silent=True)
+        self.assertEqual(Interstate.objects.count(), 2)
+        path = Interstate.objects.get(name="I-35").path
+        layer = DataSource(inter_shp)[0]
+        feat_geom = next(f.geom for f in layer if f["Name"].value == "I-35")
+        self.assertEqual(len(path), len(feat_geom))
+        for p1, p2 in zip(feat_geom, path):
+            self.assertAlmostEqual(p1[0], p2[0], 6)
+            self.assertAlmostEqual(p1[1], p2[1], 6)
+
+    def test_unique_replaces_polygon(self):
+        """
+        Features with the same unique value replace a model's polygon in turn,
+        so the polygon of the last feature is kept.
+        """
+        lm = LayerMapping(
+            CountyFeat, co_shp, cofeat_mapping, transform=False, unique="name"
+        )
+        lm.save(silent=True, strict=True)
+        self.assertEqual(CountyFeat.objects.count(), len(NAMES))
+        last_geoms = {feat["Name"].value: feat.geom for feat in DataSource(co_shp)[0]}
+        for name, feat_geom in last_geoms.items():
+            with self.subTest(name=name):
+                poly = CountyFeat.objects.get(name=name).poly
+                self.assertEqual(poly.num_coords, feat_geom.num_coords)
+                for value, expected in zip(poly.extent, feat_geom.extent):
+                    self.assertAlmostEqual(value, expected, 6)
+
+    def test_unique_adds_to_multipolygon(self):
+        """A matching model's multipolygon gets the feature's polygon added."""
+        colorado = State.objects.create(name="Colorado")
+        pueblo = County.objects.create(
+            name="Pueblo",
+            state=colorado,
+            mpoly=MultiPolygon(Polygon(((0, 0), (0, 1), (1, 1), (0, 0)))),
+        )
+        lm = LayerMapping(County, co_shp, co_mapping, transform=False, unique="name")
+        lm.save(fid_range=(0, 1), silent=True, strict=True)  # Only Pueblo.
+        pueblo.refresh_from_db()
+        self.assertEqual(len(pueblo.mpoly), 2)
 
     def test_null_number_imported(self):
         """LayerMapping import of GeoJSON with a null numeric value."""
