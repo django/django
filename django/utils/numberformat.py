@@ -44,7 +44,11 @@ def format(
         if decimal_pos is not None:
             # If the provided number is too small to affect any of the visible
             # decimal places, consider it equal to '0'.
-            cutoff = Decimal("0." + "1".rjust(decimal_pos, "0"))
+            cutoff = (
+                Decimal("1")
+                if decimal_pos == 0
+                else Decimal("0." + "1".rjust(decimal_pos, "0"))
+            )
             if abs(number) < cutoff:
                 number = Decimal("0")
 

@@ -119,6 +119,8 @@ class TestNumberFormat(SimpleTestCase):
         )
         self.assertEqual(nformat(Decimal("9e-19"), ".", decimal_pos=2), "0.00")
         self.assertEqual(nformat(Decimal(".00000000000099"), ".", decimal_pos=0), "0")
+        self.assertEqual(nformat(Decimal("-0.5"), ".", decimal_pos=0), "0")
+        self.assertEqual(nformat(Decimal("-0.1"), ".", decimal_pos=0), "0")
         self.assertEqual(
             nformat(
                 Decimal("1e16"), ".", thousand_sep=",", grouping=3, force_grouping=True
