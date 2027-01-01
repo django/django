@@ -1707,6 +1707,59 @@ class ChangelistTests(MessagesTestMixin, AuthViewsTestCase):
         (_request, user), _kwargs = has_change_permission.call_args
         self.assertEqual(user.pk, self.admin.pk)
 
+    @mock.patch(
+        "django.contrib.auth.admin.UserAdmin.non_superuser_fieldsets",
+        ((None, {"fields": ("first_name", "last_name")}),),
+    )
+    def test_restricted_staff_change(self):
+        user = self.admin
+        user.is_superuser = False
+        user.save()
+        user.user_permissions.add(get_perm(User, "change_user"))
+        url = reverse("auth_test_admin:auth_user_change", args=(user.pk,))
+        response = self.client.get(url)
+        self.assertNotContains(response, 'name="is_superuser"')
+        self.assertNotContains(response, 'name="email"')
+        original_email = user.email
+        data = {
+            "first_name": "Updated",
+            "last_name": "Name",
+            "is_superuser": True,
+            "email": "ignored@example.com",
+            "user_permissions": [get_perm(User, "add_user").pk],
+        }
+        response = self.client.post(url, data)
+        self.assertEqual(response.status_code, 302)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, "Updated")
+        self.assertFalse(user.is_superuser)
+        self.assertEqual(user.email, original_email)
+        self.assertFalse(user.has_perm("auth.add_user"))
+        self.assertTrue(user.has_perm("auth.change_user"))
+
+    @mock.patch(
+        "django.contrib.auth.admin.UserAdmin.non_superuser_fieldsets",
+        ((None, {"fields": ("first_name", "last_name")}),),
+    )
+    def test_restricted_staff_management(self):
+        user = self.admin
+        for perm in ("add_user", "change_user", "delete_user"):
+            user.user_permissions.add(get_perm(User, perm))
+        urls = [
+            reverse("auth_test_admin:auth_user_add"),
+            reverse("auth_test_admin:auth_user_delete", args=(user.pk,)),
+            reverse("auth_test_admin:auth_user_password_change", args=(user.pk,)),
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 200)
+        user.is_superuser = False
+        user.save()
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(self.client.post(url, {}).status_code, 403)
+
     def test_view_user_password_is_readonly(self):
         u = User.objects.get(username="testclient")
         u.is_superuser = False
