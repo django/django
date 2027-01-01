@@ -5,7 +5,6 @@ from django.core.exceptions import EmptyResultSet
 from django.db import NotSupportedError, models
 from django.db.models.expressions import (
     ColPairs,
-    Exists,
     Func,
     ResolvedOuterRef,
     Subquery,
@@ -379,6 +378,10 @@ class TupleIn(TupleLookupMixin, In):
         if not rhs:
             raise EmptyResultSet
         if isinstance(rhs, Query):
+            if rhs.is_sliced:
+                raise NotSupportedError(
+                    "Filtering against a sliced query is not supported."
+                )
             rhs_exprs = itertools.chain.from_iterable(
                 (
                     select_expr
@@ -391,7 +394,9 @@ class TupleIn(TupleLookupMixin, In):
             rhs.add_q(
                 models.Q(*[Exact(col, val) for col, val in zip(self.lhs, rhs_exprs)])
             )
-            return compiler.compile(Exists(rhs))
+            return compiler.compile(
+                Subquery(rhs.exists(), template="EXISTS(%(subquery)s)")
+            )
         elif not self.rhs_is_direct_value():
             return super(TupleLookupMixin, self).as_sql(compiler, connection)
 
