@@ -1912,6 +1912,37 @@ class ManageRunserverHelpOutput(AdminScriptTestCase):
         self.assertOutput(out, "--settings")
 
 
+class ManageRunserverAppLoading(AdminScriptTestCase):
+    def setUp(self):
+        super().setUp()
+        app_dir = os.path.join(self.test_dir, "ready_app")
+        os.mkdir(app_dir)
+        with open(os.path.join(app_dir, "__init__.py"), "w"):
+            pass
+        with open(os.path.join(app_dir, "apps.py"), "w") as fp:
+            fp.write(
+                "import os\n"
+                "from django.apps import AppConfig\n"
+                "class ReadyAppConfig(AppConfig):\n"
+                "    name = 'ready_app'\n"
+                "    def ready(self):\n"
+                "        print('ready: RUN_MAIN=%s' % os.environ.get('RUN_MAIN'))\n"
+            )
+        self.write_settings("settings.py", apps=["ready_app"])
+
+    def test_autoreload_loads_apps_in_child_only(self):
+        out, err = self.run_manage(["runserver", "--help"])
+        self.assertNoOutput(err)
+        self.assertEqual(re.findall("ready: .*", out), ["ready: RUN_MAIN=true"])
+        self.assertOutput(out, "usage: manage.py runserver")
+
+    def test_noreload_loads_apps_without_child(self):
+        out, err = self.run_manage(["runserver", "--noreload", "--help"])
+        self.assertNoOutput(err)
+        self.assertEqual(re.findall("ready: .*", out), ["ready: RUN_MAIN=None"])
+        self.assertOutput(out, "usage: manage.py runserver")
+
+
 class ManageTestserver(SimpleTestCase):
     @mock.patch.object(TestserverCommand, "handle", return_value="")
     def test_testserver_handle_params(self, mock_handle):

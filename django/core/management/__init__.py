@@ -388,12 +388,17 @@ class ManagementUtility:
             # The hardcoded condition is a code smell but we can't rely on a
             # flag on the command class because we haven't located it yet.
             if subcommand == "runserver" and "--noreload" not in self.argv:
+                if os.environ.get(autoreload.DJANGO_AUTORELOAD_ENV) != "true":
+                    # This process only starts and restarts the child process,
+                    # which runs the server, so it doesn't need the apps.
+                    autoreload.run_with_reloader(lambda: None)
+                    return
                 try:
                     autoreload.check_errors(django.setup)()
                 except Exception:
-                    # The exception will be raised later in the child process
-                    # started by the autoreloader. Pretend it didn't happen by
-                    # loading an empty list of applications.
+                    # The exception will be raised later, once the autoreloader
+                    # is running. Pretend it didn't happen by loading an empty
+                    # list of applications.
                     apps.all_models = defaultdict(dict)
                     apps.app_configs = {}
                     apps.apps_ready = apps.models_ready = apps.ready = True
