@@ -2115,6 +2115,27 @@ class ExceptionReporterFilterTests(
         response = self.client.get("/raises500/")
         self.assertNotContains(response, "should not be displayed", status_code=500)
 
+    def test_cleanse_csrf_cookie_meta(self):
+        reporter_filter = SafeExceptionReporterFilter()
+        self.assertEqual(
+            reporter_filter.cleanse_setting("CSRF_COOKIE", "super_secret"),
+            reporter_filter.cleansed_substitute,
+        )
+
+    @override_settings(CSRF_COOKIE_NAME="custom_csrf")
+    def test_cleanse_custom_csrf_cookie_name(self):
+        self.client.cookies.load({"custom_csrf": "should not be displayed"})
+        response = self.client.get("/raises500/")
+        self.assertNotContains(response, "should not be displayed", status_code=500)
+
+    @override_settings(CSRF_HEADER_NAME="HTTP_X_CUSTOM_CSRF")
+    def test_cleanse_custom_csrf_header_name(self):
+        reporter_filter = SafeExceptionReporterFilter()
+        self.assertEqual(
+            reporter_filter.cleanse_setting("HTTP_X_CUSTOM_CSRF", "super_secret"),
+            reporter_filter.cleansed_substitute,
+        )
+
 
 class CustomExceptionReporterFilter(SafeExceptionReporterFilter):
     cleansed_substitute = "XXXXXXXXXXXXXXXXXXXX"

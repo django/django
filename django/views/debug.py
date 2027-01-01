@@ -126,7 +126,12 @@ class SafeExceptionReporterFilter:
         Cleanse an individual setting key/value of sensitive content. If the
         value is a dictionary, recursively cleanse the keys in that dictionary.
         """
-        if key == settings.SESSION_COOKIE_NAME:
+        if isinstance(key, str) and key in {
+            settings.SESSION_COOKIE_NAME,
+            settings.CSRF_COOKIE_NAME,
+            settings.CSRF_HEADER_NAME,
+            "CSRF_COOKIE",
+        }:
             is_sensitive = True
         else:
             try:

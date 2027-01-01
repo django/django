@@ -307,7 +307,9 @@ Requests and Responses
 Security
 ~~~~~~~~
 
-* ...
+* Error reports now cleanse the CSRF cookie value stored in
+  ``request.META["CSRF_COOKIE"]``, as well as values stored under the
+  configured :setting:`CSRF_COOKIE_NAME` and :setting:`CSRF_HEADER_NAME`.
 
 Serialization
 ~~~~~~~~~~~~~
