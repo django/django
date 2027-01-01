@@ -153,4 +153,7 @@ class MixedFieldsModel(models.Model):
     choice_field = models.IntegerField(
         choices=[(1, "Active"), (2, "Archived")], null=True, blank=True
     )
+    decimal_field = models.DecimalField(
+        max_digits=10, decimal_places=2, null=True, blank=True
+    )
     json_field = models.JSONField(null=True, blank=True)
