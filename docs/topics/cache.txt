@@ -641,12 +641,11 @@ Then, add the following required settings to your Django settings file:
   the site, or some other string that is unique to this Django instance, to
   prevent key collisions. Use an empty string if you don't care.
 
-``FetchFromCacheMiddleware`` caches GET and HEAD responses with status 200,
+The cache middleware caches ``GET`` and ``HEAD`` responses with status 200,
 where the request and response headers allow. Responses to requests for the
 same URL with different query parameters are considered to be unique pages and
-are cached separately. This middleware expects that a HEAD request is answered
-with the same response headers as the corresponding GET request; in which case
-it can return a cached GET response for HEAD request.
+are cached separately. A ``HEAD`` request may receive a cached ``GET`` response
+for the same URL when the response headers for both methods are the same.
 
 Additionally, ``UpdateCacheMiddleware`` automatically sets a few headers in
 each :class:`~django.http.HttpResponse` which affect :ref:`downstream caches
@@ -681,10 +680,41 @@ Cache keys also include the :ref:`current time zone
 
 __ `Controlling cache: Using other headers`_
 
+.. _caching-query-responses:
+
+Caching ``QUERY`` responses
+---------------------------
+
+.. versionadded:: 6.2
+
+Responses to ``QUERY`` requests (:rfc:`10008`) aren't cached by default,
+because the entire request body must be read to look up a response in the
+cache. To cache them for the entire site, subclass both middleware classes and
+set ``cache_query`` to ``True``::
+
+    from django.middleware.cache import FetchFromCacheMiddleware, UpdateCacheMiddleware
+
+
+    class QueryUpdateCacheMiddleware(UpdateCacheMiddleware):
+        cache_query = True
+
+
+    class QueryFetchFromCacheMiddleware(FetchFromCacheMiddleware):
+        cache_query = True
+
+Then, use these classes in :setting:`MIDDLEWARE` instead of the ones provided
+by Django. To cache ``QUERY`` responses for individual views only, use the
+``cache_query`` argument of :func:`~django.views.decorators.cache.cache_page`.
+
+``QUERY`` responses are cached separately from ``GET`` and ``HEAD`` responses
+for the same URL and use a separate ``Vary`` header list, so they can vary on
+different request headers. ``QUERY`` requests whose body exceeds
+:setting:`DATA_UPLOAD_MAX_MEMORY_SIZE` aren't cached.
+
 The per-view cache
 ==================
 
-.. function:: django.views.decorators.cache.cache_page(timeout, *, cache=None, key_prefix=None)
+.. function:: django.views.decorators.cache.cache_page(timeout, *, cache=None, key_prefix=None, cache_query=False)
 
 A more granular way to use the caching framework is by caching the output of
 individual views. ``django.views.decorators.cache`` defines a ``cache_page``
@@ -705,8 +735,10 @@ multiplied by 60 seconds per minute.)
 The cache timeout set by ``cache_page`` takes precedence over the ``max-age``
 directive from the ``Cache-Control`` header.
 
-The per-view cache, like the per-site cache, is keyed off of the URL. If
-multiple URLs point at the same view, each URL will be cached separately.
+The per-view cache, like the per-site cache, uses the request URL and method to
+identify cache entries. Request headers named in the response's ``Vary`` header
+are also taken into account.
+
 Continuing the ``my_view`` example, if your URLconf looks like this::
 
     urlpatterns = [
@@ -738,6 +770,15 @@ The ``key_prefix`` and ``cache`` arguments may be specified together. The
 ``key_prefix`` argument and the :setting:`KEY_PREFIX <CACHES-KEY_PREFIX>`
 specified under :setting:`CACHES` will be concatenated.
 
+Responses to ``QUERY`` requests are only cached if you set the ``cache_query``
+keyword argument to ``True``::
+
+    @cache_page(60 * 15, cache_query=True)
+    def my_view(request): ...
+
+The request content, ``Content-Type``, and ``Content-Encoding`` are then
+included in the cache key. See :ref:`caching-query-responses` for details.
+
 Additionally, ``cache_page`` automatically sets ``Cache-Control`` and
 ``Expires`` headers in the response which affect :ref:`downstream caches
 <downstream-caches>`.
@@ -753,6 +794,10 @@ Additionally, ``cache_page`` automatically sets ``Cache-Control`` and
     middleware, ensure it runs before the response is cached. For example, when
     caching views containing CSRF-protected forms, follow
     :ref:`csrf-cache-page` to ensure the ``Vary`` header is set first.
+
+.. versionchanged:: 6.2
+
+    The ``cache_query`` argument was added.
 
 Specifying per-view cache in the URLconf
 ----------------------------------------

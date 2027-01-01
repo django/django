@@ -20,7 +20,21 @@ Cache middleware
 
 .. class:: UpdateCacheMiddleware
 
+    .. attribute:: cache_query
+
+        .. versionadded:: 6.2
+
+        Whether to cache responses to ``QUERY`` requests. Defaults to
+        ``False``.
+
 .. class:: FetchFromCacheMiddleware
+
+    .. attribute:: cache_query
+
+        .. versionadded:: 6.2
+
+        Whether to look up responses to ``QUERY`` requests in the cache.
+        Defaults to ``False``.
 
 Enable the site-wide cache. If these are enabled, each Django-powered page will
 be cached for as long as the :setting:`CACHE_MIDDLEWARE_SECONDS` setting
