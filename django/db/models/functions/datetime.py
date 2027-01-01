@@ -410,6 +410,11 @@ class TruncDate(TruncBase):
     def as_sql(self, compiler, connection):
         # Cast to date rather than truncate to date.
         sql, params = compiler.compile(self.lhs)
+        if not isinstance(self.lhs.output_field, DateTimeField):
+            if self.tzinfo is not None:
+                raise ValueError("tzinfo can only be used with DateTimeField.")
+            # The expression is already a date.
+            return sql, params
         tzname = self.get_tzname()
         return connection.ops.datetime_cast_date_sql(sql, tuple(params), tzname)
 
@@ -422,6 +427,11 @@ class TruncTime(TruncBase):
     def as_sql(self, compiler, connection):
         # Cast to time rather than truncate to time.
         sql, params = compiler.compile(self.lhs)
+        if not isinstance(self.lhs.output_field, DateTimeField):
+            if self.tzinfo is not None:
+                raise ValueError("tzinfo can only be used with DateTimeField.")
+            # The expression is already a time.
+            return sql, params
         tzname = self.get_tzname()
         return connection.ops.datetime_cast_time_sql(sql, tuple(params), tzname)
 

@@ -4,6 +4,7 @@ import zoneinfo
 from django.conf import settings
 from django.db import DataError, OperationalError
 from django.db.models import (
+    Count,
     DateField,
     DateTimeField,
     F,
@@ -1107,6 +1108,17 @@ class DateFunctionTests(TestCase):
                     DTModel.objects.annotate(truncated=t).first().truncated
                 )
 
+    def test_trunc_none_aggregation(self):
+        self.create_model(None, None)
+        self.assertSequenceEqual(
+            DTModel.objects.annotate(
+                truncated=TruncMonth("start_datetime", tzinfo=datetime.UTC)
+            )
+            .values("truncated")
+            .annotate(count=Count("pk")),
+            [{"truncated": None, "count": 1}],
+        )
+
     def test_trunc_year_func(self):
         start_datetime = datetime.datetime(2015, 6, 15, 14, 30, 50, 321)
         end_datetime = truncate_to(
@@ -1342,6 +1354,27 @@ class DateFunctionTests(TestCase):
                 )
             )
 
+    def test_trunc_date_datefield(self):
+        start_datetime = datetime.datetime(2015, 6, 15, 14, 30, 50, 321)
+        end_datetime = datetime.datetime(2016, 6, 15, 14, 10, 50, 123)
+        if settings.USE_TZ:
+            start_datetime = timezone.make_aware(start_datetime)
+            end_datetime = timezone.make_aware(end_datetime)
+        self.create_model(start_datetime, end_datetime)
+        self.create_model(None, None)
+        # Dates aren't affected by the current time zone.
+        for tzname in ("Pacific/Kiritimati", "Pacific/Pago_Pago"):
+            with self.subTest(tzname=tzname), timezone.override(tzname):
+                self.assertCountEqual(
+                    DTModel.objects.annotate(
+                        truncated=TruncDate("start_date")
+                    ).values_list("start_date", "truncated"),
+                    [
+                        (start_datetime.date(), start_datetime.date()),
+                        (None, None),
+                    ],
+                )
+
     def test_trunc_date_none(self):
         self.create_model(None, None)
         self.assertIsNone(
@@ -1388,6 +1421,27 @@ class DateFunctionTests(TestCase):
                     truncated=TruncTime("start_date", output_field=DateField())
                 )
             )
+
+    def test_trunc_time_timefield(self):
+        start_datetime = datetime.datetime(2015, 6, 15, 14, 30, 50, 321)
+        end_datetime = datetime.datetime(2016, 6, 15, 14, 10, 50, 123)
+        if settings.USE_TZ:
+            start_datetime = timezone.make_aware(start_datetime)
+            end_datetime = timezone.make_aware(end_datetime)
+        self.create_model(start_datetime, end_datetime)
+        self.create_model(None, None)
+        # Times aren't affected by the current time zone.
+        for tzname in ("Pacific/Kiritimati", "Pacific/Pago_Pago"):
+            with self.subTest(tzname=tzname), timezone.override(tzname):
+                self.assertCountEqual(
+                    DTModel.objects.annotate(
+                        truncated=TruncTime("start_time")
+                    ).values_list("start_time", "truncated"),
+                    [
+                        (start_datetime.time(), start_datetime.time()),
+                        (None, None),
+                    ],
+                )
 
     def test_trunc_time_none(self):
         self.create_model(None, None)
@@ -1948,6 +2002,14 @@ class DateFunctionWithTimeZoneTests(DateFunctionTests):
         with self.assertRaisesMessage(ValueError, msg):
             DTModel.objects.annotate(
                 hour_melb=Trunc("start_time", "hour", tzinfo=melb),
+            ).get()
+        with self.assertRaisesMessage(ValueError, msg):
+            DTModel.objects.annotate(
+                date_melb=TruncDate("start_date", tzinfo=melb),
+            ).get()
+        with self.assertRaisesMessage(ValueError, msg):
+            DTModel.objects.annotate(
+                time_melb=TruncTime("start_time", tzinfo=melb),
             ).get()
 
     @override_settings(TIME_ZONE="Australia/Melbourne")
