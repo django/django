@@ -2989,6 +2989,81 @@ class MakeMigrationsTests(MigrationTestBase):
             with self.assertRaisesMessage(CommandError, msg):
                 call_command("makemigrations", "book_app", update=True)
 
+    @override_settings(
+        INSTALLED_APPS=[
+            "migrations.migrations_test_apps.migrated_unapplied_app",
+            "migrations.migrations_test_apps.migrated_app",
+        ]
+    )
+    def test_makemigrations_update_circular_dependency(self):
+        self.addCleanup(apps.all_models["migrated_app"].pop, "modelb", None)
+        self.addCleanup(apps.all_models["migrated_unapplied_app"].pop, "modela", None)
+
+        class ModelA(models.Model):
+            b = models.ForeignKey("migrated_app.ModelB", models.CASCADE, null=True)
+
+            class Meta:
+                app_label = "migrated_unapplied_app"
+
+        class ModelB(models.Model):
+            a = models.ForeignKey(
+                "migrated_unapplied_app.ModelA", models.CASCADE, null=True
+            )
+
+            class Meta:
+                app_label = "migrated_app"
+
+        with (
+            self.temporary_migration_module(app_label="migrated_app"),
+            self.temporary_migration_module(app_label="migrated_unapplied_app"),
+        ):
+            msg = "Cannot update app migrated_app with multiple migrations."
+            with self.assertRaisesMessage(CommandError, msg):
+                call_command(
+                    "makemigrations",
+                    update=True,
+                    interactive=False,
+                    verbosity=0,
+                )
+
+    @override_settings(
+        INSTALLED_APPS=[
+            "migrations.migrations_test_apps.migrated_unapplied_app",
+            "migrations.migrations_test_apps.migrated_app",
+        ]
+    )
+    def test_makemigrations_update_dependent_migrations(self):
+        self.addCleanup(apps.all_models["migrated_unapplied_app"].pop, "modela", None)
+        self.addCleanup(apps.all_models["migrated_app"].pop, "modelb", None)
+
+        with (
+            self.temporary_migration_module(app_label="migrated_app"),
+            self.temporary_migration_module(app_label="migrated_unapplied_app"),
+        ):
+
+            class ModelA(models.Model):
+                class Meta:
+                    app_label = "migrated_unapplied_app"
+
+            class ModelB(models.Model):
+                region = models.ForeignKey(ModelA, models.CASCADE, null=True)
+
+                class Meta:
+                    app_label = "migrated_app"
+
+            call_command(
+                "makemigrations", update=True, interactive=False, stdout=io.StringIO()
+            )
+
+            loader = MigrationLoader(connection)
+            migration = loader.disk_migrations[("migrated_app", "0001_modelb")]
+            self.assertEqual(
+                migration.dependencies,
+                [
+                    ("migrated_unapplied_app", "0001_modela_otherauthor"),
+                ],
+            )
+
 
 class SquashMigrationsTests(MigrationTestBase):
     """

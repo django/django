@@ -7,6 +7,7 @@ from importlib import import_module
 from user_commands.utils import AssertFormatterFailureCaughtContext
 
 from django.apps import apps
+from django.conf import settings
 from django.core.management import call_command
 from django.db import connection, connections, migrations, models
 from django.db.migrations.migration import Migration
@@ -218,7 +219,12 @@ class MigrationTestBase(TransactionTestCase):
 
             with extend_sys_path(temp_dir):
                 new_module = os.path.basename(target_dir) + ".migrations"
-                with self.settings(MIGRATION_MODULES={app_label: new_module}):
+                with self.settings(
+                    MIGRATION_MODULES={
+                        **settings.MIGRATION_MODULES,
+                        app_label: new_module,
+                    }
+                ):
                     yield target_migrations_dir
 
 
