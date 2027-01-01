@@ -63,11 +63,19 @@ class DatabaseCreation(BaseDatabaseCreation):
         cmd_args, cmd_env = DatabaseClient.settings_to_cmd_args_env(
             self.connection.settings_dict, []
         )
+        # Dump options depend on the client, which may differ from the server.
+        dump_help = subprocess.run(
+            ["mysqldump", "--no-defaults", "--help"], capture_output=True
+        )
+        dump_options = []
+        if dump_help.returncode == 0 and b"--set-gtid-purged" in dump_help.stdout:
+            dump_options.append("--set-gtid-purged=OFF")
         dump_cmd = [
             "mysqldump",
             *cmd_args[1:-1],
             "--routines",
             "--events",
+            *dump_options,
             source_database_name,
         ]
         dump_env = load_env = {**os.environ, **cmd_env} if cmd_env else None
