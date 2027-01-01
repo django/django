@@ -16,6 +16,7 @@ from django.db.models.fields.related import (
     ManyToManyRel,
     OneToOneField,
 )
+from django.forms.models import ModelChoiceIterator
 from django.forms.utils import flatatt
 from django.template.defaultfilters import capfirst, linebreaksbr
 from django.urls import NoReverseMatch, reverse
@@ -35,6 +36,22 @@ class ActionForm(forms.Form):
         initial=0,
         widget=forms.HiddenInput({"class": "select-across"}),
     )
+
+
+class SharedModelChoiceIterator(ModelChoiceIterator):
+    """
+    Iterate over a queryset that is shared with other form fields, caching its
+    results rather than using QuerySet.iterator().
+    """
+
+    def __init__(self, field, queryset):
+        super().__init__(field)
+        self.queryset = queryset
+
+    def __iter__(self):
+        if self.field.empty_label is not None:
+            yield ("", self.field.empty_label)
+        yield from map(self.choice, self.queryset)
 
 
 class AdminForm:

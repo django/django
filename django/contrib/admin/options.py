@@ -40,6 +40,7 @@ from django.contrib.admin.widgets import AutocompleteSelect, AutocompleteSelectM
 from django.contrib.auth import get_permission_codename
 from django.core.exceptions import (
     BadRequest,
+    EmptyResultSet,
     FieldDoesNotExist,
     FieldError,
     PermissionDenied,
@@ -52,6 +53,7 @@ from django.db.models.utils import get_blank_choice_label
 from django.forms.formsets import DELETION_FIELD_NAME, all_valid
 from django.forms.models import (
     BaseInlineFormSet,
+    ModelChoiceIterator,
     inlineformset_factory,
     modelform_defines_fields,
     modelform_factory,
@@ -2297,6 +2299,46 @@ class ModelAdmin(BaseModelAdmin):
 
         return formset
 
+    def _share_list_editable_choices(self, formset):
+        """
+        Evaluate the choices of list_editable's related fields once per
+        distinct queryset rather than once per row.
+        """
+        querysets = {}
+        for form in formset.forms:
+            for field_name in self.list_editable:
+                if field_name not in form.fields:
+                    continue
+                widget = form.fields[field_name].widget
+                choices = getattr(widget, "choices", None)
+                # Leave customized iterators alone.
+                if type(choices) is not ModelChoiceIterator:
+                    continue
+                queryset = choices.queryset
+                if not isinstance(queryset, models.QuerySet):
+                    continue
+                # Forms may customize the queryset of each row, so compare what
+                # would be executed and how the results would be processed.
+                try:
+                    sql, params = queryset.query.get_compiler(queryset.db).as_sql()
+                    key = (
+                        type(queryset),
+                        queryset.model,
+                        queryset.db,
+                        queryset._iterable_class,
+                        # Prefetch.__eq__() ignores the lookup's queryset.
+                        tuple(map(id, queryset._prefetch_related_lookups)),
+                        sql,
+                        tuple(params),
+                    )
+                    queryset = querysets.setdefault(key, queryset)
+                except (EmptyResultSet, TypeError):
+                    # There is nothing to fetch or params aren't hashable.
+                    continue
+                widget.choices = helpers.SharedModelChoiceIterator(
+                    choices.field, queryset
+                )
+
     def _save_formset(self, request, formset):
         changecount = 0
         with transaction.atomic(using=router.db_for_write(self.model)):
@@ -2440,6 +2482,7 @@ class ModelAdmin(BaseModelAdmin):
 
         # Build the list of media to be used by the formset.
         if cl.formset:
+            self._share_list_editable_choices(cl.formset)
             media = self.media + cl.formset.media
         else:
             media = self.media
