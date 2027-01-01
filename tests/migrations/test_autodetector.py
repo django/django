@@ -3287,6 +3287,90 @@ class AutodetectorTests(BaseAutodetectorTests):
             ["RemoveConstraint", "RemoveField", "DeleteModel"],
         )
 
+    def test_delete_models_with_fk_in_unique_together(self):
+        """
+        Deleting a model whose unique_together contains a ForeignKey to
+        another deleted model removes unique_together before the field, even
+        when the referenced model sorts first (#37614).
+        """
+        before_state = [
+            ModelState("testapp", "Author", []),
+            ModelState(
+                "testapp",
+                "Book",
+                fields=[
+                    ("author", models.ForeignKey("testapp.Author", models.CASCADE)),
+                    ("title", models.CharField(max_length=200)),
+                ],
+                options={"unique_together": {("author", "title")}},
+            ),
+        ]
+        changes = self.get_changes(before_state, [])
+        self.assertNumberMigrations(changes, "testapp", 1)
+        self.assertOperationTypes(
+            changes,
+            "testapp",
+            0,
+            ["AlterUniqueTogether", "RemoveField", "DeleteModel", "DeleteModel"],
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 0, name="book", unique_together=None
+        )
+        self.assertOperationAttributes(
+            changes, "testapp", 0, 1, model_name="book", name="author"
+        )
+
+    def test_delete_models_with_through_fks_in_unique_together(self):
+        """
+        Deleting models related by an explicit through model whose
+        unique_together contains its ForeignKeys removes unique_together
+        before the fields (#37614).
+        """
+        before_state = [
+            ModelState("testapp", "Author", []),
+            ModelState(
+                "testapp",
+                "Book",
+                fields=[
+                    (
+                        "authors",
+                        models.ManyToManyField(
+                            "testapp.Author", through="testapp.Contract"
+                        ),
+                    ),
+                ],
+            ),
+            ModelState(
+                "testapp",
+                "Contract",
+                fields=[
+                    ("author", models.ForeignKey("testapp.Author", models.CASCADE)),
+                    ("book", models.ForeignKey("testapp.Book", models.CASCADE)),
+                ],
+                options={"unique_together": {("author", "book")}},
+            ),
+        ]
+        changes = self.get_changes(before_state, [])
+        self.assertNumberMigrations(changes, "testapp", 1)
+        operations = changes["testapp"][0].operations
+        alter_index = next(
+            i
+            for i, op in enumerate(operations)
+            if isinstance(op, migrations.AlterUniqueTogether)
+        )
+        self.assertEqual(operations[alter_index].name, "contract")
+        self.assertIsNone(operations[alter_index].unique_together)
+        for field_name in ("author", "book"):
+            with self.subTest(field_name=field_name):
+                remove_index = next(
+                    i
+                    for i, op in enumerate(operations)
+                    if isinstance(op, migrations.RemoveField)
+                    and op.model_name == "contract"
+                    and op.name == field_name
+                )
+                self.assertLess(alter_index, remove_index)
+
     def test_rename_indexes(self):
         book_renamed_indexes = ModelState(
             "otherapp",
