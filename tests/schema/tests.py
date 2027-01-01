@@ -5529,6 +5529,120 @@ class SchemaTests(TransactionTestCase):
 
     @isolate_apps("schema")
     @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_unique_charfield_db_index_false(self):
+        """
+        A unique CharField with db_index=False doesn't get a _like index.
+        """
+
+        class CharModel(Model):
+            field = CharField(max_length=10, unique=True, db_index=False)
+
+            class Meta:
+                app_label = "schema"
+
+        with connection.schema_editor() as editor:
+            editor.create_model(CharModel)
+        self.isolated_local_models = [CharModel]
+        self.assertEqual(
+            self.get_constraints_for_column(CharModel, "field"),
+            ["schema_charmodel_field_key"],
+        )
+
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_alter_field_toggle_db_index_false_on_unique_charfield(self):
+        """
+        Setting db_index=False on a unique CharField drops its _like index and
+        removing it recreates the index.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        old_field = Author._meta.get_field("name")
+        new_field = CharField(max_length=255, unique=True)
+        new_field.set_attributes_from_name("name")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, old_field, new_field, strict=True)
+        new_field2 = CharField(max_length=255, unique=True, db_index=False)
+        new_field2.set_attributes_from_name("name")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, new_field, new_field2, strict=True)
+        self.assertEqual(
+            self.get_constraints_for_column(Author, "name"),
+            ["schema_author_name_1fbc5617_uniq"],
+        )
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, new_field2, new_field, strict=True)
+        self.assertEqual(
+            self.get_constraints_for_column(Author, "name"),
+            ["schema_author_name_1fbc5617_like", "schema_author_name_1fbc5617_uniq"],
+        )
+
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_alter_field_swap_unique_db_index_false_and_db_index_with_charfield(
+        self,
+    ):
+        """
+        Swapping unique=True, db_index=False for db_index=True creates both
+        indexes and swapping back drops them.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Author)
+        old_field = Author._meta.get_field("name")
+        new_field = CharField(max_length=255, unique=True, db_index=False)
+        new_field.set_attributes_from_name("name")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, old_field, new_field, strict=True)
+        new_field2 = CharField(max_length=255, db_index=True)
+        new_field2.set_attributes_from_name("name")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, new_field, new_field2, strict=True)
+        self.assertEqual(
+            self.get_constraints_for_column(Author, "name"),
+            ["schema_author_name_1fbc5617", "schema_author_name_1fbc5617_like"],
+        )
+        with connection.schema_editor() as editor:
+            editor.alter_field(Author, new_field2, new_field, strict=True)
+        self.assertEqual(
+            self.get_constraints_for_column(Author, "name"),
+            ["schema_author_name_1fbc5617_uniq"],
+        )
+
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_alter_field_add_db_index_to_slugfield_with_existing_like_index(self):
+        """
+        Adding db_index=True to a unique SlugField with db_index=False replaces
+        a _like index created by older versions of Django.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        old_field = SlugField(unique=True, db_index=False)
+        old_field.set_attributes_from_name("slug")
+        new_field = SlugField(db_index=True)
+        new_field.set_attributes_from_name("slug")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Tag, old_field, new_field, strict=True)
+        self.assertEqual(
+            self.get_constraints_for_column(Tag, "slug"),
+            ["schema_tag_slug_2c418ba3", "schema_tag_slug_2c418ba3_like"],
+        )
+
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
+    def test_alter_field_remove_unique_from_slugfield_with_existing_like_index(self):
+        """
+        Removing unique=True from a SlugField with db_index=False drops a _like
+        index created by older versions of Django.
+        """
+        with connection.schema_editor() as editor:
+            editor.create_model(Tag)
+        old_field = SlugField(unique=True, db_index=False)
+        old_field.set_attributes_from_name("slug")
+        new_field = SlugField(db_index=False)
+        new_field.set_attributes_from_name("slug")
+        with connection.schema_editor() as editor:
+            editor.alter_field(Tag, old_field, new_field, strict=True)
+        self.assertEqual(self.get_constraints_for_column(Tag, "slug"), [])
+
+    @isolate_apps("schema")
+    @unittest.skipUnless(connection.vendor == "postgresql", "PostgreSQL specific")
     def test_indexed_charfield_to_textfield(self):
         class SimpleModel(Model):
             field1 = CharField(max_length=10, db_index=True)
