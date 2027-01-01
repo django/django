@@ -1,8 +1,9 @@
 import json
 from datetime import datetime
 
+from django import forms
 from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
-from django.contrib.admin.utils import quote
+from django.contrib.admin.utils import construct_change_message, quote
 from django.contrib.auth.models import User
 from django.contrib.contenttypes.models import ContentType
 from django.db.models.signals import post_save, pre_save
@@ -10,6 +11,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import translation
 from django.utils.html import escape
+from django.utils.translation import gettext_lazy as _
 
 from .models import Article, ArticleProxy, Car, Site
 
@@ -106,6 +108,70 @@ class LogEntryTests(TestCase):
         self.assertEqual(logentry.get_change_message(), "Added.")
         with translation.override("fr"):
             self.assertEqual(logentry.get_change_message(), "Ajout.")
+
+    def test_logentry_change_message_translated_verbose_name(self):
+        UserForm = forms.modelform_factory(
+            User, fields=["username", "first_name"], labels={"username": "Login ID"}
+        )
+        with translation.override("de"):
+            form = UserForm({"username": "ada", "first_name": "Ada"})
+            message = construct_change_message(form, None, add=False)
+        self.assertEqual(
+            message[0]["changed"],
+            {"fields": ["Login ID", "first name"], "capitalized_fields": [1]},
+        )
+        logentry = LogEntry(change_message=json.dumps(message))
+        self.assertEqual(
+            logentry.get_change_message(), "Changed Login ID and First name."
+        )
+        with translation.override("fr"):
+            self.assertEqual(
+                logentry.get_change_message(), "Modification de Login ID et Prénom."
+            )
+
+    def test_logentry_change_message_explicit_field_labels(self):
+        class UserForm(forms.ModelForm):
+            first_name = forms.CharField(label=_("First name"))
+
+            class Meta:
+                model = User
+                fields = ["first_name", "last_name"]
+                labels = {"last_name": _("Last name")}
+
+        form = UserForm({"first_name": "Ada", "last_name": "Lovelace"})
+        self.assertEqual(
+            construct_change_message(form, None, add=False),
+            [{"changed": {"fields": ["First name", "Last name"]}}],
+        )
+
+    def test_logentry_change_message_extra_base_field(self):
+        # An extra field may also share its name with a reverse relation.
+        for name in ("extra", "logentry"):
+            with self.subTest(name=name):
+                UserForm = forms.modelform_factory(User, fields=["username"])
+                UserForm.base_fields[name] = forms.CharField(label=_("Extra field"))
+                form = UserForm({"username": "ada", name: "value"})
+                message = construct_change_message(form, None, add=False)
+                logentry = LogEntry(change_message=json.dumps(message))
+                self.assertEqual(
+                    logentry.get_change_message(), "Changed Username and Extra field."
+                )
+
+    def test_logentry_change_message_label_overridden_in_init(self):
+        class UserForm(forms.ModelForm):
+            class Meta:
+                model = User
+                fields = ["first_name"]
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.fields["first_name"].label = _("First name")
+
+        form = UserForm({"first_name": "Ada"})
+        self.assertEqual(
+            construct_change_message(form, None, add=False),
+            [{"changed": {"fields": ["First name"]}}],
+        )
 
     def test_logentry_change_message_not_json(self):
         """LogEntry.change_message was a string before Django 1.10."""
