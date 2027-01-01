@@ -30,6 +30,37 @@ QUnit.test("add form", function (assert) {
     assert.ok(this.table.find("#first-1"));
 });
 
+QUnit.test(
+    "description references follow their row when it is added and renumbered",
+    function (assert) {
+        const $ = django.jQuery;
+        const template = this.table.find("#first-empty input");
+        const helpId = "first-__prefix__-help";
+        const errorId = "first-__prefix__-field\u00a0error";
+        const sharedId = "first-__prefix__-shared";
+        $("<span>", { id: helpId }).insertAfter(template);
+        $("<span>", { id: errorId }).insertAfter(template);
+        $("<span>", { id: sharedId }).appendTo("#qunit-fixture");
+        template.attr(
+            "aria-describedby",
+            helpId + "\t" + sharedId + " " + errorId,
+        );
+        const addButton = this.table.find(".add-row a");
+        addButton.click();
+        addButton.click();
+        const input = this.table.find("#first-2 input");
+        assert.strictEqual(
+            input.attr("aria-describedby"),
+            "first-2-help\t" + sharedId + " first-2-field\u00a0error",
+        );
+        this.table.find("#first-1 .inline-deletelink").click();
+        assert.strictEqual(
+            input.attr("aria-describedby"),
+            "first-1-help\t" + sharedId + " first-1-field\u00a0error",
+        );
+    },
+);
+
 QUnit.test("added form has remove button", function (assert) {
     const addButton = this.table.find(".add-row a");
     assert.equal(addButton.text(), this.addText);

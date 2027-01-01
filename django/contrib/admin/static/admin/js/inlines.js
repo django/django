@@ -22,21 +22,41 @@
         const options = $.extend({}, $.fn.formset.defaults, opts);
         const $this = $(this);
         const $parent = $this.parent();
-        const updateElementIndex = function (el, prefix, ndx) {
-            const id_regex = new RegExp("(" + prefix + "-(\\d+|__prefix__))");
-            const replacement = prefix + "-" + ndx;
-            if ($(el).prop("for")) {
-                $(el).prop(
-                    "for",
-                    $(el).prop("for").replace(id_regex, replacement),
+        const updateFormIndex = function (elements, index) {
+            const prefix = options.prefix;
+            const idRegex = new RegExp(prefix + "-(\\d+|__prefix__)");
+            const replacement = prefix + "-" + index;
+            const renamedIds = new Map();
+            elements.each(function () {
+                if ($(this).prop("for")) {
+                    $(this).prop(
+                        "for",
+                        $(this).prop("for").replace(idRegex, replacement),
+                    );
+                }
+                if (this.id) {
+                    const oldId = this.id;
+                    this.id = oldId.replace(idRegex, replacement);
+                    if (this.id !== oldId) {
+                        renamedIds.set(oldId, this.id);
+                    }
+                }
+                if (this.name) {
+                    this.name = this.name.replace(idRegex, replacement);
+                }
+            });
+            // Only rewrite references to IDs renamed in this row. Their targets
+            // may follow the field, and ASCII whitespace separates multiple IDs.
+            elements.filter("[aria-describedby]").each(function () {
+                const ids = this.getAttribute("aria-describedby");
+                const updatedIds = ids.replace(
+                    /[^\t\n\f\r ]+/g,
+                    (id) => renamedIds.get(id) ?? id,
                 );
-            }
-            if (el.id) {
-                el.id = el.id.replace(id_regex, replacement);
-            }
-            if (el.name) {
-                el.name = el.name.replace(id_regex, replacement);
-            }
+                if (updatedIds !== ids) {
+                    this.setAttribute("aria-describedby", updatedIds);
+                }
+            });
         };
         const totalForms = $("#id_" + options.prefix + "-TOTAL_FORMS").prop(
             "autocomplete",
@@ -97,9 +117,7 @@
                 .addClass(options.formCssClass)
                 .attr("id", options.prefix + "-" + nextIndex);
             addInlineDeleteButton(row);
-            row.find("*").each(function () {
-                updateElementIndex(this, options.prefix, totalForms.val());
-            });
+            updateFormIndex(row.find("*"), totalForms.val());
             // Insert the new form when it has been fully edited.
             row.insertBefore($(template));
             // Update number of total forms.
@@ -207,14 +225,9 @@
             toggleDeleteButtonVisibility(inlineGroup);
             // Also, update names and ids for all remaining form controls so
             // they remain in sequence:
-            let i, formCount;
-            const updateElementCallback = function () {
-                updateElementIndex(this, options.prefix, i);
-            };
-            for (i = 0, formCount = forms.length; i < formCount; i++) {
-                updateElementIndex($(forms).get(i), options.prefix, i);
-                $(forms.get(i)).find("*").each(updateElementCallback);
-            }
+            forms.each(function (index) {
+                updateFormIndex($(this).find("*").addBack(), index);
+            });
         };
 
         const toggleDeleteButtonVisibility = function (inlineGroup) {

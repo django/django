@@ -2124,6 +2124,10 @@ class PlaywrightTests(AdminPlaywrightTestCase):
         add_button = self.page.get_by_role("button", name="Add another Inner4 stacked")
         add_button.click()
         self.expect(self.page.locator(rows_selector)).to_have_count(4)
+        added_row = self.page.locator(rows_selector).last
+        self.expect(added_row.get_by_role("spinbutton")).to_have_attribute(
+            "aria-describedby", added_row.locator(".help").get_attribute("id")
+        )
         self.take_screenshot("added")
 
     def test_delete_stackeds(self):
@@ -2135,17 +2139,28 @@ class PlaywrightTests(AdminPlaywrightTestCase):
         inline_id = "#inner4stacked_set-group"
         rows_selector = "%s .dynamic-inner4stacked_set" % inline_id
 
-        self.expect(self.page.locator(rows_selector)).to_have_count(3)
+        rows = self.page.locator(rows_selector)
+        self.expect(rows).to_have_count(3)
 
         add_button = self.page.get_by_role("button", name="Add another Inner4 stacked")
         add_button.click()
         add_button.click()
 
-        self.expect(self.page.locator(rows_selector)).to_have_count(5)
+        self.expect(rows).to_have_count(5)
         delete_links = self.page.locator("%s .inline-deletelink" % inline_id)
+        delete_links.first.click()
+        self.expect(rows).to_have_count(4)
+        for row in rows.all():
+            help_text = row.locator(".help")
+            field = row.get_by_role("spinbutton")
+            self.expect(field).to_have_attribute(
+                "aria-describedby", help_text.get_attribute("id")
+            )
+            self.expect(field).to_have_accessible_description(help_text.inner_text())
+
         for _ in range(delete_links.count()):
             delete_links.first.click()
-        self.expect(self.page.locator(rows_selector)).to_have_count(0)
+        self.expect(rows).to_have_count(0)
 
     def test_delete_invalid_stacked_inlines(self):
         self.admin_login(username="super", password="secret")
