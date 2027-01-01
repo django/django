@@ -271,16 +271,19 @@ this. For a small app like polls, this process isn't too difficult.
    their documentation. If you choose to use Sphinx you can link back to the
    Django documentation by configuring `Intersphinx
    <https://www.sphinx-doc.org/en/master/usage/quickstart.html#intersphinx>`_
-   and including a value for Django in your project's ``intersphinx_mapping``
-   value::
+   and adding a Django entry to ``intersphinx_mapping`` in your Sphinx
+   configuration file, usually ``django-polls/docs/conf.py``.
 
-        intersphinx_mapping = {
-            # ...
-            "django": (
-                "https://docs.djangoproject.com/en/stable/",
-                None,
-            ),
-        }
+   .. code-block:: python
+      :caption: ``django-polls/docs/conf.py``
+
+      intersphinx_mapping = {
+          # ...
+          "django": (
+              "https://docs.djangoproject.com/en/stable/",
+              None,
+          ),
+      }
 
    With that in place, you can then cross-link to specific entries, in the
    same way as in the Django docs, such as
