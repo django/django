@@ -300,11 +300,13 @@ class HttpResponseBase:
         # Browsers can ignore the Set-Cookie header if the cookie doesn't use
         # the secure flag and either:
         # - the cookie name starts with "__Host-", "__Secure-", or "__Http-"
+        #   (matched case-insensitively)
         # - the samesite is "none".
-        secure = key.startswith(("__Secure-", "__Host-", "__Http-")) or (
+        lower_key = key.lower()
+        secure = lower_key.startswith(("__secure-", "__host-", "__http-")) or (
             samesite and samesite.lower() == "none"
         )
-        httponly = key.startswith(("__Http-", "__Host-Http-"))
+        httponly = lower_key.startswith(("__http-", "__host-http-"))
         self.set_cookie(
             key,
             max_age=0,
