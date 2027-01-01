@@ -2000,9 +2000,11 @@ queryset is evaluated. You can also ignore locked rows by using
 By default, ``select_for_update()`` locks all rows that are selected by the
 query. For example, rows of related objects specified in :meth:`select_related`
 are locked in addition to rows of the queryset's model. If this isn't desired,
-specify the related objects you want to lock in ``select_for_update(of=(...))``
-using the same fields syntax as :meth:`select_related`. Use the value
-``'self'`` to refer to the queryset's model.
+specify the models you want to lock in ``select_for_update(of=(...))``. Use the
+same field syntax as :meth:`select_related`. Use the value ``'self'`` to refer
+to the queryset's model. A related path does not need to appear in
+:meth:`select_related`: Django joins the relation when the query does not
+already include it, and locks that table.
 
 .. admonition:: Lock parents models in ``select_for_update(of=(...))``
 
@@ -2014,9 +2016,11 @@ using the same fields syntax as :meth:`select_related`. Use the value
 
 .. admonition:: Using ``select_for_update(of=(...))`` with specified fields
 
-    If you want to lock models and specify selected fields, e.g. using
-    :meth:`values`, you must select at least one field from each model in the
-    ``of`` argument. Models without selected fields will not be locked.
+    Related models named in ``of`` are locked even if :meth:`values` or
+    :meth:`values_list` selects no fields from those models. For example, this
+    locks the related ``born`` rows::
+
+        Person.objects.values("pk").select_for_update(of=("born",))
 
 On PostgreSQL only, you can pass ``no_key=True`` in order to acquire a weaker
 lock, that still allows creating rows that merely reference locked rows
@@ -2077,6 +2081,13 @@ raised if ``select_for_update()`` is used in autocommit mode.
 
     PostgreSQL doesn't support ``select_for_update()`` with
     :class:`~django.db.models.expressions.Window` expressions.
+
+.. versionchanged:: 6.2
+
+    ``select_for_update(of=(...))`` resolves related paths through query joins
+    rather than :meth:`select_related`. Related models can be locked after
+    :meth:`values` or :meth:`values_list`, including when no fields from those
+    models are selected.
 
 ``raw()``
 ~~~~~~~~~

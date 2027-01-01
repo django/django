@@ -1894,6 +1894,7 @@ class Query(BaseExpression):
         alias,
         can_reuse=None,
         allow_many=True,
+        allow_transforms=True,
     ):
         """
         Compute the necessary table joins for the passage through the fields
@@ -1908,6 +1909,9 @@ class Query(BaseExpression):
 
         If 'allow_many' is False, then any reverse foreign key seen will
         generate a MultiJoin exception.
+
+        If 'allow_transforms' is False, then any leftover path component that
+        would be treated as a transform will generate a FieldError.
 
         Return the final field involved in the joins, the target field (used
         for any 'where' constraint), the final 'opts' value, the joins, the
@@ -1956,6 +1960,8 @@ class Query(BaseExpression):
                 # resolved into fields.
                 transforms = names[pivot:]
                 break
+        if transforms and not allow_transforms:
+            raise FieldError("Invalid field name given: %s" % transforms[0])
         for name in transforms:
 
             def transform(field, alias, *, name, previous):

@@ -297,7 +297,10 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* :meth:`.QuerySet.select_for_update` with the ``of`` argument now resolves
+  related paths through query joins. Related models can be locked after
+  :meth:`~.QuerySet.values` or :meth:`~.QuerySet.values_list`, including when
+  no fields from those models are selected (:ticket:`28944`).
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~

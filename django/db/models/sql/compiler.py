@@ -749,6 +749,55 @@ class SQLCompiler:
             result.extend(["ORDER BY", ", ".join(ordering_sqls)])
         return result, params
 
+    def get_for_update_sql(self, with_limit_offset):
+        features = self.connection.features
+        if self.query.select_for_update and features.has_select_for_update:
+            if (
+                self.connection.get_autocommit()
+                # Don't raise an exception when database doesn't
+                # support transactions, as it's a noop.
+                and features.supports_transactions
+            ):
+                raise TransactionManagementError(
+                    "select_for_update cannot be used outside of a transaction."
+                )
+
+            if with_limit_offset and not features.supports_select_for_update_with_limit:
+                raise NotSupportedError(
+                    "LIMIT/OFFSET is not supported with "
+                    "select_for_update on this database backend."
+                )
+            nowait = self.query.select_for_update_nowait
+            skip_locked = self.query.select_for_update_skip_locked
+            of = self.query.select_for_update_of
+            no_key = self.query.select_for_no_key_update
+            # If it's a NOWAIT/SKIP LOCKED/OF/NO KEY query but the
+            # backend doesn't support it, raise NotSupportedError to
+            # prevent a possible deadlock.
+            if nowait and not features.has_select_for_update_nowait:
+                raise NotSupportedError(
+                    "NOWAIT is not supported on this database backend."
+                )
+            elif skip_locked and not features.has_select_for_update_skip_locked:
+                raise NotSupportedError(
+                    "SKIP LOCKED is not supported on this database backend."
+                )
+            elif of and not features.has_select_for_update_of:
+                raise NotSupportedError(
+                    "FOR UPDATE OF is not supported on this database backend."
+                )
+            elif no_key and not features.has_select_for_no_key_update:
+                raise NotSupportedError(
+                    "FOR NO KEY UPDATE is not supported on this " "database backend."
+                )
+            return self.connection.ops.for_update_sql(
+                nowait=nowait,
+                skip_locked=skip_locked,
+                of=self.get_select_for_update_of_arguments(),
+                no_key=no_key,
+            )
+        return None
+
     def as_sql(self, with_limits=True, with_col_aliases=False):
         """
         Create the SQL for this query. Return the SQL string and list of
@@ -782,9 +831,13 @@ class SQLCompiler:
                 result, params = self.get_qualify_sql()
                 order_by = None
             else:
+                # FOR UPDATE OF can add joins, so compute it before
+                # get_from_clause().
+                for_update_part = self.get_for_update_sql(with_limit_offset)
+
                 distinct_fields, distinct_params = self.get_distinct()
-                # This must come after 'select', 'ordering', and 'distinct'
-                # (see docstring of get_from_clause() for details).
+                # This must come after 'select', 'ordering', 'for_update', and
+                # 'distinct' (see docstring of get_from_clause() for details).
                 from_, f_params = self.get_from_clause()
                 try:
                     where, w_params = (
@@ -832,56 +885,6 @@ class SQLCompiler:
                 elif self.connection.features.bare_select_suffix:
                     result += [self.connection.features.bare_select_suffix]
                 params.extend(f_params)
-
-                if self.query.select_for_update and features.has_select_for_update:
-                    if (
-                        self.connection.get_autocommit()
-                        # Don't raise an exception when database doesn't
-                        # support transactions, as it's a noop.
-                        and features.supports_transactions
-                    ):
-                        raise TransactionManagementError(
-                            "select_for_update cannot be used outside of a transaction."
-                        )
-
-                    if (
-                        with_limit_offset
-                        and not features.supports_select_for_update_with_limit
-                    ):
-                        raise NotSupportedError(
-                            "LIMIT/OFFSET is not supported with "
-                            "select_for_update on this database backend."
-                        )
-                    nowait = self.query.select_for_update_nowait
-                    skip_locked = self.query.select_for_update_skip_locked
-                    of = self.query.select_for_update_of
-                    no_key = self.query.select_for_no_key_update
-                    # If it's a NOWAIT/SKIP LOCKED/OF/NO KEY query but the
-                    # backend doesn't support it, raise NotSupportedError to
-                    # prevent a possible deadlock.
-                    if nowait and not features.has_select_for_update_nowait:
-                        raise NotSupportedError(
-                            "NOWAIT is not supported on this database backend."
-                        )
-                    elif skip_locked and not features.has_select_for_update_skip_locked:
-                        raise NotSupportedError(
-                            "SKIP LOCKED is not supported on this database backend."
-                        )
-                    elif of and not features.has_select_for_update_of:
-                        raise NotSupportedError(
-                            "FOR UPDATE OF is not supported on this database backend."
-                        )
-                    elif no_key and not features.has_select_for_no_key_update:
-                        raise NotSupportedError(
-                            "FOR NO KEY UPDATE is not supported on this "
-                            "database backend."
-                        )
-                    for_update_part = self.connection.ops.for_update_sql(
-                        nowait=nowait,
-                        skip_locked=skip_locked,
-                        of=self.get_select_for_update_of_arguments(),
-                        no_key=no_key,
-                    )
 
                 if for_update_part and features.for_update_after_from:
                     result.append(for_update_part)
@@ -1147,7 +1150,7 @@ class SQLCompiler:
 
         This should only be called after any SQL construction methods that
         might change the tables that are needed. This means the select columns,
-        ordering, and distinct must be done first.
+        ordering, OF for update, and distinct must be done first.
         """
         result = []
         params = []
@@ -1468,47 +1471,46 @@ class SQLCompiler:
 
         if not self.klass_info:
             return []
+
         result = []
-        invalid_names = []
         for name in self.query.select_for_update_of:
-            klass_info = self.klass_info
             if name == "self":
-                col = _get_first_selected_col_from_model(klass_info)
-            else:
-                for part in name.split(LOOKUP_SEP):
-                    klass_infos = (
-                        *klass_info.get("related_klass_infos", []),
-                        *_get_parent_klass_info(klass_info),
-                    )
-                    for related_klass_info in klass_infos:
-                        field = related_klass_info["field"]
-                        if related_klass_info["reverse"]:
-                            field = field.remote_field
-                        if field.name == part:
-                            klass_info = related_klass_info
-                            break
+                col = _get_first_selected_col_from_model(self.klass_info)
+                if col is not None:
+                    if self.connection.features.select_for_update_of_column:
+                        result.append(self.compile(col)[0])
                     else:
-                        klass_info = None
-                        break
-                if klass_info is None:
-                    invalid_names.append(name)
-                    continue
-                col = _get_first_selected_col_from_model(klass_info)
-            if col is not None:
+                        result.append(self.quote_name(col.alias))
+            else:
+                parts = name.split(LOOKUP_SEP)
+                try:
+                    join_info = self.query.setup_joins(
+                        parts,
+                        self.query.get_meta(),
+                        self.query.get_initial_alias(),
+                        allow_transforms=False,
+                    )
+                except FieldError:
+                    # Reword the message and included available choices.
+                    raise FieldError(
+                        "Invalid field name given in select_for_update(of=(...)): %s. "
+                        "The relation does not exist. "
+                        "Choices are: %s" % (name, ", ".join(_get_field_choices()))
+                    )
+                field = join_info.final_field
+                if not (field.is_relation and (field.many_to_one or field.one_to_one)):
+                    raise FieldError(
+                        "Invalid field name given in select_for_update(of=(...)): %s. "
+                        "The field is not a one to one or many to one relation. "
+                        "Choices are: %s" % (name, ", ".join(_get_field_choices()))
+                    )
+                targets = join_info.targets
+                alias = join_info.joins[-1]
                 if self.connection.features.select_for_update_of_column:
-                    result.append(self.compile(col)[0])
+                    for target in targets:
+                        result.append(self.compile(target.get_col(alias))[0])
                 else:
-                    result.append(self.quote_name(col.alias))
-        if invalid_names:
-            raise FieldError(
-                "Invalid field name(s) given in select_for_update(of=(...)): %s. "
-                "Only relational fields followed in the query are allowed. "
-                "Choices are: %s."
-                % (
-                    ", ".join(invalid_names),
-                    ", ".join(_get_field_choices()),
-                )
-            )
+                    result.append(self.quote_name(alias))
         return result
 
     def get_converters(self, expressions):
