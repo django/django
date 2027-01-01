@@ -131,13 +131,6 @@ Renames the model's table from ``old_db_table`` to ``new_db_table``.
 
 Change the ``model``’s table comment to ``new_db_table_comment``.
 
-``alter_db_tablespace()``
--------------------------
-
-.. method:: BaseDatabaseSchemaEditor.alter_db_tablespace(model, old_db_tablespace, new_db_tablespace)
-
-Moves the model's table from one tablespace to another.
-
 ``add_field()``
 ---------------
 
