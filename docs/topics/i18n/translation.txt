@@ -566,6 +566,31 @@ attribute is True only for bi-directional languages.
 The source of the language information is the ``django.conf.locale`` module.
 Similar access to this information is available for template code. See below.
 
+.. _language-info-only-from-lang-info:
+
+Language information only exists for language codes that have an entry in
+``django.conf.locale.LANG_INFO``. That covers every language in the default
+:setting:`LANGUAGES` setting, plus a few extra codes, but format-only locales
+such as ``de_CH`` have no entry, and listing a language in your own
+:setting:`LANGUAGES`, or shipping a translation for it in your own ``locale``
+directory, doesn't add one.
+
+The ``code`` in the returned dictionary is therefore not always the one you
+asked for. A code that isn't in ``LANG_INFO`` falls back to its base language,
+and some codes that are in ``LANG_INFO`` name a fallback of their own:
+
+.. code-block:: pycon
+
+    >>> get_language_info("de-ch")["code"]
+    'de'
+    >>> get_language_info("zh-cn")["code"]
+    'zh-hans'
+
+``KeyError`` is raised for a code that has no entry in ``LANG_INFO`` and whose
+base language has none either. To display a name you control for such a
+language, use the name you gave it in :setting:`LANGUAGES` rather than
+``get_language_info()``.
+
 .. _specifying-translation-strings-in-template-code:
 
 Internationalization: in template code
@@ -960,6 +985,10 @@ You can then access the information:
     Bi-directional: {{ lang.bidi }}
     Name in the active language: {{ lang.name_translated }}
 
+This tag calls :func:`~django.utils.translation.get_language_info`, so it's
+:ref:`limited to the languages in LANG_INFO
+<language-info-only-from-lang-info>` in the same way.
+
 .. templatetag:: get_language_info_list
 
 ``get_language_info_list``
@@ -986,6 +1015,10 @@ you can iterate over those languages in the template:
 
   {% get_language_info_list for available_languages as langs %}
   {% for lang in langs %} ... {% endfor %}
+
+This tag calls :func:`~django.utils.translation.get_language_info` for each
+language, so it's :ref:`limited to the languages in LANG_INFO
+<language-info-only-from-lang-info>` in the same way.
 
 .. templatefilter:: language_name
 .. templatefilter:: language_name_local
