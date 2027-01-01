@@ -105,7 +105,7 @@ class RemoteUserMiddleware:
 
     The ``request.META`` key is configurable and defaults to ``REMOTE_USER``.
     Subclass this class and change the ``header`` attribute if you need to
-    use a different key from ``request.META``, for example a HTTP request
+    use a different key from ``request.META``, for example an HTTP request
     header.
     """
 

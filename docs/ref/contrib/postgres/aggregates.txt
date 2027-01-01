@@ -391,7 +391,7 @@ Here's some examples of some of the general-purpose aggregation functions:
     {'result': ['foo', 'bar', 'test']}
 
 The next example shows the usage of statistical aggregate functions. The
-underlying math will be not described (you can read about this, for example, at
+underlying math will not be described (you can read about this, for example, at
 `wikipedia <https://en.wikipedia.org/wiki/Regression_analysis>`_):
 
 .. code-block:: pycon

@@ -737,7 +737,7 @@ The following backends are available in :mod:`django.contrib.auth.backends`:
         called immediately after fetching or creating the user being
         authenticated, and can be used to perform custom setup actions, such as
         setting the user's groups based on attributes in an LDAP directory.
-        Returns the user object. When fetching or creating an user is called
+        Returns the user object. When fetching or creating a user is called
         from a synchronous context, ``configure_user`` is called,
         ``aconfigure_user`` is called from async contexts.
 

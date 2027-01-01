@@ -79,7 +79,7 @@ hexadecimal [#fnewkb]_), and GeoJSON (see :rfc:`7946`). Essentially, if the
 input is not a ``GEOSGeometry`` object, the geometry field will attempt to
 create a ``GEOSGeometry`` instance from the input.
 
-For more information creating :class:`~django.contrib.gis.geos.GEOSGeometry`
+For more information on creating :class:`~django.contrib.gis.geos.GEOSGeometry`
 objects, refer to the :ref:`GEOS tutorial <geos-tutorial>`.
 
 .. _creating-and-saving-raster-models:

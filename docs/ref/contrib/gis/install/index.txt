@@ -363,8 +363,8 @@ keep this checked, as it is necessary to install :ref:`postgisasb`.
 
     If installed successfully, the PostgreSQL server will run in the background
     each time the system is started as a Windows service. A
-    :menuselection:`PostgreSQL 16` start menu group will created and contains
-    shortcuts for the Application Stack Builder (ASB) as well as the
+    :menuselection:`PostgreSQL 16` start menu group will be created and
+    contains shortcuts for the Application Stack Builder (ASB) as well as the
     'SQL Shell', which will launch a ``psql`` command window.
 
 __ https://www.enterprisedb.com/downloads/postgres-postgresql-downloads

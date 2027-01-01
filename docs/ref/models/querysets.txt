@@ -3055,8 +3055,8 @@ and calling ``save()``.
     such filter conditions on MySQL.
 
 Finally, realize that ``update()`` does an update at the SQL level and, thus,
-method :ref:`does not call<methods-not-called-on-bulk-operations>` any
-``save()`` methods on your models, nor does it emit the
+:ref:`does not call<methods-not-called-on-bulk-operations>` any ``save()``
+methods on your models, nor does it emit the
 :attr:`~django.db.models.signals.pre_save` or
 :attr:`~django.db.models.signals.post_save` signals (which are a consequence of
 calling :meth:`Model.save() <django.db.models.Model.save>`). If you want to
