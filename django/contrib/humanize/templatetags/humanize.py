@@ -213,6 +213,12 @@ def naturaltime(value, depth=2):
     For date and time values show how many seconds, minutes, or hours ago
     compared to current timestamp return representing string.
     """
+    try:
+        depth = int(depth)
+    except (ValueError, TypeError) as e:
+        raise ValueError(f"naturaltime depth must be an integer, got {depth!r}.") from e
+    if depth <= 0:
+        raise ValueError(f"naturaltime depth must be greater than 0, got {depth}.")
     return NaturalTimeFormatter.string_for(value, depth=depth)
 
 
