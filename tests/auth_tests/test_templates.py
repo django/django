@@ -97,6 +97,41 @@ class AuthTemplateTests(TestCase):
             '<input class="hidden" autocomplete="username" value="jsmith">',
         )
 
+    @override_settings(
+        AUTH_PASSWORD_VALIDATORS=[
+            {
+                "NAME": (
+                    "django.contrib.auth.password_validation."
+                    "MinimumLengthValidator"
+                ),
+                "OPTIONS": {"min_length": 12},
+            },
+        ]
+    )
+    
+    def test_password_reset_confirm_view_password_help_text(self):
+        client = PasswordResetConfirmClient()
+        token = PasswordResetTokenGenerator().make_token(self.user)
+        uidb64 = urlsafe_base64_encode(str(self.user.pk).encode())
+        url = reverse(
+            "password_reset_confirm", kwargs={"uidb64": uidb64, "token": token}
+        )
+        response = client.get(url)
+        self.assertContains(
+            response,
+            '<div class="help" id="id_new_password1_helptext">'
+            "<ul><li>Your password must contain at least 12 characters.</li></ul>"
+            "</div>",
+            html=True,
+        )
+        self.assertContains(
+            response,
+            '<div class="help" id="id_new_password2_helptext">'
+            "Enter the same password as before, for verification.</div>",
+            html=True,
+        )   
+
+
     def test_password_reset_confirm_view_error_title(self):
         client = PasswordResetConfirmClient()
         default_token_generator = PasswordResetTokenGenerator()
@@ -134,6 +169,8 @@ class AuthTemplateTests(TestCase):
             response,
             '<div class="flex-container errors">'
             '<label for="id_new_password2">Confirm password:</label>'
+            '<div class="help" id="id_new_password2_helptext">'
+            'Enter the same password as before, for verification.</div>'
             '<ul class="errorlist" id="id_new_password2_error">'
             "<li>This field is required.</li></ul>"
             '<input type="password" name="new_password2" autocomplete="new-password" '
