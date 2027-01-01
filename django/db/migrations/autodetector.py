@@ -28,6 +28,7 @@ class OperationDependency(
         REMOVE_ORDER_WRT = 3
         ALTER_FOO_TOGETHER = 4
         REMOVE_INDEX_OR_CONSTRAINT = 5
+        RENAME = 6
 
     @functools.cached_property
     def model_name_lower(self):
@@ -145,6 +146,7 @@ class MigrationAutodetector:
         self.altered_indexes = {}
         self.altered_constraints = {}
         self.renamed_fields = {}
+        self.recreated_fields = {}
 
         # Prepare some old/new state and model lists, separating
         # proxy models and ignoring unmigrated apps.
@@ -192,11 +194,14 @@ class MigrationAutodetector:
         # generate_removed_altered_unique_together(), and
         # generate_altered_unique_together().
         self.create_renamed_fields()
+        self.recreated_fields = self._get_recreated_fields()
         # Create the altered indexes and store them in self.altered_indexes.
         # This avoids the same computation in generate_removed_indexes()
         # and generate_added_indexes().
         self.create_altered_indexes()
         self.create_altered_constraints()
+        self._update_altered_indexes_for_recreated_fields()
+        self._update_altered_constraints_for_recreated_fields()
         # Generate index removal operations before field is removed
         self.generate_removed_constraints()
         self.generate_removed_indexes()
@@ -520,6 +525,13 @@ class MigrationAutodetector:
                     (operations.AlterUniqueTogether, operations.AlterIndexTogether),
                 )
                 and operation.name_lower == dependency.model_name_lower
+                and (
+                    not operation.option_value
+                    or all(
+                        dependency.field_name not in foo_together
+                        for foo_together in operation.option_value
+                    )
+                )
             )
         # Field is removed and part of an index/constraint.
         elif (
@@ -532,6 +544,16 @@ class MigrationAutodetector:
                     (operations.RemoveIndex, operations.RemoveConstraint),
                 )
                 and operation.model_name_lower == dependency.model_name_lower
+            )
+        # Field is renamed.
+        elif (
+            dependency.field_name is not None
+            and dependency.type == OperationDependency.Type.RENAME
+        ):
+            return (
+                isinstance(operation, operations.RenameField)
+                and operation.model_name_lower == dependency.model_name_lower
+                and operation.new_name_lower == dependency.field_name_lower
             )
         # Unknown dependency. Raise an error.
         else:
@@ -1119,6 +1141,11 @@ class MigrationAutodetector:
                     old_name=rem_field_name,
                     new_name=field_name,
                 ),
+                # Some databases don't allow renaming a column used by a
+                # generated column.
+                dependencies=self._get_generated_field_dependencies_for_removed_field(
+                    app_label, model_name, rem_field_name
+                ),
             )
             self.old_field_keys.remove((rem_app_label, rem_model_name, rem_field_name))
             self.old_field_keys.add((app_label, model_name, field_name))
@@ -1149,7 +1176,9 @@ class MigrationAutodetector:
                 )
             )
         if field.generated:
-            dependencies.extend(self._get_dependencies_for_generated_field(field))
+            dependencies.extend(
+                self._get_dependencies_for_generated_field(app_label, model_name, field)
+            )
         # You can't just add NOT NULL fields with no default or fields
         # which don't allow empty strings as default.
         time_fields = (models.DateField, models.DateTimeField, models.TimeField)
@@ -1333,7 +1362,12 @@ class MigrationAutodetector:
                 is_managed = self.to_state.models[app_label, model_name].options.get(
                     "managed", True
                 )
-                if (both_m2m or neither_m2m) and not target_changed:
+                generated_changed = field_name in self.recreated_fields.get(
+                    (app_label, model_name), set()
+                )
+                if (both_m2m or neither_m2m) and not (
+                    target_changed or generated_changed
+                ):
                     # Either both fields are m2m or neither is
                     preserve_default = True
                     if (
@@ -1364,9 +1398,85 @@ class MigrationAutodetector:
                         dependencies=dependencies,
                     )
                 else:
-                    # We cannot alter between m2m and concrete fields
+                    # We cannot alter between m2m and concrete fields or
+                    # change the definition of a generated field.
                     self._generate_removed_field(app_label, model_name, field_name)
                     self._generate_added_field(app_label, model_name, field_name)
+
+    def _is_generated_field_changed(
+        self, old_field, new_field, old_field_dec, new_field_dec
+    ):
+        """
+        Return True if a generated column is created, dropped, or redefined.
+
+        Schema editors cannot alter generated columns, they must be removed and
+        re-added instead.
+        """
+        if not (old_field.generated or new_field.generated):
+            return False
+        if old_field.generated != new_field.generated:
+            return True
+        # Both fields are generated, ignore changes that don't affect the SQL.
+        ignored_attrs = {*old_field.non_db_attrs, *new_field.non_db_attrs}
+        old_kwargs = {
+            k: v for k, v in old_field_dec[2].items() if k not in ignored_attrs
+        }
+        new_kwargs = {
+            k: v for k, v in new_field_dec[2].items() if k not in ignored_attrs
+        }
+        return old_kwargs != new_kwargs
+
+    def _get_recreated_fields(self):
+        """
+        Return generated fields that will be removed and re-added, keyed by
+        model and containing their new field names.
+        """
+        recreated_fields = defaultdict(set)
+        renamed_fields = defaultdict(lambda: (set(), set()))
+        for (app_label, model_name, new_name), old_name in self.renamed_fields.items():
+            renamed_fields[(app_label, model_name)][0].add(old_name)
+            renamed_fields[(app_label, model_name)][1].add(new_name)
+        for app_label, model_name, field_name in sorted(
+            self.old_field_keys & self.new_field_keys
+        ):
+            old_model_name = self.renamed_models.get(
+                (app_label, model_name), model_name
+            )
+            old_field_name = self.renamed_fields.get(
+                (app_label, model_name, field_name), field_name
+            )
+            old_field = self.from_state.models[app_label, old_model_name].get_field(
+                old_field_name
+            )
+            new_field = self.to_state.models[app_label, model_name].get_field(
+                field_name
+            )
+            if not (old_field.generated or new_field.generated):
+                continue
+            old_field_dec = self.deep_deconstruct(old_field)
+            new_field_dec = self.deep_deconstruct(new_field)
+            recreated = self._is_generated_field_changed(
+                old_field, new_field, old_field_dec, new_field_dec
+            )
+            if not recreated:
+                old_renamed_names, new_renamed_names = renamed_fields[
+                    (app_label, model_name)
+                ]
+                old_references = self._get_generated_field_references(old_field)
+                new_references = self._get_generated_field_references(new_field)
+                recreated = bool(
+                    (old_references & old_renamed_names)
+                    or (new_references & new_renamed_names)
+                )
+            if recreated:
+                recreated_fields[(app_label, model_name)].add(field_name)
+        return recreated_fields
+
+    @staticmethod
+    def _get_generated_field_references(field):
+        if not field.generated:
+            return set()
+        return {ref[0] for ref in models.Model._get_expr_references(field.expression)}
 
     def create_altered_indexes(self):
         option_name = operations.AddIndex.option_name
@@ -1467,7 +1577,10 @@ class MigrationAutodetector:
                         model_name=model_name,
                         index=index,
                     ),
-                    dependencies=dependencies,
+                    dependencies=dependencies
+                    + self._get_dependencies_for_recreated_fields(
+                        app_label, model_name, index
+                    ),
                 )
 
     def generate_removed_indexes(self):
@@ -1595,7 +1708,10 @@ class MigrationAutodetector:
                         model_name=model_name,
                         constraint=constraint,
                     ),
-                    dependencies=dependencies,
+                    dependencies=dependencies
+                    + self._get_dependencies_for_recreated_fields(
+                        app_label, model_name, constraint
+                    ),
                 )
 
     def generate_removed_constraints(self):
@@ -1675,26 +1791,38 @@ class MigrationAutodetector:
             )
         return dependencies
 
-    def _get_dependencies_for_generated_field(self, field):
+    def _get_dependencies_for_generated_field(self, app_label, model_name, field):
         dependencies = []
         referenced_base_fields = [
             name
             for name, *lookups in models.Model._get_expr_references(field.expression)
         ]
         newly_added_fields = sorted(self.new_field_keys - self.old_field_keys)
-        for app_label, model_name, added_field_name in newly_added_fields:
-            added_field = self.to_state.models[app_label, model_name].get_field(
-                added_field_name
-            )
+        for added_app_label, added_model_name, added_field_name in newly_added_fields:
+            added_field = self.to_state.models[
+                added_app_label, added_model_name
+            ].get_field(added_field_name)
             if (
                 added_field.remote_field and added_field.remote_field.model
             ) or added_field.name in referenced_base_fields:
                 dependencies.append(
                     OperationDependency(
-                        app_label,
-                        model_name,
+                        added_app_label,
+                        added_model_name,
                         added_field.name,
                         OperationDependency.Type.CREATE,
+                    )
+                )
+        # Generated fields referencing renamed fields are re-added after the
+        # rename.
+        for referenced_name in referenced_base_fields:
+            if (app_label, model_name, referenced_name) in self.renamed_fields:
+                dependencies.append(
+                    OperationDependency(
+                        app_label,
+                        model_name,
+                        referenced_name,
+                        OperationDependency.Type.RENAME,
                     )
                 )
         return dependencies
@@ -1703,7 +1831,8 @@ class MigrationAutodetector:
         self, app_label, model_name, field_name
     ):
         dependencies = []
-        model_state = self.from_state.models[app_label, model_name]
+        old_model_name = self.renamed_models.get((app_label, model_name), model_name)
+        model_state = self.from_state.models[app_label, old_model_name]
         generated_fields = (f for f in model_state.fields.values() if f.generated)
         for field in generated_fields:
             if any(
@@ -1736,6 +1865,178 @@ class MigrationAutodetector:
                 )
         return dependencies
 
+    def _get_index_or_constraint_references(self, index_or_constraint):
+        references = set()
+        for attr in ("fields", "include"):
+            references.update(
+                field_name.removeprefix("-")
+                for field_name in getattr(index_or_constraint, attr, ()) or ()
+            )
+        expressions = getattr(index_or_constraint, "expressions", None) or ()
+        if expressions and all(
+            isinstance(expression, (list, tuple)) and len(expression) == 2
+            for expression in expressions
+        ):
+            expressions = [expression[0] for expression in expressions]
+        for expression in expressions:
+            if isinstance(expression, str):
+                expression = models.F(expression)
+            references.update(
+                ref[0] for ref in models.Model._get_expr_references(expression)
+            )
+        condition = getattr(index_or_constraint, "condition", None)
+        if condition is not None:
+            references.update(
+                ref[0] for ref in models.Model._get_expr_references(condition)
+            )
+        return references
+
+    def _index_or_constraint_references_fields(self, index_or_constraint, field_names):
+        return bool(
+            field_names.intersection(
+                self._get_index_or_constraint_references(index_or_constraint)
+            )
+        )
+
+    @staticmethod
+    def _append_index(indexes, index):
+        if all(index.name != existing.name for existing in indexes):
+            indexes.append(index)
+
+    @staticmethod
+    def _append_constraint(constraints, constraint):
+        if all(constraint.name != existing.name for existing in constraints):
+            constraints.append(constraint)
+
+    def _update_altered_indexes_for_recreated_fields(self):
+        for (app_label, model_name), field_names in self.recreated_fields.items():
+            old_model_name = self.renamed_models.get(
+                (app_label, model_name), model_name
+            )
+            old_model_state = self.from_state.models[app_label, old_model_name]
+            new_model_state = self.to_state.models[app_label, model_name]
+            old_field_names = {
+                self.renamed_fields.get((app_label, model_name, field_name), field_name)
+                for field_name in field_names
+            }
+            affected_old_indexes = [
+                index
+                for index in old_model_state.options["indexes"]
+                if self._index_or_constraint_references_fields(index, old_field_names)
+            ]
+            affected_new_indexes = [
+                index
+                for index in new_model_state.options["indexes"]
+                if self._index_or_constraint_references_fields(index, field_names)
+            ]
+            if not affected_old_indexes and not affected_new_indexes:
+                continue
+            alt_indexes = self.altered_indexes.setdefault(
+                (app_label, model_name),
+                {"added_indexes": [], "removed_indexes": [], "renamed_indexes": []},
+            )
+            renamed_indexes = alt_indexes["renamed_indexes"]
+            for old_index in affected_old_indexes:
+                new_index = None
+                for i, (old_name, new_name, _) in enumerate(renamed_indexes):
+                    if old_name == old_index.name:
+                        new_index = new_model_state.get_index_by_name(new_name)
+                        del renamed_indexes[i]
+                        break
+                self._append_index(alt_indexes["removed_indexes"], old_index)
+                if new_index is not None:
+                    self._append_index(alt_indexes["added_indexes"], new_index)
+            for new_index in affected_new_indexes:
+                self._append_index(alt_indexes["added_indexes"], new_index)
+
+    def _update_altered_constraints_for_recreated_fields(self):
+        for (app_label, model_name), field_names in self.recreated_fields.items():
+            old_model_name = self.renamed_models.get(
+                (app_label, model_name), model_name
+            )
+            old_model_state = self.from_state.models[app_label, old_model_name]
+            new_model_state = self.to_state.models[app_label, model_name]
+            old_field_names = {
+                self.renamed_fields.get((app_label, model_name, field_name), field_name)
+                for field_name in field_names
+            }
+            old_constraints = old_model_state.options["constraints"]
+            new_constraints = new_model_state.options["constraints"]
+            old_constraints_by_name = {
+                constraint.name: constraint for constraint in old_constraints
+            }
+            new_constraints_by_name = {
+                constraint.name: constraint for constraint in new_constraints
+            }
+            affected_old_constraints = [
+                constraint
+                for constraint in old_constraints
+                if self._index_or_constraint_references_fields(
+                    constraint, old_field_names
+                )
+            ]
+            affected_new_constraints = [
+                constraint
+                for constraint in new_constraints
+                if self._index_or_constraint_references_fields(constraint, field_names)
+            ]
+            if not affected_old_constraints and not affected_new_constraints:
+                continue
+            alt_constraints = self.altered_constraints.setdefault(
+                (app_label, model_name),
+                {
+                    "added_constraints": [],
+                    "removed_constraints": [],
+                    "altered_constraints": [],
+                },
+            )
+            for old_constraint in affected_old_constraints:
+                self._append_constraint(
+                    alt_constraints["removed_constraints"], old_constraint
+                )
+                new_constraint = new_constraints_by_name.get(old_constraint.name)
+                if (
+                    new_constraint is not None
+                    and self._index_or_constraint_references_fields(
+                        new_constraint, field_names
+                    )
+                ):
+                    self._append_constraint(
+                        alt_constraints["added_constraints"], new_constraint
+                    )
+            for new_constraint in affected_new_constraints:
+                old_constraint = old_constraints_by_name.get(new_constraint.name)
+                if old_constraint is not None:
+                    self._append_constraint(
+                        alt_constraints["removed_constraints"], old_constraint
+                    )
+                self._append_constraint(
+                    alt_constraints["added_constraints"], new_constraint
+                )
+            affected_constraint_names = {
+                constraint.name
+                for constraint in affected_old_constraints + affected_new_constraints
+            }
+            alt_constraints["altered_constraints"] = [
+                constraint
+                for constraint in alt_constraints["altered_constraints"]
+                if constraint.name not in affected_constraint_names
+            ]
+
+    def _get_dependencies_for_recreated_fields(
+        self, app_label, model_name, index_or_constraint
+    ):
+        field_names = self.recreated_fields.get((app_label, model_name), set())
+        if not field_names:
+            return []
+        references = self._get_index_or_constraint_references(index_or_constraint)
+        return [
+            OperationDependency(
+                app_label, model_name, field_name, OperationDependency.Type.CREATE
+            )
+            for field_name in sorted(field_names & references)
+        ]
+
     def _get_altered_foo_together_operations(self, option_name):
         for app_label, model_name in sorted(self.kept_model_keys):
             old_model_name = self.renamed_models.get(
@@ -1762,7 +2063,12 @@ class MigrationAutodetector:
             new_value = new_model_state.options.get(option_name)
             new_value = set(new_value) if new_value else set()
 
-            if old_value != new_value:
+            recreated_values = set()
+            if option_name == operations.AlterUniqueTogether.option_name:
+                recreated_values = self._get_recreated_foo_together_values(
+                    app_label, model_name, old_value, new_value
+                )
+            if old_value != new_value or recreated_values:
                 dependencies = []
                 for foo_togethers in new_value:
                     for field_name in foo_togethers:
@@ -1784,6 +2090,16 @@ class MigrationAutodetector:
                     dependencies,
                 )
 
+    def _get_recreated_foo_together_values(
+        self, app_label, model_name, old_value, new_value
+    ):
+        field_names = self.recreated_fields.get((app_label, model_name), set())
+        return {
+            value
+            for value in old_value.union(new_value)
+            if field_names.intersection(value)
+        }
+
     def _generate_removed_altered_foo_together(self, operation):
         for (
             old_value,
@@ -1800,6 +2116,10 @@ class MigrationAutodetector:
                     not in self.renamed_index_together_values[app_label, model_name]
                 }
             removal_value = new_value.intersection(old_value)
+            if operation == operations.AlterUniqueTogether:
+                removal_value -= self._get_recreated_foo_together_values(
+                    app_label, model_name, old_value, new_value
+                )
             if removal_value or old_value:
                 self.add_operation(
                     app_label,
@@ -1821,7 +2141,25 @@ class MigrationAutodetector:
             dependencies,
         ) in self._get_altered_foo_together_operations(operation.option_name):
             removal_value = new_value.intersection(old_value)
+            if operation == operations.AlterUniqueTogether:
+                removal_value -= self._get_recreated_foo_together_values(
+                    app_label, model_name, old_value, new_value
+                )
             if new_value != removal_value:
+                if operation == operations.AlterUniqueTogether:
+                    field_names = self.recreated_fields.get(
+                        (app_label, model_name), set()
+                    )
+                    dependencies += [
+                        OperationDependency(
+                            app_label,
+                            model_name,
+                            field_name,
+                            OperationDependency.Type.CREATE,
+                        )
+                        for field_name in sorted(field_names)
+                        if any(field_name in value for value in new_value)
+                    ]
                 self.add_operation(
                     app_label,
                     operation(name=model_name, **{operation.option_name: new_value}),
