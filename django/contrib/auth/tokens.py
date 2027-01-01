@@ -1,3 +1,4 @@
+import json
 from datetime import datetime
 
 from django.conf import settings
@@ -119,7 +120,10 @@ class PasswordResetTokenGenerator:
         )
         email_field = user.get_email_field_name()
         email = getattr(user, email_field, "") or ""
-        return f"{user.pk}{user.password}{login_timestamp}{timestamp}{email}"
+        # Serialize as a list to keep the boundaries between values
+        # unambiguous.
+        values = [user.pk, user.password, login_timestamp, timestamp, email]
+        return json.dumps([str(value) for value in values])
 
     def _num_seconds(self, dt):
         return int((dt - datetime(2001, 1, 1)).total_seconds())

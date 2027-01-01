@@ -6,6 +6,7 @@ from django.contrib.auth.tokens import PasswordResetTokenGenerator
 from django.core.exceptions import ImproperlyConfigured
 from django.test import TestCase
 from django.test.utils import override_settings
+from django.utils.http import base36_to_int, int_to_base36
 
 from .models import CustomEmailField
 
@@ -58,6 +59,19 @@ class TokenGeneratorTest(TestCase):
                 setattr(user, user.get_email_field_name(), "test4new@example.com")
                 user.save()
                 self.assertIs(p0.check_token(user, tk1), False)
+
+    def test_token_with_digits_moved_from_email_to_timestamp(self):
+        """
+        A token can't be altered to remain valid after an email address change
+        by moving leading digits of the old address to the timestamp.
+        """
+        user = User.objects.create_user("tokentestuser", "1test@example.com", "testpw")
+        p0 = PasswordResetTokenGenerator()
+        ts_b36, hash_string = p0.make_token(user).split("-")
+        user.email = "test@example.com"
+        user.save()
+        altered_ts_b36 = int_to_base36(int(f"{base36_to_int(ts_b36)}1"))
+        self.assertIs(p0.check_token(user, f"{altered_ts_b36}-{hash_string}"), False)
 
     def test_timeout(self):
         """The token is valid after n seconds, but no greater."""
