@@ -1841,6 +1841,18 @@ class ChangeListTests(TestCase):
             'aria-labelledby="changelist-search-form">',
         )
 
+    def test_search_label_translated(self):
+        self.client.force_login(self.superuser)
+        url = reverse("admin:auth_user_changelist")
+        with self.settings(LANGUAGE_CODE="fr"):
+            response = self.client.get(url)
+        self.assertContains(
+            response,
+            '<label for="searchbar"><img src="/static/admin/img/search.svg" alt="">'
+            '<span class="visually-hidden">Rechercher</span></label>',
+            html=True,
+        )
+
     def test_search_bar_total_link_preserves_options(self):
         self.client.force_login(self.superuser)
         url = reverse("admin:auth_user_changelist")
