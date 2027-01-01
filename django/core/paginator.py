@@ -46,12 +46,15 @@ class BasePaginator:
         orphans=0,
         allow_empty_first_page=True,
         error_messages=None,
+        *,
+        count=None,
     ):
         self.object_list = object_list
         self._check_object_list_is_ordered()
         self.per_page = int(per_page)
         self.orphans = int(orphans)
         self.allow_empty_first_page = allow_empty_first_page
+        self._count = count
         self.error_messages = (
             self.default_error_messages
             if error_messages is None
@@ -179,6 +182,8 @@ class Paginator(BasePaginator):
     @cached_property
     def count(self):
         """Return the total number of objects, across all pages."""
+        if self._count is not None:
+            return self._count
         c = getattr(self.object_list, "count", None)
         if callable(c) and not inspect.isbuiltin(c) and method_has_no_args(c):
             return c()
@@ -215,11 +220,18 @@ class AsyncPaginator(BasePaginator):
         orphans=0,
         allow_empty_first_page=True,
         error_messages=None,
+        *,
+        count=None,
     ):
         super().__init__(
-            object_list, per_page, orphans, allow_empty_first_page, error_messages
+            object_list,
+            per_page,
+            orphans,
+            allow_empty_first_page,
+            error_messages,
+            count=count,
         )
-        self._cache_acount = None
+        self._cache_acount = self._count
         self._cache_anum_pages = None
 
     async def __aiter__(self):
