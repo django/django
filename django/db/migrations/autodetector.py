@@ -1822,6 +1822,19 @@ class MigrationAutodetector:
         ) in self._get_altered_foo_together_operations(operation.option_name):
             removal_value = new_value.intersection(old_value)
             if new_value != removal_value:
+                # Fields must be added before they can be referenced.
+                added_field_keys = self.new_field_keys - self.old_field_keys
+                dependencies.extend(
+                    OperationDependency(
+                        app_label,
+                        model_name,
+                        field_name,
+                        OperationDependency.Type.CREATE,
+                    )
+                    for foo_togethers in new_value
+                    for field_name in foo_togethers
+                    if (app_label, model_name, field_name) in added_field_keys
+                )
                 self.add_operation(
                     app_label,
                     operation(name=model_name, **{operation.option_name: new_value}),
