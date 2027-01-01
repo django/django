@@ -369,7 +369,6 @@ class StringAggDelimiter(Func):
 
 
 class StringAgg(Aggregate):
-    template = "%(function)s(%(distinct)s%(expressions)s%(order_by)s)%(filter)s"
     function = "STRING_AGG"
     name = "StringAgg"
     allow_distinct = True
