@@ -738,13 +738,15 @@ class ChoiceWidget(Widget):
     checked_attribute = {"checked": True}
     option_inherits_attrs = True
 
-    def __init__(self, attrs=None, choices=()):
+    def __init__(self, attrs=None, choices=(), option_attrs=None):
         super().__init__(attrs)
         self.choices = choices
+        self.option_attrs = {} if option_attrs is None else option_attrs.copy()
 
     def __deepcopy__(self, memo):
         obj = copy.copy(self)
         obj.attrs = self.attrs.copy()
+        obj.option_attrs = self.option_attrs.copy()
         obj.choices = copy.copy(self.choices)
         memo[id(self)] = obj
         return obj
@@ -806,9 +808,13 @@ class ChoiceWidget(Widget):
         self, name, value, label, selected, index, subindex=None, attrs=None
     ):
         index = str(index) if subindex is None else "%s_%s" % (index, subindex)
-        option_attrs = (
-            self.build_attrs(self.attrs, attrs) if self.option_inherits_attrs else {}
-        )
+        if self.option_inherits_attrs:
+            option_attrs = self.build_attrs({**self.option_attrs, **self.attrs}, attrs)
+        elif self.option_attrs:
+            option_attrs = self.build_attrs(self.option_attrs)
+        else:
+            option_attrs = {}
+
         if selected:
             option_attrs.update(self.checked_attribute)
         if "id" in option_attrs:
@@ -910,13 +916,13 @@ class NullBooleanSelect(Select):
     A Select Widget intended to be used with NullBooleanField.
     """
 
-    def __init__(self, attrs=None):
+    def __init__(self, attrs=None, option_attrs=None):
         choices = (
             ("unknown", _("Unknown")),
             ("true", _("Yes")),
             ("false", _("No")),
         )
-        super().__init__(attrs, choices)
+        super().__init__(attrs, choices, option_attrs)
 
     def format_value(self, value):
         try:
