@@ -2,13 +2,14 @@ import os
 import re
 from io import StringIO
 
-from django.contrib.gis.gdal import Driver, GDALException
+from django.contrib.gis.gdal import DataSource, Driver, GDALException
+from django.contrib.gis.utils.ogrinfo import ogrinfo
 from django.contrib.gis.utils.ogrinspect import ogrinspect
 from django.core.management import call_command
 from django.db import connection, connections
 from django.db.backends.sqlite3.creation import DatabaseCreation
 from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
-from django.test.utils import modify_settings
+from django.test.utils import captured_stdout, modify_settings
 
 from ..test_data import TEST_DATA
 from .models import AllOGRFields
@@ -189,6 +190,58 @@ class OGRInspectTest(SimpleTestCase):
         out = StringIO()
         call_command("ogrinspect", shp_file, "--mapping", "City", stdout=out)
         self.assertIn(expected, out.getvalue())
+
+
+class OGRInfoTests(SimpleTestCase):
+    cities_shp = os.path.join(TEST_DATA, "cities", "cities.shp")
+
+    def get_output(self, *args, **kwargs):
+        with captured_stdout() as stdout:
+            ogrinfo(*args, **kwargs)
+        return stdout.getvalue()
+
+    def test_layer_summary(self):
+        output = self.get_output(self.cities_shp)
+        self.assertIn(f"data source : {self.cities_shp}\n", output)
+        self.assertIn("==== layer 0\n", output)
+        self.assertIn("  shape type: Point\n", output)
+        self.assertIn("  # features: 3\n", output)
+        self.assertIn('         srs: GEOGCS["WGS 84"', output)
+        self.assertIn("      extent: (-104.609", output)
+
+    def test_features(self):
+        output = self.get_output(self.cities_shp)
+        self.assertIn("Displaying the first 10 features ====\n", output)
+        self.assertEqual(output.count("=== Feature "), 3)
+        self.assertRegex(output, r'(?m)^ +Name: .*String.* \("Pueblo"\)$')
+        self.assertRegex(output, r"(?m)^ +Population: .*Integer.* \(102121\)$")
+        self.assertRegex(output, r"(?m)^ +Density: .*Real.* \(874\.7\)$")
+        self.assertRegex(output, r"(?m)^ +Created: .*Date.* \(1999-05-23\)$")
+
+    def test_null_values(self):
+        path = os.path.join(TEST_DATA, "has_nulls", "has_nulls.geojson")
+        output = self.get_output(path)
+        self.assertRegex(output, r"(?m)^ +name: .*String.* \(None\)$")
+        self.assertRegex(output, r"(?m)^ +num: .*Real.* \(None\)$")
+
+    def test_num_features(self):
+        output = self.get_output(self.cities_shp, num_features=2)
+        self.assertIn("Displaying the first 2 features ====\n", output)
+        self.assertEqual(output.count("=== Feature "), 2)
+        self.assertIn("Pueblo", output)
+        self.assertIn("Lawrence", output)
+        self.assertNotIn("Houston", output)
+
+    def test_data_source_instance(self):
+        self.assertEqual(
+            self.get_output(DataSource(self.cities_shp)),
+            self.get_output(self.cities_shp),
+        )
+
+    def test_invalid_data_source(self):
+        msg = "Data source parameter must be a string or a DataSource object."
+        with self.assertRaisesMessage(Exception, msg):
+            ogrinfo(5)
 
 
 def get_ogr_db_string():
