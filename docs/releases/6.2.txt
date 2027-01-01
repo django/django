@@ -599,6 +599,11 @@ Miscellaneous
   :meth:`~django.contrib.sessions.backends.base.SessionBase.get_expiry_date`
   instead.
 
+* The undocumented ``django.urls.set_script_prefix()`` function now raises
+  ``ValueError`` if the prefix includes a URL scheme or host. This also affects
+  the :setting:`FORCE_SCRIPT_NAME` setting, which should be a URL path, such as
+  ``"/myapp"``.
+
 .. _deprecated-features-6.2:
 
 Features deprecated in 6.2

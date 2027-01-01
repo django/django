@@ -28,6 +28,7 @@ from django.urls import (
     URLResolver,
     get_callable,
     get_resolver,
+    get_script_prefix,
     get_urlconf,
     include,
     path,
@@ -35,6 +36,7 @@ from django.urls import (
     resolve,
     reverse,
     reverse_lazy,
+    set_script_prefix,
 )
 from django.urls.resolvers import RegexPattern
 
@@ -1877,3 +1879,49 @@ class ReverseResolvedTests(SimpleTestCase):
             reverse(match.url_name, args=match.args, kwargs=match.captured_kwargs),
             "/resolved-overridden/12/url/",
         )
+
+
+class SetScriptPrefixTests(SimpleTestCase):
+    def setUp(self):
+        self.addCleanup(set_script_prefix, get_script_prefix())
+
+    def test_valid_prefixes(self):
+        tests = [
+            ("", "/"),
+            ("/", "/"),
+            ("myapp", "myapp/"),
+            ("/myapp", "/myapp/"),
+            ("/myapp/", "/myapp/"),
+            ("/script:name/", "/script:name/"),
+        ]
+        for prefix, expected in tests:
+            with self.subTest(prefix=prefix):
+                set_script_prefix(prefix)
+                self.assertEqual(get_script_prefix(), expected)
+
+    def test_scheme_or_host_rejected(self):
+        tests = [
+            "https://example.com",
+            "https://example.com/app/",
+            "HTTPS://example.com/app/",
+            "https:///app/",
+            "https:app/",
+            "//example.com",
+            "//example.com/app/",
+            "//example.com:8000/app/",
+            "///example.com/app/",
+            # Without a leading slash, text before a colon is a URL scheme.
+            "script:name/",
+            "localhost:8000/app/",
+        ]
+        for prefix in tests:
+            with self.subTest(prefix=prefix):
+                set_script_prefix("/original/")
+                msg = (
+                    f"The script prefix {prefix!r} must not include a URL scheme or "
+                    "host."
+                )
+                with self.assertRaisesMessage(ValueError, msg):
+                    set_script_prefix(prefix)
+                # The active prefix is unchanged.
+                self.assertEqual(get_script_prefix(), "/original/")
