@@ -297,7 +297,8 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* :class:`~django.db.models.DurationField` now supports multiplying and
+  dividing by scalar values on MySQL and MariaDB.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~

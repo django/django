@@ -93,10 +93,6 @@ class DatabaseFeatures(BaseDatabaseFeatures):
             "returns JSON": {
                 "schema.tests.SchemaTests.test_func_index_json_key_transform",
             },
-            "MySQL supports multiplying and dividing DurationFields by a "
-            "scalar value but it's not implemented (#25287).": {
-                "expressions.tests.FTimeDeltaTests.test_durationfield_multiply_divide",
-            },
             "UPDATE ... ORDER BY syntax on MySQL/MariaDB does not support ordering by"
             "related fields.": {
                 "update.tests.AdvancedTests."

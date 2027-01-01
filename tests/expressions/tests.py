@@ -9,7 +9,13 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 from django.core.exceptions import FieldError
-from django.db import DatabaseError, NotSupportedError, connection
+from django.db import (
+    DatabaseError,
+    IntegrityError,
+    NotSupportedError,
+    connection,
+    transaction,
+)
 from django.db.models import (
     AutoField,
     Avg,
@@ -46,6 +52,7 @@ from django.db.models import (
     Value,
     Variance,
     When,
+    Window,
 )
 from django.db.models.expressions import (
     Col,
@@ -61,6 +68,7 @@ from django.db.models.functions import (
     Coalesce,
     Concat,
     ExtractDay,
+    FirstValue,
     Left,
     Length,
     Lower,
@@ -2226,6 +2234,308 @@ class FTimeDeltaTests(TestCase):
                         experiment.divided,
                         experiment.estimated_time / scalar,
                     )
+
+    def test_durationfield_multiply_divide_edge_cases(self):
+        def wrap(expr):
+            return ExpressionWrapper(expr, output_field=DurationField())
+
+        Experiment.objects.update(scalar=2)
+        Experiment.objects.filter(name="e0").update(scalar=None)
+        negative_duration = datetime.timedelta(seconds=-45, microseconds=-500000)
+        Experiment.objects.create(
+            name="e_neg",
+            assigned=self.sday,
+            start=self.stime,
+            end=self.stime + negative_duration,
+            completed=self.sday,
+            estimated_time=negative_duration,
+            scalar=3,
+        )
+        tests = [
+            (0, 0),
+            (-2, -2),
+            (-3.2, -3.2),
+            (Decimal("1.5"), 1.5),
+            (Decimal("2.5"), 2.5),
+            (Decimal("-1.5"), -1.5),
+            (3, 3),
+        ]
+        for expr, scalar in tests:
+            with self.subTest(expr=expr):
+                qs = Experiment.objects.annotate(
+                    lhs_mul=wrap(F("estimated_time") * expr),
+                    rhs_mul=wrap(expr * F("estimated_time")),
+                )
+                if scalar != 0:
+                    qs = qs.annotate(divided=wrap(F("estimated_time") / expr))
+                for exp in qs:
+                    self.assertEqual(exp.lhs_mul, exp.estimated_time * scalar)
+                    self.assertEqual(exp.rhs_mul, exp.estimated_time * scalar)
+                    if scalar != 0:
+                        self.assertEqual(exp.divided, exp.estimated_time / scalar)
+
+        # Field-based BigIntegerField, FloatField, and DecimalField operands.
+        num = Number.objects.create(integer=2, float=3.2, decimal_value=Decimal("1.5"))
+        num_qs = Number.objects.filter(pk=num.pk)
+        field_tests = [
+            ("float", 3.2),
+            ("decimal_value", 1.5),
+        ]
+        if connection.vendor != "sqlite":
+            # SQLite's DurationExpression.as_sqlite() only allows
+            # "IntegerField", not subclasses like "BigIntegerField".
+            field_tests.append(("integer", 2))
+        for field_name, scalar in field_tests:
+            with self.subTest(field=field_name):
+                operand = Subquery(num_qs.values(field_name)[:1])
+                qs = Experiment.objects.annotate(
+                    multiplied=wrap(F("estimated_time") * operand),
+                    divided=wrap(F("estimated_time") / operand),
+                )
+                for exp in qs:
+                    self.assertEqual(exp.multiplied, exp.estimated_time * scalar)
+                    self.assertEqual(exp.divided, exp.estimated_time / scalar)
+
+    def test_durationfield_multiply_divide_null_and_rounding(self):
+        def wrap(expr):
+            return ExpressionWrapper(expr, output_field=DurationField())
+
+        Experiment.objects.filter(name="e0").update(scalar=None)
+        null_qs = (
+            Experiment.objects.filter(name="e0")
+            .annotate(
+                mul_null_field=wrap(F("estimated_time") * F("scalar")),
+                div_null_field=wrap(F("estimated_time") / F("scalar")),
+                mul_null_value=wrap(F("estimated_time") * Value(None)),
+                mul_null_typed=wrap(
+                    F("estimated_time") * Value(None, output_field=IntegerField())
+                ),
+            )
+            .get()
+        )
+        for field in (
+            "mul_null_field",
+            "div_null_field",
+            "mul_null_value",
+            "mul_null_typed",
+        ):
+            with self.subTest(field=field):
+                self.assertIsNone(getattr(null_qs, field))
+
+        # Round-half-to-even for standalone fractional microsecond ties.
+        for microseconds in (3, -3, 5, -5):
+            with self.subTest(microseconds=microseconds):
+                delta = datetime.timedelta(microseconds=microseconds)
+                exp = Experiment.objects.create(
+                    name=f"e_us_{microseconds}",
+                    assigned=self.sday,
+                    start=self.stime,
+                    end=self.stime + delta,
+                    completed=self.sday,
+                    estimated_time=delta,
+                    scalar=2,
+                )
+                row = (
+                    Experiment.objects.filter(pk=exp.pk)
+                    .annotate(
+                        half=wrap(F("estimated_time") / 2),
+                        half_field=wrap(F("estimated_time") / F("scalar")),
+                        scaled_decimal=wrap(F("estimated_time") * Decimal("1.5")),
+                    )
+                    .get()
+                )
+                self.assertEqual(row.half, delta / 2)
+                self.assertEqual(row.half_field, delta / 2)
+                self.assertEqual(row.scaled_decimal, delta * 1.5)
+
+        # Exact microsecond precision above 2**53.
+        big_delta = datetime.timedelta(microseconds=2**53 + 1)
+        big_exp = Experiment.objects.create(
+            name="e_big",
+            assigned=self.sday,
+            start=self.stime,
+            end=self.stime,
+            completed=self.sday,
+            estimated_time=big_delta,
+            scalar=1,
+        )
+        big_ann = {"mul_one": wrap(F("estimated_time") * 1)}
+        if connection.vendor != "sqlite":
+            # SQLite Python division returns float, losing precision above
+            # 2**53.
+            big_ann["div_one"] = wrap(F("estimated_time") / 1)
+        big_row = Experiment.objects.filter(pk=big_exp.pk).annotate(**big_ann).get()
+        self.assertEqual(big_row.mul_one, big_delta)
+        if connection.vendor != "sqlite":
+            self.assertEqual(big_row.div_one, big_delta)
+
+    def test_durationfield_multiply_divide_nested_and_orm(self):
+        def wrap(expr):
+            return ExpressionWrapper(expr, output_field=DurationField())
+
+        Experiment.objects.update(scalar=2)
+        scalar_subq = Subquery(
+            Experiment.objects.filter(pk=OuterRef("pk")).values("scalar")[:1],
+            output_field=IntegerField(),
+        )
+        annotations = {
+            "shifted_mul": F("start") + wrap(F("estimated_time") * 2),
+            "chained": wrap(wrap(F("estimated_time") * 2) / 3),
+            "subq_mul": wrap(F("estimated_time") * scalar_subq),
+            "subq_div": wrap(F("estimated_time") / scalar_subq),
+            "conditional": Case(
+                When(name="e0", then=wrap(F("estimated_time") / 2)),
+                default=F("estimated_time"),
+                output_field=DurationField(),
+            ),
+            "coalesced": Coalesce(
+                F("estimated_time"),
+                wrap(F("estimated_time") / 2),
+                output_field=DurationField(),
+            ),
+        }
+        if connection.features.supports_over_clause:
+            annotations["win_scaled"] = Window(
+                expression=FirstValue(wrap(F("estimated_time") * 2)),
+                order_by=F("name").asc(),
+            )
+            annotations["win_count_mul"] = wrap(
+                F("estimated_time")
+                * Window(expression=Count("id"), order_by=F("name").asc())
+            )
+        # SQLite's django_format_dtdelta() returns float for "/" which
+        # _sqlite_prepare_dtdelta_param() doesn't convert for "+"/"-".
+        if connection.vendor != "sqlite":
+            annotations["shifted_div"] = F("start") + wrap(F("estimated_time") / 2)
+            annotations["shifted_pct"] = F("start") - wrap(
+                (F("scalar") * F("estimated_time")) / 4
+            )
+        nested_qs = list(Experiment.objects.annotate(**annotations).order_by("chained"))
+        first_scaled = Experiment.objects.order_by("name").first().estimated_time * 2
+        row_rank = {
+            exp.pk: idx
+            for idx, exp in enumerate(sorted(nested_qs, key=lambda e: e.name), start=1)
+        }
+        for exp in nested_qs:
+            self.assertEqual(exp.shifted_mul, exp.start + exp.estimated_time * 2)
+            self.assertEqual(exp.chained, (exp.estimated_time * 2) / 3)
+            self.assertEqual(exp.subq_mul, exp.estimated_time * exp.scalar)
+            self.assertEqual(exp.subq_div, exp.estimated_time / exp.scalar)
+            self.assertEqual(exp.conditional, exp.estimated_time)
+            self.assertEqual(exp.coalesced, exp.estimated_time)
+            if connection.features.supports_over_clause:
+                self.assertEqual(exp.win_scaled, first_scaled)
+                self.assertEqual(
+                    exp.win_count_mul, exp.estimated_time * row_rank[exp.pk]
+                )
+            if connection.vendor != "sqlite":
+                self.assertEqual(exp.shifted_div, exp.start + exp.estimated_time / 2)
+                self.assertEqual(
+                    exp.shifted_pct,
+                    exp.start - (exp.scalar * exp.estimated_time) / 4,
+                )
+
+        # Joined DurationField expression.
+        e2 = Experiment.objects.get(name="e2")
+        result = Result.objects.create(experiment=e2, result_time=self.stime)
+        joined = (
+            Result.objects.filter(pk=result.pk)
+            .annotate(
+                scaled=wrap(F("experiment__estimated_time") * 2),
+                divided=wrap(F("experiment__estimated_time") / 2),
+            )
+            .get()
+        )
+        self.assertEqual(joined.scaled, e2.estimated_time * 2)
+        self.assertEqual(joined.divided, e2.estimated_time / 2)
+
+        # Filtering, aggregation, and update() over scaled durations.
+        doubled_qs = Experiment.objects.filter(
+            estimated_time__gt=datetime.timedelta(0)
+        ).annotate(doubled=wrap(F("estimated_time") * 2))
+        self.assertGreater(
+            doubled_qs.filter(doubled__gte=datetime.timedelta(days=1)).count(), 0
+        )
+        expected_total = sum(
+            (e.estimated_time * 2 for e in doubled_qs), datetime.timedelta(0)
+        )
+        self.assertEqual(
+            doubled_qs.aggregate(total=Sum("doubled"))["total"], expected_total
+        )
+        self.assertEqual(
+            doubled_qs.aggregate(avg=Avg("doubled"))["avg"],
+            expected_total / doubled_qs.count(),
+        )
+        Experiment.objects.filter(name="e2").update(
+            estimated_time=F("estimated_time") * 2
+        )
+        self.assertEqual(
+            Experiment.objects.get(name="e2").estimated_time,
+            datetime.timedelta(hours=2),
+        )
+        Experiment.objects.filter(name="e2").update(
+            estimated_time=F("estimated_time") / 2
+        )
+        self.assertEqual(
+            Experiment.objects.get(name="e2").estimated_time,
+            datetime.timedelta(hours=1),
+        )
+
+    def test_durationfield_multiply_divide_invalid_and_zero(self):
+        def wrap(expr):
+            return ExpressionWrapper(expr, output_field=DurationField())
+
+        invalid_exprs = [
+            F("estimated_time") * F("name"),
+            F("estimated_time") / F("name"),
+            F("estimated_time") * Value(True),
+            F("estimated_time") / Value(True),
+            Value(True) * F("estimated_time"),
+        ]
+        if connection.vendor in {"mysql", "postgresql"}:
+            invalid_exprs.append(F("scalar") / F("estimated_time"))
+        if connection.vendor == "postgresql":
+            invalid_exprs.extend(
+                [
+                    F("estimated_time") * F("estimated_time"),
+                    F("estimated_time") / F("estimated_time"),
+                ]
+            )
+        for expr in invalid_exprs:
+            with self.subTest(expr=expr), self.assertRaises(DatabaseError):
+                with transaction.atomic():
+                    list(Experiment.objects.annotate(bad=wrap(expr)))
+
+        # Untyped NULL divided by DurationField.
+        if connection.vendor in {"mysql", "sqlite"}:
+            self.assertIsNone(
+                Experiment.objects.filter(name="e0")
+                .annotate(bad=wrap(Value(None) / F("estimated_time")))
+                .values_list("bad", flat=True)
+                .get()
+            )
+
+        # Division by zero in SELECT.
+        qs = Experiment.objects.annotate(divided=wrap(F("estimated_time") / 0))
+        if connection.vendor == "mysql":
+            self.assertEqual(
+                list(qs.values_list("divided", flat=True)),
+                [None] * Experiment.objects.count(),
+            )
+        else:
+            with self.assertRaises(DatabaseError), transaction.atomic():
+                list(qs)
+
+        # UPDATE into NOT NULL DurationField with NULL scalar and / 0.
+        Experiment.objects.filter(name="e0").update(scalar=None)
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Experiment.objects.filter(name="e0").update(
+                estimated_time=F("estimated_time") * F("scalar")
+            )
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Experiment.objects.filter(name="e0").update(
+                estimated_time=F("estimated_time") / 0
+            )
 
     def test_duration_expressions(self):
         for delta in self.deltas:
