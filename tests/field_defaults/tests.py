@@ -15,7 +15,7 @@ from django.db.models.expressions import (
 )
 from django.db.models.functions import UUID4, Collate
 from django.db.models.lookups import GreaterThan
-from django.test import SimpleTestCase, TestCase, skipUnlessDBFeature
+from django.test import SimpleTestCase, TestCase, override_settings, skipUnlessDBFeature
 
 from .models import (
     Article,
@@ -79,6 +79,7 @@ class DefaultTests(TestCase):
             self.assertIsNone(obj2.null)
 
     @skipUnlessDBFeature("supports_expression_defaults")
+    @override_settings(TIME_ZONE="UTC")
     def test_db_default_function(self):
         m = DBDefaultsFunction.objects.create()
         expected_num_queries = (
@@ -216,6 +217,7 @@ class DefaultTests(TestCase):
         self.assertCountEqual(headlines, ["Default headline", "Something else"])
 
     @skipUnlessDBFeature("supports_expression_defaults")
+    @override_settings(TIME_ZONE="UTC")
     def test_bulk_create_mixed_db_defaults_function(self):
         instances = [DBDefaultsFunction(), DBDefaultsFunction(year=2000)]
         DBDefaultsFunction.objects.bulk_create(instances)
