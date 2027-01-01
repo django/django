@@ -203,9 +203,16 @@ class URLTranslationTests(URLTestCaseBase):
                 translate_url("/en/path-with-arguments/regular-argument/", "nl"),
                 "/nl/path-with-arguments/regular-argument/",
             )
+            # URL with a language prefix different from the active language.
+            self.assertEqual(translate_url("/nl/gebruikers/", "en"), "/en/users/")
+            self.assertEqual(
+                translate_url("/nl/gebruikers/", "pt-br"), "/pt-br/usuarios/"
+            )
 
         with translation.override("nl"):
             self.assertEqual(translate_url("/nl/gebruikers/", "en"), "/en/users/")
+            # URL with a language prefix different from the active language.
+            self.assertEqual(translate_url("/en/users/", "nl"), "/nl/gebruikers/")
             self.assertEqual(translation.get_language(), "nl")
 
     def test_reverse_translated_with_captured_kwargs(self):
