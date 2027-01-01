@@ -1404,6 +1404,14 @@ Specifies which directories in the app template should be excluded, in addition
 to ``.git`` and ``__pycache__``. If this option is not provided, directories
 named ``__pycache__`` or starting with ``.`` will be excluded.
 
+.. cli-option:: --size-limit MB
+
+.. versionadded:: 6.2
+
+Specifies the maximum total uncompressed size of the template archive in
+megabytes. The default is 50 MB. Use ``--size-limit=0`` to disable the limit.
+Only increase or disable the limit for templates you trust.
+
 The template context (see :class:`~django.template.Context`) used for all
 matching files is:
 
@@ -1497,6 +1505,14 @@ empty list.
 Specifies which directories in the project template should be excluded, in
 addition to ``.git`` and ``__pycache__``. If this option is not provided,
 directories named ``__pycache__`` or starting with ``.`` will be excluded.
+
+.. cli-option:: --size-limit MB
+
+.. versionadded:: 6.2
+
+Specifies the maximum total uncompressed size of the template archive in
+megabytes. The default is 50 MB. See :option:`startapp --size-limit` for
+details.
 
 The template context (see :class:`~django.template.Context`) used is:
 
