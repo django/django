@@ -129,6 +129,26 @@ class CursorWrapperTests(TransactionTestCase):
             {"P_I": 1},
         )
 
+    @skipUnlessDBFeature(
+        "create_test_procedure_with_int_param_sql", "supports_callproc_kwargs"
+    )
+    def test_callproc_debug_logging_kparams(self):
+        """callproc() records keyword parameters when logging queries."""
+        with connection.cursor() as cursor:
+            cursor.execute(connection.features.create_test_procedure_with_int_param_sql)
+        connection.queries_log.clear()
+        with self.settings(DEBUG=True):
+            with connection.cursor() as cursor:
+                with self.assertLogs("django.db.backends", "DEBUG") as ctx:
+                    cursor.callproc("test_procedure", [], {"P_I": 1})
+
+        self.assertEqual(len(connection.queries_log), 1)
+        # The keyword parameters must appear in the logged arguments.
+        self.assertIn("P_I", ctx.output[0])
+
+        with connection.schema_editor() as editor:
+            editor.remove_procedure("test_procedure", ["INTEGER"])
+
     @skipIfDBFeature("supports_callproc_kwargs")
     def test_unsupported_callproc_kparams_raises_error(self):
         msg = (
@@ -138,3 +158,28 @@ class CursorWrapperTests(TransactionTestCase):
         with self.assertRaisesMessage(NotSupportedError, msg):
             with connection.cursor() as cursor:
                 cursor.callproc("test_procedure", [], {"P_I": 1})
+
+    @skipUnlessDBFeature("create_test_procedure_without_params_sql")
+    def test_callproc_debug_logging(self):
+        """Test that callproc() is instrumented in debug mode."""
+        # Create the test procedure
+        with connection.cursor() as cursor:
+            cursor.execute(connection.features.create_test_procedure_without_params_sql)
+
+        # Clear existing queries
+        connection.queries_log.clear()
+
+        # Call the procedure with debug mode enabled
+        with self.settings(DEBUG=True):
+            with connection.cursor() as cursor:
+                cursor.callproc("test_procedure")
+
+        # Verify the call was logged
+        self.assertEqual(len(connection.queries_log), 1)
+        logged_query = connection.queries_log[0]
+        self.assertIn("test_procedure", logged_query["sql"])
+        self.assertIn("time", logged_query)
+
+        # Clean up
+        with connection.schema_editor() as editor:
+            editor.remove_procedure("test_procedure", [])
