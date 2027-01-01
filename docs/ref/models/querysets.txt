@@ -2265,6 +2265,17 @@ database, a call to ``create()`` will fail with an
 :exc:`~django.db.IntegrityError` since primary keys must be unique. Be
 prepared to handle the exception if you are using manual primary keys.
 
+.. versionchanged:: 6.2
+
+    With :ref:`multi-table inheritance <multi-table-inheritance>`, a child
+    can share a primary key with a parent through one or more parent links.
+    If you pass the inherited primary key field to ``create()`` without a
+    parent link that attaches to the ancestor, ``create()`` inserts a row
+    for the ancestor that defines the key. A duplicate key raises
+    :exc:`~django.db.IntegrityError`. To attach to an existing parent,
+    provide a parent link, for example by passing the parent's primary key
+    to the link's ``_id`` attribute.
+
 ``get_or_create()``
 ~~~~~~~~~~~~~~~~~~~
 
