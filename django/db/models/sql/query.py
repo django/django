@@ -42,7 +42,14 @@ from django.db.models.query_utils import (
 )
 from django.db.models.sql.constants import INNER, LOUTER, ORDER_DIR, SINGLE
 from django.db.models.sql.datastructures import BaseTable, Empty, Join, MultiJoin
-from django.db.models.sql.where import AND, OR, XOR, NothingNode, WhereNode
+from django.db.models.sql.where import (
+    AND,
+    OR,
+    XOR,
+    JoinOrSubquery,
+    NothingNode,
+    WhereNode,
+)
 from django.utils.deprecation import (
     RemovedInDjango2028Warning,
     RemovedInDjango2029Warning,
@@ -103,6 +110,39 @@ def get_children_from_q(q):
                 yield from get_paths_from_expression(rhs)
         elif hasattr(child, "resolve_expression"):
             yield from get_paths_from_expression(child)
+
+
+def walk_expressions(expr):
+    """
+    Yield expr and every expression, Q, and Query nested in it, including the
+    lookups' right-hand sides and the subqueries' where clauses, annotations,
+    and combined queries.
+    """
+    from django.db.models.query import QuerySet
+
+    if isinstance(expr, QuerySet):
+        expr = expr.query
+    yield expr
+    if isinstance(expr, Query):
+        sources = [expr.where, *expr.annotations.values(), *expr.combined_queries]
+    elif isinstance(expr, Q):
+        sources = [
+            child[1] if isinstance(child, tuple) else child for child in expr.children
+        ]
+    elif isinstance(expr, Lookup):
+        # An unresolved OuterRef() rhs isn't a source expression.
+        sources = [expr.lhs, expr.rhs]
+    elif isinstance(expr, (list, tuple)):
+        sources = [
+            item
+            for item in expr
+            if hasattr(item, "resolve_expression") or isinstance(item, (list, tuple))
+        ]
+    else:
+        sources = getattr(expr, "get_source_expressions", list)()
+    for source in sources:
+        if source is not None:
+            yield from walk_expressions(source)
 
 
 def get_child_with_renamed_prefix(prefix, replacement, child):
@@ -744,6 +784,9 @@ class Query(BaseExpression):
         # Now, add the joins from rhs query into the new query (skipping base
         # table).
         rhs_tables = list(rhs.alias_map)[1:]
+        rhs_refcounts = rhs.alias_refcount
+        if conjunction and self._can_discard_annotation_joins(rhs):
+            rhs_refcounts = rhs._refcounts_without_annotations()
         for alias in rhs_tables:
             join = rhs.alias_map[alias]
             # If the left side of the join was already relabeled, use the
@@ -758,12 +801,15 @@ class Query(BaseExpression):
             reuse.discard(new_alias)
             if alias != new_alias:
                 change_map[alias] = new_alias
-            if not rhs.alias_refcount[alias]:
-                # The alias was unused in the rhs query. Unref it so that it
-                # will be unused in the new query, too. We have to add and
+            if not rhs_refcounts[alias]:
+                # The alias was unused in the rhs query, or only referenced
+                # by its annotations, which aren't combined. Unref it so that
+                # it will be unused in the new query, too. We have to add and
                 # unref the alias so that join promotion has information of
                 # the join type for the unused alias.
                 self.unref_alias(new_alias)
+            else:
+                self.alias_refcount[new_alias] += rhs_refcounts[alias] - 1
         joinpromoter.add_votes(rhs_votes)
         joinpromoter.update_join_types(self)
 
@@ -788,6 +834,92 @@ class Query(BaseExpression):
         # Ordering uses the 'rhs' ordering, unless it has none, in which case
         # the current ordering is used.
         self.order_by = rhs.order_by or self.order_by
+
+    def _can_discard_annotation_joins(self, rhs):
+        """
+        Return True if the joins that only the annotations of rhs reference
+        can be left out when combining rhs into this query. Its annotations
+        aren't combined, so these joins would only duplicate the rows that the
+        aggregates of this query read.
+
+        They're kept if rhs filters on an aggregate, which is computed over the
+        rows that they duplicate, and, as a precaution, if either query
+        contains raw SQL, which may reference an alias without a Col.
+        """
+        return (
+            self.group_by is not None
+            and not rhs.where.contains_aggregate
+            and not (self._has_raw_sql() or rhs._has_raw_sql())
+        )
+
+    def _refcounts_without_annotations(self):
+        """
+        Return the refcount that each alias keeps once the annotations of the
+        query are discarded.
+
+        The aliases that the filters that can use a subquery created keep the
+        references of those filters. See _aliases_kept_without_annotations()
+        for the aliases that keep their whole refcount. The other ones, which
+        only the annotations reference, keep none.
+        """
+        filters = list(self.where.join_or_subquery_leaves())
+        filter_refcounts = Counter()
+        for expr in filters:
+            filter_refcounts.update(expr.refcounts)
+        kept = self._aliases_kept_without_annotations(filters, filter_refcounts)
+        return {
+            alias: count if alias in kept else filter_refcounts[alias]
+            for alias, count in self.alias_refcount.items()
+        }
+
+    def _aliases_kept_without_annotations(self, filters, filter_refcounts):
+        """
+        Return the aliases that keep their whole refcount once the annotations
+        of the query are discarded:
+
+        * those that a selected column, or a condition of the WHERE clause
+          other than a filter that can use a subquery, references,
+        * the inner joins that aren't joined to an alias that such a filter
+          created, as they may restrict the rows,
+        * those that the aliases above are joined to, and those that the
+          aliases that such a filter created are joined to, unless the same
+          filter created them, as the filter may still compile to its joins.
+        """
+        skipped = {id(expr) for expr in filters}
+        exprs = [expr for expr in self.where.leaves() if id(expr) not in skipped]
+        kept = {col.alias for col in self._gen_external_cols([*exprs, *self.select])}
+        for expr in filters:
+            kept.update(
+                col.alias
+                for col in self._gen_external_cols([expr.condition])
+                if col.alias not in expr.refcounts
+            )
+        kept.update(
+            alias
+            for alias, count in self.alias_refcount.items()
+            if count
+            and self.alias_map[alias].join_type == INNER
+            and filter_refcounts.keys().isdisjoint([alias, *self._ancestors(alias)])
+        )
+        for expr in filters:
+            for alias in expr.refcounts:
+                kept.update(self._ancestors(alias) - expr.refcounts.keys())
+        for alias in list(kept):
+            kept.update(self._ancestors(alias))
+        return kept
+
+    @classmethod
+    def _gen_external_cols(cls, exprs):
+        return cls._gen_cols(exprs, include_external=True)
+
+    def _ancestors(self, alias):
+        """Return the aliases that alias is joined to, directly or not."""
+        ancestors = set()
+        while (
+            alias := getattr(self.alias_map[alias], "parent_alias", None)
+        ) is not None:
+            ancestors.add(alias)
+        return ancestors
 
     def _get_defer_select_mask(self, opts, mask, select_mask=None):
         if select_mask is None:
@@ -1677,10 +1809,101 @@ class Query(BaseExpression):
             can_reuse = set(self.alias_map)
         else:
             can_reuse = self.used_aliases
-        clause, _ = self._add_q(q_object, can_reuse)
+        if not can_reuse and self._can_filter_with_subquery(q_object):
+            clause = self._add_join_or_subquery(q_object, can_reuse)
+        else:
+            clause, _ = self._add_q(q_object, can_reuse)
         if clause:
             self.where.add(clause, AND)
         self.demote_joins(existing_inner)
+
+    def _can_filter_with_subquery(self, q_object):
+        """
+        Return True if q_object spans a multi-valued relationship of an
+        aggregated query, and can be checked with a subquery instead of a join
+        that would duplicate the aggregated rows.
+
+        q_object is added to the subquery a second time, so iterators (which
+        would be consumed), outer references (which would resolve against the
+        subquery), and annotation references (unavailable in the subquery) are
+        left to the join. So are negated conditions, which split_exclude()
+        handles, and queries with a "pk" annotation, which would shadow the
+        primary key in the pk__in lookup.
+        """
+        if self.group_by is None or "pk" in self.annotations:
+            return False
+        expressions = list(walk_expressions(q_object))
+        if any(
+            (isinstance(expr, Q) and expr.negated)
+            or isinstance(expr, (Iterator, OuterRef, ResolvedOuterRef))
+            for expr in expressions
+        ):
+            return False
+        paths = [
+            child[0].split(LOOKUP_SEP)
+            for expr in expressions
+            if isinstance(expr, Q)
+            for child in expr.children
+            if isinstance(child, tuple)
+        ]
+        paths += [
+            expr.name.split(LOOKUP_SEP) for expr in expressions if isinstance(expr, F)
+        ]
+        for filtered_relation in self._filtered_relations.values():
+            if any(path[0] == filtered_relation.alias for path in paths):
+                paths.extend(
+                    path.split(LOOKUP_SEP)
+                    for path in get_children_from_q(filtered_relation.condition)
+                )
+        if any(refs_expression(path, self.annotations)[0] for path in paths):
+            return False
+        opts = self.get_meta()
+        return any(
+            path_info.m2m
+            for path in paths
+            for path_info in self.names_to_path(path, opts, fail_on_missing=False)[0]
+        )
+
+    def _add_join_or_subquery(self, q_object, can_reuse):
+        """
+        Add q_object with joins, and keep an equivalent pk__in subquery that
+        the compiler uses instead if no other clause reuses those joins.
+        Conditions on aggregates or window functions are left to the join, as
+        they're split into the HAVING and QUALIFY clauses.
+        """
+        refcounts_before = self.alias_refcount.copy()
+        clause, _ = self._add_q(q_object, can_reuse)
+        if clause.contains_aggregate or clause.contains_over_clause:
+            return clause
+        refcounts = {
+            alias: count
+            for alias, count in self.alias_refcount.items()
+            if count and not refcounts_before.get(alias)
+        }
+        query = self.__class__(self.model)
+        query._filtered_relations = self._filtered_relations.copy()
+        query.add_q(q_object)
+        query.set_values(["pk"])
+        return JoinOrSubquery(clause, self.build_where(Q(pk__in=query)), refcounts)
+
+    def _has_raw_sql(self):
+        """
+        Return True if the query contains raw SQL, which may reference join
+        aliases without incrementing their refcount.
+        """
+        if self.extra_tables:
+            return True
+        sources = [
+            self.where,
+            *self.annotations.values(),
+            *self.order_by,
+            *(relation.condition for relation in self._filtered_relations.values()),
+        ]
+        return any(
+            isinstance(expr, RawSQL)
+            for source in sources
+            for expr in walk_expressions(source)
+        )
 
     def build_where(self, filter_expr):
         return self.build_filter(filter_expr, allow_joins=False)[0]
