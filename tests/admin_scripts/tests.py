@@ -234,6 +234,24 @@ class DjangoAdminNoSettings(AdminScriptTestCase):
         self.assertNoOutput(out)
         self.assertOutput(err, "settings are not configured")
 
+    def test_help(self):
+        """
+        Without settings, the help note includes the settings error on its own
+        line and suggests how to list project commands or create a project.
+        """
+        out, err = self.run_django_admin(["help"])
+        self.assertOutput(
+            out,
+            "only Django core commands are listed because settings are not "
+            "properly configured.",
+        )
+        self.assertOutput(out, "Settings error: Requested setting")
+        self.assertOutput(out, "'python manage.py help'")
+        self.assertOutput(out, "DJANGO_SETTINGS_MODULE environment variable")
+        self.assertOutput(out, "'python -m django startproject <name>'")
+        self.assertNotInOutput(out, ".).")
+        self.assertNoOutput(err)
+
     def test_builtin_with_bad_settings(self):
         """
         no settings: builtin commands fail if settings file (from
@@ -1481,7 +1499,15 @@ class ManageSettingsWithSettingsErrors(AdminScriptTestCase):
         )
         args = ["help"]
         out, err = self.run_manage(args)
-        self.assertOutput(out, "only Django core commands are listed")
+        self.assertOutput(
+            out,
+            "only Django core commands are listed because settings are not "
+            "properly configured.",
+        )
+        # Exception has no message, so no error line is output.
+        self.assertNotInOutput(out, "Settings error:")
+        # manage.py is already being used, so this hint isn't shown
+        self.assertNotInOutput(out, "startproject <name>")
         self.assertNoOutput(err)
 
 
