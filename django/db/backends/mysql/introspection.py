@@ -98,10 +98,7 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
         interface."
         """
         json_constraints = {}
-        if (
-            self.connection.mysql_is_mariadb
-            and self.connection.features.can_introspect_json_field
-        ):
+        if self.connection.mysql_is_mariadb:
             # JSON data type is an alias for LONGTEXT in MariaDB, select
             # JSON_VALID() constraints to introspect JSONField.
             cursor.execute(
@@ -299,7 +296,7 @@ class DatabaseIntrospection(BaseDatabaseIntrospection):
                 if self.connection.features.supports_index_column_ordering:
                     constraints[constraint]["orders"] = []
             constraints[constraint]["columns"].add(column)
-        # Add check constraints.
+        # Add check constraints. The feature check is for django-tidb.
         if self.connection.features.can_introspect_check_constraints:
             unnamed_constraints_index = 0
             columns = {
