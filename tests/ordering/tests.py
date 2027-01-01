@@ -109,7 +109,7 @@ class OrderingTests(TestCase):
             "article, author, editor, editor_id, id, name"
         )
         with self.assertRaisesMessage(FieldError, msg):
-            list(Article.objects.order_by("author__unknown_field"))
+            Article.objects.order_by("author__unknown_field")
 
     def test_order_by_override(self):
         """
@@ -696,6 +696,34 @@ class OrderingTests(TestCase):
             F("num").desc(), "pk"
         )
         self.assertCountEqual(qs, qs.iterator())
+
+    def test_order_by_invalid_transform_at_construction(self):
+        msg = (
+            "Cannot resolve keyword 'invalid' into field. Join on 'headline' "
+            "not permitted."
+        )
+        for lookup in ["headline__invalid", "-headline__invalid"]:
+            with self.subTest(lookup), self.assertRaisesMessage(FieldError, msg):
+                Article.objects.order_by(lookup)
+
+        msg = (
+            "Cannot resolve keyword 'year' into field. Join on 'pub_date' "
+            "not permitted."
+        )
+        with self.assertRaisesMessage(FieldError, msg):
+            Article.objects.order_by("pub_date__year__invalid")
+
+        qs = Article.objects.annotate(upper_headline=Upper("headline"))
+        msg = (
+            "Unsupported lookup 'invalid' for CharField or join on the field "
+            "not permitted."
+        )
+        with self.assertRaisesMessage(FieldError, msg):
+            qs.order_by("upper_headline__invalid")
+
+    def test_order_by_override_does_not_add_joins(self):
+        qs = Article.objects.order_by("author__name").order_by("headline")
+        self.assertNotIn("JOIN", str(qs.query))
 
 
 class TotallyOrderedTests(SimpleTestCase):

@@ -491,7 +491,7 @@ class NonAggregateAnnotationTestCase(TestCase):
         ]
         for name, method, arg, msg in tests:
             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):
-                list(method(arg))
+                method(arg)
 
     def test_values_wrong_annotation(self):
         expected_message = (
@@ -1730,7 +1730,7 @@ class AliasTests(TestCase):
         ]
         for name, method, arg, msg in tests:
             with self.subTest(name), self.assertRaisesMessage(FieldError, msg):
-                list(method(arg))
+                method(arg)
 
     def test_values_wrong_alias(self):
         expected_message = (
