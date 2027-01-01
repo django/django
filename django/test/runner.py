@@ -335,7 +335,12 @@ failure and get a correct traceback.
         super().addSuccess(test)
 
     def addSkip(self, test, reason):
-        self.events.append(("addSkip", self.test_index, reason))
+        if isinstance(test, unittest.suite._ErrorHolder):
+            # SkipTest was raised by a class or module fixture, such as
+            # setUpClass(), rather than by a test.
+            self.events.append(("addSkip", self.test_index, test.id(), reason))
+        else:
+            self.events.append(("addSkip", self.test_index, reason))
         super().addSkip(test, reason)
 
     def addExpectedFailure(self, test, err):
@@ -667,7 +672,7 @@ class ParallelTestSuite(unittest.TestSuite):
             event_name == "addError"
             and event_occurred_before_first_test
             and len(event) >= 4
-        ):
+        ) or (event_name == "addSkip" and len(event) == 4):
             test_id = event[2]
             test = unittest.suite._ErrorHolder(test_id)
             args = event[3:]

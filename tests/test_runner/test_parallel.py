@@ -88,6 +88,33 @@ class SampleFailingSubtest(SimpleTestCase):
             self.fail("expected failure")
 
 
+class SampleSetUpClassSkipTest(SimpleTestCase):
+    @classmethod
+    def setUpClass(cls):
+        raise unittest.SkipTest("Skipped in setUpClass().")
+
+    # These method names don't begin with "test" to prevent test discovery
+    # from seeing them.
+    def dummy_test_1(self):
+        raise AssertionError("SampleSetUpClassSkipTest.dummy_test_1() was called")
+
+    def dummy_test_2(self):
+        raise AssertionError("SampleSetUpClassSkipTest.dummy_test_2() was called")
+
+
+class SampleTearDownClassSkipTest(SimpleTestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        raise unittest.SkipTest("Skipped in tearDownClass().")
+
+    # This method name doesn't begin with "test" to prevent test discovery
+    # from seeing it.
+    @unittest.skip("Skipped test method.")
+    def dummy_test(self):
+        pass
+
+
 class SampleErrorTest(SimpleTestCase):
     @classmethod
     def setUpClass(cls):
@@ -352,6 +379,54 @@ class ParallelTestSuiteTest(SimpleTestCase):
 
         self.assertEqual(len(result.errors), 0)
         self.assertEqual(len(result.failures), 0)
+
+    def test_handle_add_skip_setupclass(self):
+        dummy_subsuites = []
+        pts = ParallelTestSuite(dummy_subsuites, processes=2)
+        result = TestResult()
+        remote_result = RemoteTestResult()
+        tests = [
+            SampleSetUpClassSkipTest(methodName="dummy_test_1"),
+            SampleSetUpClassSkipTest(methodName="dummy_test_2"),
+        ]
+        TestSuite(tests).run(remote_result)
+        for event in remote_result.events:
+            pts.handle_event(result, tests=tests, event=event)
+
+        self.assertEqual(len(result.skipped), 1)
+        skipped_test, reason = result.skipped[0]
+        self.assertIsInstance(skipped_test, _ErrorHolder)
+        self.assertEqual(
+            skipped_test.id(),
+            f"setUpClass ({SampleSetUpClassSkipTest.__module__}."
+            "SampleSetUpClassSkipTest)",
+        )
+        self.assertEqual(reason, "Skipped in setUpClass().")
+        self.assertEqual(result.testsRun, 0)
+        self.assertIs(result.wasSuccessful(), True)
+
+    def test_handle_add_skip_teardownclass(self):
+        dummy_subsuites = []
+        pts = ParallelTestSuite(dummy_subsuites, processes=2)
+        result = TestResult()
+        remote_result = RemoteTestResult()
+        tests = [SampleTearDownClassSkipTest(methodName="dummy_test")]
+        TestSuite(tests).run(remote_result)
+        for event in remote_result.events:
+            pts.handle_event(result, tests=tests, event=event)
+
+        self.assertEqual(len(result.skipped), 2)
+        self.assertEqual(result.skipped[0], (tests[0], "Skipped test method."))
+        skipped_test, reason = result.skipped[1]
+        self.assertIsInstance(skipped_test, _ErrorHolder)
+        self.assertEqual(
+            skipped_test.id(),
+            f"tearDownClass ({SampleTearDownClassSkipTest.__module__}."
+            "SampleTearDownClassSkipTest)",
+        )
+        self.assertEqual(reason, "Skipped in tearDownClass().")
+        self.assertEqual(result.testsRun, 1)
+        self.assertIs(result.wasSuccessful(), True)
 
     @unittest.skipUnless(tblib is not None, "requires tblib to be installed")
     def test_buffer_mode_reports_setupclass_failure(self):
