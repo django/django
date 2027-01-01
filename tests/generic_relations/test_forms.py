@@ -269,6 +269,35 @@ class GenericInlineFormsetTests(TestCase):
         (new_obj,) = formset.save()
         self.assertNotIsInstance(new_obj.obj, ProxyRelatedModel)
 
+    def test_new_instance_linked_to_parent_before_validation(self):
+        """New form instances are linked to the parent before validation."""
+        GenericFormSet = generic_inlineformset_factory(TaggedItem)
+        platypus = Animal.objects.create(
+            common_name="Platypus", latin_name="Ornithorhynchus anatinus"
+        )
+        data = {
+            "form-TOTAL_FORMS": "1",
+            "form-INITIAL_FORMS": "0",
+            "form-MAX_NUM_FORMS": "",
+            "form-0-tag": "shiny",
+        }
+        formset = GenericFormSet(data, instance=platypus, prefix="form")
+        (form,) = formset.forms
+        self.assertEqual(form.instance.content_object, platypus)
+        self.assertEqual(form.instance.object_id, platypus.pk)
+        self.assertEqual(
+            form.instance.content_type, ContentType.objects.get_for_model(Animal)
+        )
+
+    def test_new_instance_linked_to_unsaved_parent(self):
+        GenericFormSet = generic_inlineformset_factory(TaggedItem, extra=1)
+        formset = GenericFormSet(instance=Animal())
+        (form,) = formset.forms
+        self.assertEqual(
+            form.instance.content_type, ContentType.objects.get_for_model(Animal)
+        )
+        self.assertIsNone(form.instance.object_id)
+
     def test_initial_count(self):
         GenericFormSet = generic_inlineformset_factory(TaggedItem)
         data = {
