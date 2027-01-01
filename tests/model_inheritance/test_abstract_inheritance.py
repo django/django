@@ -403,6 +403,38 @@ class AbstractInheritanceTests(SimpleTestCase):
             class Descendant(ConcreteParent, AbstractParent):
                 concreteparent_ptr = models.CharField(max_length=30)
 
+    def test_related_model_accessed_on_abstract_model(self):
+        """
+        Accessing related_model on an abstract model's field doesn't prevent
+        it from being resolved on concrete subclasses (#37657).
+        """
+
+        class AbstractModel(models.Model):
+            fk_self = models.ForeignKey("self", models.CASCADE)
+            fk_related = models.ForeignKey("Related", models.CASCADE)
+            o2o_self = models.OneToOneField("self", models.CASCADE)
+            o2o_related = models.OneToOneField("Related", models.CASCADE)
+            m2m_self = models.ManyToManyField("self")
+            m2m_related = models.ManyToManyField("Related")
+
+            class Meta:
+                abstract = True
+
+        for field in AbstractModel._meta.get_fields():
+            self.assertIsInstance(field.related_model, str)
+
+        class Related(models.Model):
+            pass
+
+        class ConcreteModel(AbstractModel):
+            pass
+
+        for field in AbstractModel._meta.get_fields():
+            with self.subTest(field=field.name):
+                expected = ConcreteModel if field.name.endswith("_self") else Related
+                concrete_field = ConcreteModel._meta.get_field(field.name)
+                self.assertIs(concrete_field.related_model, expected)
+
     def test_abstract_model_with_regular_python_mixin_mro(self):
         class AbstractModel(models.Model):
             name = models.CharField(max_length=255)

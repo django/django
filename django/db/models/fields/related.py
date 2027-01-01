@@ -399,6 +399,7 @@ class RelatedField(FieldCacheMixin, Field):
 
             def resolve_related_class(model, related, field):
                 field.remote_field.model = related
+                field.related_model = related
                 field.do_related_class(related, model)
 
             lazy_related_operation(
