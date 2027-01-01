@@ -934,7 +934,11 @@ class BaseDatabaseSchemaEditor:
                 "through= on M2M fields)" % (old_field, new_field)
             )
         elif old_field.generated != new_field.generated or (
-            new_field.generated and old_field.db_persist != new_field.db_persist
+            new_field.generated
+            and (
+                old_field.db_persist != new_field.db_persist
+                or old_field.null != new_field.null
+            )
         ):
             modifying_generated_field = True
         elif new_field.generated:
