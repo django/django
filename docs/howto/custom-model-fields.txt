@@ -476,7 +476,8 @@ The :meth:`~Field.rel_db_type` method is called by fields such as
 ``ForeignKey`` and ``OneToOneField`` that point to another field to determine
 their database column data types. For example, if you have an
 ``UnsignedAutoField``, you also need the foreign keys that point to that field
-to use the same data type::
+to use the same data type. You should also override
+:meth:`~Field.get_internal_type`::
 
     # MySQL unsigned integer (range 0 to 4294967295).
     class UnsignedAutoField(models.AutoField):
@@ -485,6 +486,9 @@ to use the same data type::
 
         def rel_db_type(self, connection):
             return "integer UNSIGNED"
+
+        def get_internal_type(self):
+            return "BigAutoField"
 
 .. _converting-values-to-python-objects:
 
@@ -676,10 +680,10 @@ fields.
 Emulating built-in field types
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-If you have created a :meth:`.db_type` method, you don't need to worry about
-:meth:`.get_internal_type` -- it won't be used much. Sometimes, though, your
-database storage is similar in type to some other field, so you can use that
-other field's logic to create the right column.
+If you have created a :meth:`.db_type` method, :meth:`.get_internal_type`
+isn't used to create the column. Sometimes, though, your database storage is
+similar in type to some other field, so you can use that other field's logic
+to create the right column.
 
 For example::
 
