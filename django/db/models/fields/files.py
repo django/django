@@ -392,14 +392,15 @@ class ImageFileDescriptor(FileDescriptor):
 
         # To prevent recalculating image dimensions when we are instantiating
         # an object from the database (bug #11084), only update dimensions if
-        # the field had a value before this assignment. Since the default
-        # value for FileField subclasses is an instance of field.attr_class,
-        # previous_file will only be None when we are called from
-        # Model.__init__(). The ImageField.update_dimension_fields method
-        # hooked up to the post_init signal handles the Model.__init__() cases.
-        # Assignment happening outside of Model.__init__() will trigger the
-        # update right here.
-        if previous_file is not None:
+        # the field had a value before this assignment and a new value is
+        # being assigned. Since the default value for FileField subclasses is
+        # an instance of field.attr_class, previous_file will only be None when
+        # we are called from Model.__init__(). The
+        # ImageField.update_dimension_fields method hooked up to the post_init
+        # signal handles the Model.__init__() cases. Assignment of a new
+        # value happening outside of Model.__init__() will trigger the update
+        # right here.
+        if previous_file is not None and value is not previous_file:
             self.field.update_dimension_fields(instance, force=True)
 
 
