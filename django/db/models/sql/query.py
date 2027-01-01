@@ -34,7 +34,7 @@ from django.db.models.expressions import (
     Value,
 )
 from django.db.models.fields import BooleanField, Field
-from django.db.models.lookups import Lookup
+from django.db.models.lookups import IsNull, Lookup
 from django.db.models.query_utils import (
     Q,
     check_rel_lookup_compatibility,
@@ -2138,6 +2138,9 @@ class Query(BaseExpression):
             filter_rhs = OuterRef(filter_rhs.name)
         query.add_filter(filter_lhs, filter_rhs)
         query.clear_ordering(force=True)
+        if is_reverse_absence := query._is_direct_reverse_absence():
+            query.clear_where()
+            query.demote_joins(query._lookup_joins[1:])
         # Try to have as simple as possible subquery -> trim leading joins from
         # the subquery.
         trimmed_prefix, contains_louter = query.trim_start(names_with_path)
@@ -2145,7 +2148,7 @@ class Query(BaseExpression):
         col = query.select[0]
         select_field = col.target
         alias = col.alias
-        if alias in can_reuse:
+        if alias in can_reuse and not is_reverse_absence:
             pk = select_field.model._meta.pk
             # Need to add a restriction so that outer query's filters are in
             # effect for the subquery, too.
@@ -2161,7 +2164,10 @@ class Query(BaseExpression):
             lookup = lookup_class(col, ResolvedOuterRef(trimmed_prefix))
             query.where.add(lookup, AND)
 
-        condition, needed_inner = self.build_filter(Exists(query))
+        exists = Exists(query)
+        condition, needed_inner = self.build_filter(
+            ~exists if is_reverse_absence else exists
+        )
 
         if contains_louter:
             or_null_condition, _ = self.build_filter(
@@ -2177,6 +2183,50 @@ class Query(BaseExpression):
             # correct. If the IS NULL check is removed, then if outercol
             # IS NULL we will not match the row.
         return condition, needed_inner
+
+    def _is_direct_reverse_absence(self):
+        if len(self.where.children) != 1 or len(self._lookup_joins) != 2:
+            return False
+
+        (lookup,) = self.where.children
+        _, related_alias = self._lookup_joins
+        join = self.alias_map[related_alias]
+        return self._is_pk_isnull_lookup(
+            lookup, related_alias
+        ) and self._is_plain_reverse_join(join)
+
+    def _is_pk_isnull_lookup(self, lookup, alias):
+        from django.db.models.fields.related_lookups import RelatedIsNull
+
+        lhs = getattr(lookup, "lhs", None)
+        is_builtin_isnull = (
+            type(lookup) in (IsNull, RelatedIsNull) and lookup.rhs is True
+        )
+        is_nonnullable_pk = (
+            isinstance(lhs, Col)
+            and lhs.alias == alias
+            and lhs.target.primary_key
+            and not self.is_nullable(lhs.target)
+        )
+        return is_builtin_isnull and is_nonnullable_pk
+
+    def _is_plain_reverse_join(self, join):
+        join_field = join.join_field
+        if not join_field.one_to_many or len(join.join_fields) != 1:
+            return False
+
+        ((parent_field, _),) = join.join_fields
+        is_unfiltered = not join.filtered_relation
+        has_nonnullable_parent = not self.is_nullable(parent_field) and (
+            # Queries may execute on Oracle, where empty strings become NULL.
+            parent_field.primary_key
+            or not parent_field.empty_strings_allowed
+        )
+        has_extra_restriction = (
+            join_field.get_extra_restriction(join.table_alias, join.parent_alias)
+            is not None
+        )
+        return is_unfiltered and has_nonnullable_parent and not has_extra_restriction
 
     def set_empty(self):
         self.where.add(NothingNode(), AND)
