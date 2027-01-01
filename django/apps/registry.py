@@ -54,6 +54,18 @@ class Apps:
         # `lazy_model_operation()` and `do_pending_operations()` methods.
         self._pending_operations = defaultdict(list)
 
+        if not hasattr(self.get_models, "cache_info"):
+            # This method is performance-critical at least for Django's test
+            # suite as well as running migrations.
+            self.get_models = functools.cache(self.get_models)
+
+        if not hasattr(self.get_swappable_settings_name, "cache_info"):
+            # This method is performance-critical at least for running
+            # migrations.
+            self.get_swappable_settings_name = functools.cache(
+                self.get_swappable_settings_name
+            )
+
         # Populate apps and models, unless it's the main registry.
         if installed_apps is not None:
             self.populate(installed_apps)
@@ -164,8 +176,6 @@ class Apps:
                     break
             raise LookupError(message)
 
-    # This method is performance-critical at least for Django's test suite.
-    @functools.cache
     def get_models(self, include_auto_created=False, include_swapped=False):
         """
         Return a list of all installed models.
@@ -280,7 +290,6 @@ class Apps:
             raise LookupError("Model '%s.%s' not registered." % (app_label, model_name))
         return model
 
-    @functools.cache
     def get_swappable_settings_name(self, to_string):
         """
         For a given model string (e.g. "auth.User"), return the name of the
