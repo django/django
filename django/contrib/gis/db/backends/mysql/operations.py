@@ -33,11 +33,6 @@ class MySQLOperations(BaseSpatialOperations, DatabaseOperations):
         return self.geom_func_prefix + "GeomFromText"
 
     @cached_property
-    def collect(self):
-        if self.connection.features.supports_collect_aggr:
-            return self.geom_func_prefix + "Collect"
-
-    @cached_property
     def gis_operators(self):
         operators = {
             "bbcontains": SpatialOperator(
@@ -150,6 +145,3 @@ class MySQLOperations(BaseSpatialOperations, DatabaseOperations):
                 return geom
 
         return converter
-
-    def spatial_aggregate_name(self, agg_name):
-        return getattr(self, agg_name.lower())

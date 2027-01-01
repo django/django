@@ -494,7 +494,7 @@ class Length(DistanceResultMixin, OracleToleranceMixin, GeoFunc):
         else:
             dim = min(f.dim for f in self.get_source_fields() if f)
             if dim > 2:
-                function = connection.ops.length3d
+                function = connection.ops.spatial_function_name("Length3D")
         return super(Length, clone).as_sql(
             compiler, connection, function=function, **extra_context
         )
@@ -549,7 +549,7 @@ class Perimeter(DistanceResultMixin, OracleToleranceMixin, GeoFunc):
             )
         dim = min(f.dim for f in self.get_source_fields())
         if dim > 2:
-            function = connection.ops.perimeter3d
+            function = connection.ops.spatial_function_name("Perimeter3D")
         return super().as_sql(compiler, connection, function=function, **extra_context)
 
     def as_sqlite(self, compiler, connection, **extra_context):

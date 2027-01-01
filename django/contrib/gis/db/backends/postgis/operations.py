@@ -125,14 +125,6 @@ class PostGISOperations(BaseSpatialOperations, DatabaseOperations):
 
     Adapter = PostGISAdapter
 
-    collect = geom_func_prefix + "Collect"
-    extent = geom_func_prefix + "Extent"
-    extent3d = geom_func_prefix + "3DExtent"
-    length3d = geom_func_prefix + "3DLength"
-    makeline = geom_func_prefix + "MakeLine"
-    perimeter3d = geom_func_prefix + "3DPerimeter"
-    unionagg = geom_func_prefix + "Union"
-
     gis_operators = {
         "bbcontains": PostGISOperator(op="~", raster=True),
         "bboverlaps": PostGISOperator(op="&&", geography=True, raster=True),
@@ -174,19 +166,22 @@ class PostGISOperations(BaseSpatialOperations, DatabaseOperations):
 
     select_extent = None
 
-    @cached_property
-    def function_names(self):
-        function_names = {
-            "AsWKB": "ST_AsBinary",
-            "AsWKT": "ST_AsText",
-            "BoundingCircle": "ST_MinimumBoundingCircle",
-            "FromWKB": "ST_GeomFromWKB",
-            "FromWKT": "ST_GeomFromText",
-            "NumDimensions": "ST_NDims",
-            "NumPoints": "ST_NPoints",
-            "GeometryType": "GeometryType",
-        }
-        return function_names
+    aggregate_names = {
+        "Extent3D": "ST_3DExtent",
+    }
+
+    function_names = {
+        "AsWKB": "ST_AsBinary",
+        "AsWKT": "ST_AsText",
+        "BoundingCircle": "ST_MinimumBoundingCircle",
+        "FromWKB": "ST_GeomFromWKB",
+        "FromWKT": "ST_GeomFromText",
+        "GeometryType": "GeometryType",
+        "Length3D": "ST_3DLength",
+        "NumDimensions": "ST_NDims",
+        "NumPoints": "ST_NPoints",
+        "Perimeter3D": "ST_3DPerimeter",
+    }
 
     @cached_property
     def spatial_version(self):
@@ -376,12 +371,6 @@ class PostGISOperations(BaseSpatialOperations, DatabaseOperations):
             return tuple(map(int, m.groups()))
         else:
             raise Exception("Could not determine PROJ version from PostGIS.")
-
-    def spatial_aggregate_name(self, agg_name):
-        if agg_name == "Extent3D":
-            return self.extent3d
-        else:
-            return self.geom_func_prefix + agg_name
 
     # Routines for getting the OGC-compliant models.
     def geometry_columns(self):

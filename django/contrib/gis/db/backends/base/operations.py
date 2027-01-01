@@ -29,6 +29,10 @@ class BaseSpatialOperations:
 
     geom_func_prefix = ""
 
+    # Mapping between Django aggregate names and backend names, when names do
+    # not match; used in spatial_aggregate_name().
+    aggregate_names = {}
+
     # Mapping between Django function names and backend names, when names do
     # not match; used in spatial_function_name().
     function_names = {}
@@ -160,9 +164,7 @@ class BaseSpatialOperations:
         super().check_expression_support(expression)
 
     def spatial_aggregate_name(self, agg_name):
-        raise NotImplementedError(
-            "Aggregate support not implemented for this spatial backend."
-        )
+        return self.aggregate_names.get(agg_name, self.geom_func_prefix + agg_name)
 
     def spatial_function_name(self, func_name):
         if func_name in self.unsupported_functions:
