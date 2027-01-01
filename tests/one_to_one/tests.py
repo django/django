@@ -1,17 +1,23 @@
+from contextlib import contextmanager
+from unittest.mock import patch
+
 from django.core.exceptions import FieldFetchBlocked
 from django.db import IntegrityError, connection, transaction
-from django.db.models import FETCH_PEERS, FETCH_RAISE
+from django.db.models import FETCH_PEERS, FETCH_RAISE, QuerySet
 from django.test import TestCase
 
 from .models import (
     Bar,
+    Branch,
     Director,
     Favorites,
     HiddenPointer,
     ManualPrimaryKey,
     MultiModel,
     Place,
+    PlaceProxyPointer,
     Pointer,
+    ProxyPlace,
     RelatedModel,
     Restaurant,
     School,
@@ -695,3 +701,488 @@ class OneToOneTests(TestCase):
             p1.restaurant._state.fetch_mode,
             FETCH_PEERS,
         )
+
+    @contextmanager
+    def simulate_lost_insert_race(self, insert_winning_row):
+        """
+        Run the enclosed block with a concurrent writer injected into
+        get_or_create().
+
+        insert_winning_row() is called from the first
+        _extract_model_params() call, which get_or_create() only makes once
+        its initial get() has found nothing, so the row it inserts makes the
+        create() that follows lose the race.
+
+        Fail the test if the injection never fired, so a patch that stopped
+        intercepting can't make a test pass without simulating any race.
+        """
+        original = QuerySet._extract_model_params
+        triggered = {"done": False}
+
+        def side_effect(queryset, defaults=None, **kwargs):
+            if not triggered["done"]:
+                triggered["done"] = True
+                insert_winning_row()
+            return original(queryset, defaults, **kwargs)
+
+        with patch(
+            "django.db.models.query.QuerySet._extract_model_params", side_effect
+        ):
+            yield
+        self.assertIs(triggered["done"], True)
+
+    def get_place_with_no_bar_selected(self, name):
+        """
+        Return a new Place fetched with select_related("bar") before any Bar
+        exists, so place.bar raises DoesNotExist without querying.
+        """
+        place = Place.objects.create(name=name, address="Somewhere")
+        place = Place.objects.select_related("bar").get(pk=place.pk)
+        with self.assertNumQueries(0):
+            with self.assertRaises(Bar.DoesNotExist):
+                place.bar
+        return place
+
+    def test_get_or_create_race_keeps_reverse_o2o_cache_consistent(self):
+        """
+        Simulate two concurrent Bar.get_or_create(place=...) calls
+        racing on the same OneToOneField. The loser of the insert must not
+        leave an unsaved instance cached on the reverse side (place.bar
+        with pk=None). After get_or_create(), place.bar must resolve to
+        the saved row.
+
+        Bar is used (not Restaurant) because Bar.place is not the primary
+        key, so bar.pk is genuinely None before save() and the stale-cache
+        bug can be observed.
+        """
+        place = Place.objects.create(name="Race Diner", address="Somewhere")
+
+        def insert_winning_row():
+            # Use a fresh instance of place to emulate a separate thread.
+            Bar.objects.get_or_create(place=Place.objects.get(pk=place.pk))
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.get_or_create(place=place)
+        self.assertFalse(created)
+
+        # The reverse cache must not contain an unsaved Bar.
+        # Accessing place.bar should yield a saved row with a pk,
+        # and it should be the same row returned above.
+        self.assertIsNotNone(bar.pk)
+        self.assertIsNotNone(place.bar.pk)
+        self.assertEqual(place.bar.pk, bar.pk)
+        self.assertEqual(bar.place_id, place.pk)
+
+    def test_get_or_create_keeps_valid_forward_select_related_cache(self):
+        place = Place.objects.create(name="Silver Square", address="Somewhere")
+        Bar.objects.create(place=place)
+
+        # Run a no-op get_or_create (no IntegrityError path taken) that
+        # primes a valid forward cache via select_related().
+        fetched, created = Bar.objects.select_related("place").get_or_create(
+            place=place
+        )
+        self.assertFalse(created)
+
+        # Using the forward cache should not cause a query.
+        with self.assertNumQueries(0):
+            _ = fetched.place.id
+
+    def test_get_or_create_race_lost_insert_preserves_forward_select_related(self):
+        """
+        When the insert race is lost, the fallback get() runs on the same
+        queryset, so a select_related() on the losing call still populates
+        the forward cache of the returned object.
+        """
+        place = Place.objects.create(name="Fallback Diner", address="Somewhere")
+
+        def insert_winning_row():
+            Bar.objects.get_or_create(place=Place.objects.get(pk=place.pk))
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.select_related("place").get_or_create(
+                place=place
+            )
+        self.assertFalse(created)
+
+        with self.assertNumQueries(0):
+            self.assertEqual(bar.place.pk, place.pk)
+
+    def test_get_or_create_race_lost_insert_restores_reverse_o2o_cache(self):
+        """
+        A reverse one-to-one cache primed by select_related() must survive
+        losing the insert race. The cache on place mutates in this order:
+
+        1. select_related("bar") caches None on place, since no row exists.
+        2. The losing get_or_create() runs its initial get(), which raises
+           DoesNotExist. Meanwhile the concurrent winner inserts the row.
+        3. The losing create() builds Bar(place=place). The forward
+           descriptor's __set__ overwrites the cached None with that unsaved
+           Bar.
+        4. The insert raises IntegrityError.
+        5. The fallback get() fetches the winning row, and get_or_create()
+           replaces the unsaved instance in the cache with that row before
+           returning it.
+
+        Afterwards place.bar must resolve to the returned row with no query.
+        """
+        place = self.get_place_with_no_bar_selected("Restored Cache Diner")
+
+        def insert_winning_row():
+            Bar.objects.get_or_create(place=Place.objects.get(pk=place.pk))
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.get_or_create(place=place)
+        self.assertFalse(created)
+
+        # The cache now holds the row that won the race, so the reverse
+        # accessor resolves without a query.
+        with self.assertNumQueries(0):
+            self.assertEqual(place.bar.pk, bar.pk)
+
+    def test_get_or_create_race_reraise_drops_stale_reverse_o2o_cache(self):
+        """
+        When the fallback get() after an IntegrityError also fails, the
+        IntegrityError is re-raised. The unsaved instance that the failed
+        create() left in the reverse one-to-one cache must still be dropped,
+        so the reverse accessor afterwards fetches the real row instead of
+        returning the unsaved instance.
+        """
+        place = Place.objects.create(name="Reraise Diner", address="Somewhere")
+
+        def insert_winning_row():
+            # The winner inserts a row that does not match the loser's full
+            # lookup, so the loser's fallback get() fails too.
+            Bar.objects.create(
+                place=Place.objects.get(pk=place.pk), serves_cocktails=False
+            )
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            with self.assertRaises(IntegrityError):
+                Bar.objects.get_or_create(place=place, serves_cocktails=True)
+
+        # The stale entry was dropped, so the reverse accessor pays a query
+        # and yields the winning row instead of the unsaved instance.
+        winner = Bar.objects.get(place=place)
+        with self.assertNumQueries(1):
+            self.assertEqual(place.bar.pk, winner.pk)
+        self.assertFalse(place.bar.serves_cocktails)
+
+    def test_get_or_create_race_drops_stale_cache_from_defaults_related_object(self):
+        """
+        A related object passed via defaults is seeded into the reverse
+        one-to-one cache by the failed create(), but it is not part of the
+        lookup, so the fallback get() proves nothing about which row it
+        relates to. Its stale entry must be dropped rather than repointed at
+        the returned row.
+        """
+        place = Place.objects.create(name="Defaults Object Diner", address="Anywhere")
+
+        def insert_winning_row():
+            Bar.objects.create(place=Place.objects.get(pk=place.pk))
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.get_or_create(
+                serves_cocktails=True, defaults={"place": place}
+            )
+        self.assertFalse(created)
+        self.assertEqual(bar.place_id, place.pk)
+
+        # The stale entry was dropped rather than repointed at the returned
+        # row, so the reverse accessor re-fetches before yielding it.
+        with self.assertNumQueries(1):
+            self.assertEqual(place.bar.pk, bar.pk)
+
+    def test_update_or_create_race_keeps_reverse_o2o_cache_consistent(self):
+        """
+        Simulate two concurrent Bar.update_or_create(place=...) calls
+        racing on the same OneToOneField. The loser of the insert must not
+        leave an unsaved instance cached on the reverse side (place.bar
+        with pk=None). After update_or_create(), place.bar must resolve
+        to the saved row.
+        """
+        place = Place.objects.create(name="Update Race Diner", address="Somewhere")
+
+        def insert_winning_row():
+            # Use a fresh instance of place to emulate a separate thread.
+            Bar.objects.get_or_create(place=Place.objects.get(pk=place.pk))
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.update_or_create(
+                place=place,
+                defaults={"serves_cocktails": False},
+            )
+        self.assertFalse(created)
+
+        # The reverse cache must not contain an unsaved Bar.
+        # Accessing place.bar should yield a saved row with a pk,
+        # and it should be the same row returned above.
+        self.assertIsNotNone(bar.pk)
+        self.assertIsNotNone(place.bar.pk)
+        self.assertEqual(place.bar.pk, bar.pk)
+        self.assertEqual(bar.place_id, place.pk)
+
+    def test_update_or_create_race_with_defaults_reverse_o2o_cache_consistent(self):
+        """
+        Simulate two concurrent Bar.update_or_create(place=...) calls
+        with non-trivial defaults. The loser of the insert must not leave an
+        unsaved instance cached on the reverse side (place.bar with pk=None).
+        After update_or_create(), place.bar must resolve to the saved row,
+        and the defaults must be consistent with the actual saved object.
+        """
+        place = Place.objects.create(name="Defaults Diner", address="Anywhere")
+
+        default_context = {"serves_cocktails": True}
+        alt_context = {"serves_cocktails": False}
+
+        def insert_winning_row():
+            Bar.objects.update_or_create(
+                place=Place.objects.get(pk=place.pk),
+                defaults=alt_context,
+            )
+
+        with self.simulate_lost_insert_race(insert_winning_row):
+            bar, created = Bar.objects.update_or_create(
+                place=place,
+                defaults=default_context,
+            )
+        self.assertFalse(created)
+
+        # The reverse cache must not contain an unsaved Bar.
+        self.assertIsNotNone(bar.pk)
+        self.assertIsNotNone(place.bar.pk)
+        self.assertEqual(place.bar.pk, bar.pk)
+        self.assertEqual(bar.place_id, place.pk)
+
+        # Ensure the actual persisted defaults match the winning insert,
+        # not some stale in-memory values.
+        db_bar = Bar.objects.get(pk=bar.pk)
+        self.assertEqual(db_bar.serves_cocktails, place.bar.serves_cocktails)
+
+    def test_get_or_create_initial_get_does_not_leave_stale_reverse_o2o_cache(self):
+        """
+        get_or_create() must behave consistently on every path where it
+        returns an existing object. The IntegrityError fallback is one such
+        path; the initial get() is the other. Whether a caller hits one or
+        the other is decided by a non-deterministic race, so the observable
+        state of the returned relation must not differ between them. After
+        get_or_create() returns created=False, the reverse OneToOne relation
+        must reflect the returned object, not a stale unsaved instance left
+        in the cache.
+        """
+        place = Place.objects.create(name="Stale Cache Diner", address="Somewhere")
+
+        # Instantiating Bar(place=place) triggers
+        # ForwardManyToOneDescriptor.__set__, which (the relation being
+        # one-to-one) seeds the reverse cache: place.bar -> <unsaved Bar,
+        # pk=None>. The live `place` reference keeps it alive.
+        Bar(place=place)
+
+        # Precondition: place.bar resolves to that unsaved instance without
+        # querying.
+        with self.assertNumQueries(0):
+            self.assertIsNone(place.bar.pk)
+
+        # Create the real row through a separate Place instance so the cache
+        # on the original `place` object is not updated (emulates a
+        # concurrent writer).
+        real_bar = Bar.objects.create(place=Place.objects.get(pk=place.pk))
+
+        # Exactly one query (the successful get) proves the initial-get path
+        # is taken and the create / IntegrityError fallback is never reached.
+        with self.assertNumQueries(1):
+            bar, created = Bar.objects.get_or_create(place=place)
+
+        self.assertFalse(created)
+        self.assertEqual(bar.pk, real_bar.pk)
+
+        # The reverse relation must now resolve to the real row, not the stale
+        # unsaved instance. Without the fix, place.bar.pk is None.
+        self.assertIsNotNone(place.bar.pk)
+        self.assertEqual(place.bar.pk, bar.pk)
+
+    def test_get_or_create_resolves_stale_none_reverse_o2o_cache(self):
+        """
+        select_related() to a reverse one-to-one relation caches None when no
+        related row exists. If the row is then created concurrently, that
+        None is just as stale as an unsaved instance. Without handling it,
+        place.bar raises RelatedObjectDoesNotExist even though
+        get_or_create() just returned the existing row.
+
+        This exercises the initial get() path only. The cache cleanup runs
+        right after the first get() succeeds, on every get_or_create() call
+        that finds a row there, whether or not a race happened. The
+        IntegrityError fallback path is never reached here.
+        """
+        place = self.get_place_with_no_bar_selected("None Cache Diner")
+
+        # A concurrent writer creates the row through a separate Place
+        # instance, so the cache on place is not refreshed.
+        real_bar = Bar.objects.create(place=Place.objects.get(pk=place.pk))
+
+        # Exactly one query (the successful get) proves the initial-get path
+        # is taken.
+        with self.assertNumQueries(1):
+            bar, created = Bar.objects.get_or_create(place=place)
+
+        self.assertFalse(created)
+        self.assertEqual(bar.pk, real_bar.pk)
+
+        # The stale None must have been replaced by the returned row, so the
+        # reverse accessor resolves without a query instead of raising
+        # RelatedObjectDoesNotExist.
+        with self.assertNumQueries(0):
+            self.assertEqual(place.bar.pk, bar.pk)
+
+    def test_get_or_create_lookup_spanning_relation(self):
+        """
+        A lookup may span the one-to-one relation ("place__name"), which is
+        not a field name of the model being queried. Such a key names no
+        reverse cache, so _resolve_stale_reverse_one_to_one_caches() must
+        skip it rather than fail to resolve it as a field.
+        """
+        place = Place.objects.create(name="Spanning Diner", address="Somewhere")
+        real_bar = Bar.objects.create(place=place)
+
+        bar, created = Bar.objects.get_or_create(place__name=place.name)
+
+        self.assertFalse(created)
+        self.assertEqual(bar.pk, real_bar.pk)
+
+    def test_get_or_create_one_to_one_lookup_by_pk_value(self):
+        """
+        A one-to-one lookup may be given the related object's primary key
+        instead of the instance. There is then no related object to hold a
+        reverse cache, so _resolve_stale_reverse_one_to_one_caches() must
+        skip the value rather than treat it as a model instance.
+        """
+        place = Place.objects.create(name="Pk Lookup Diner", address="Somewhere")
+        real_bar = Bar.objects.create(place=place)
+
+        bar, created = Bar.objects.get_or_create(place=place.pk)
+
+        self.assertFalse(created)
+        self.assertEqual(bar.pk, real_bar.pk)
+
+    def test_get_or_create_lookup_without_cached_reverse_o2o(self):
+        """
+        A related object with nothing cached for the reverse one-to-one
+        relation is left alone, so the reverse accessor fetches the row as
+        usual.
+        """
+        place = Place.objects.create(name="Uncached Diner", address="Somewhere")
+        real_bar = Bar.objects.create(place=Place.objects.get(pk=place.pk))
+
+        bar, created = Bar.objects.get_or_create(place=place)
+
+        self.assertFalse(created)
+        self.assertEqual(bar.pk, real_bar.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(place.bar.pk, bar.pk)
+
+    def test_get_or_create_values_queryset_drops_stale_reverse_o2o_cache(self):
+        """
+        On a values() queryset get_or_create() returns a dict, which can't
+        stand in for the related object, so a stale reverse one-to-one cache
+        entry is dropped rather than replaced with it.
+        """
+        place = self.get_place_with_no_bar_selected("Values Diner")
+        real_bar = Bar.objects.create(place=Place.objects.get(pk=place.pk))
+
+        row, created = Bar.objects.values().get_or_create(place=place)
+
+        self.assertFalse(created)
+        self.assertEqual(row["id"], real_bar.pk)
+        with self.assertNumQueries(1):
+            self.assertEqual(place.bar.pk, real_bar.pk)
+
+    def test_get_or_create_reverse_o2o_lookup_preserves_forward_cache(self):
+        """
+        _resolve_stale_reverse_one_to_one_caches() must only act on concrete
+        forward OneToOneFields named in the lookup.
+
+        When a reverse accessor is used as a lookup
+        (Place.objects.get_or_create(bar=...)), _meta.get_field() resolves it
+        to a OneToOneRel, whose one_to_one flag is also True and whose
+        remote_field points back at the forward field. The rel is not
+        concrete, so the helper must skip it and leave the forward cache on
+        the Bar instance untouched. That cache holds legitimate in-flight
+        state (the caller is midway through bar.place = Place(...)), unlike a
+        stale reverse cache, and must survive a lookup-only get_or_create().
+        """
+        old_place = Place.objects.create(name="Old Diner", address="Somewhere")
+        bar = Bar.objects.create(place=old_place)
+
+        # Begin reassigning bar to a brand-new Place. The forward descriptor
+        # sets bar.place_id = None and caches the unsaved instance.
+        pending = Place(name="New Diner", address="Elsewhere")
+        bar.place = pending
+        self.assertIsNone(bar.place_id)
+        self.assertFalse(pending._is_pk_set())
+
+        # bar itself is saved, so the lookup joins on bar.pk; the database row
+        # still points at old_place, so the initial get() succeeds and the
+        # helper runs.
+        with self.assertNumQueries(1):
+            found, created = Place.objects.get_or_create(bar=bar)
+
+        self.assertFalse(created)
+        self.assertEqual(found, old_place)
+
+        # The in-flight forward assignment must survive the lookup.
+        self.assertIs(bar.place, pending)
+        self.assertIsNone(bar.place_id)
+
+    def test_get_or_create_clears_stale_reverse_o2o_cache_for_proxy_target(self):
+        """
+        The OneToOneField may target a proxy model while the caller passes a
+        concrete instance as the lookup value. Comparing the value against the
+        concrete model lets the helper still recognize it and resolve a stale
+        reverse one-to-one cache.
+        """
+        place = Place.objects.create(name="Proxy Diner", address="Somewhere")
+
+        # Building an unsaved pointer against the concrete place seeds
+        # place.placeproxypointer with it.
+        PlaceProxyPointer(place=place)
+        with self.assertNumQueries(0):
+            self.assertIsNone(place.placeproxypointer.pk)
+
+        # Create the real row through a separate instance (emulating a
+        # concurrent writer) so the cache on place is not refreshed.
+        real = PlaceProxyPointer.objects.create(
+            place=ProxyPlace.objects.get(pk=place.pk)
+        )
+
+        # Pass the concrete Place instance as the lookup value.
+        pointer, created = PlaceProxyPointer.objects.get_or_create(place=place)
+        self.assertFalse(created)
+        self.assertEqual(pointer.pk, real.pk)
+
+        # The stale unsaved pointer must have been replaced by the returned
+        # row, so the reverse accessor resolves without a query.
+        with self.assertNumQueries(0):
+            self.assertEqual(place.placeproxypointer.pk, real.pk)
+
+    def test_get_or_create_clears_stale_composite_pk_reverse_o2o_cache(self):
+        """
+        An unsaved instance with a CompositePrimaryKey can have every pk
+        component set, so a stale reverse one-to-one cache entry must be
+        recognized without relying on its pk being None.
+        """
+        place = Place.objects.create(name="Composite Race Diner", address="Somewhere")
+        Branch.objects.create(place=Place.objects.get(pk=place.pk), number=1)
+
+        # Building an unsaved Branch against place seeds place.branch with it.
+        # Its pk is a complete tuple, not None.
+        Branch(place=place, number=2)
+        with self.assertNumQueries(0):
+            self.assertEqual(place.branch.pk, (place.pk, 2))
+
+        branch, created = Branch.objects.get_or_create(place=place, number=1)
+        self.assertFalse(created)
+
+        # The stale unsaved branch must have been replaced by the returned
+        # row, so the reverse accessor resolves without a query.
+        with self.assertNumQueries(0):
+            self.assertEqual(place.branch.pk, branch.pk)
