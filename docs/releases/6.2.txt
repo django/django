@@ -446,6 +446,10 @@ backends.
 * The ``DatabaseFeatures.only_supports_unbounded_with_preceding_and_following``
   attribute is removed.
 
+* ``BaseSpatialOperations.spatial_aggregate_name()`` now has a default
+  implementation. GIS backends should set ``aggregate_names`` for any
+  aggregates whose database function name differs from Django's.
+
 :mod:`django.contrib.admin`
 ---------------------------
 

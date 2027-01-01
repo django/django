@@ -29,11 +29,6 @@ class SpatiaLiteOperations(BaseSpatialOperations, DatabaseOperations):
 
     Adapter = SpatiaLiteAdapter
 
-    collect = "Collect"
-    extent = "Extent"
-    makeline = "MakeLine"
-    unionagg = "GUnion"
-
     from_text = "GeomFromText"
 
     gis_operators = {
@@ -67,6 +62,10 @@ class SpatiaLiteOperations(BaseSpatialOperations, DatabaseOperations):
     disallowed_aggregates = (models.Extent3D,)
 
     select = "CAST (AsEWKB(%s) AS BLOB)"
+
+    aggregate_names = {
+        "Union": "GUnion",
+    }
 
     function_names = {
         "AsWKB": "St_AsBinary",
@@ -202,14 +201,6 @@ class SpatiaLiteOperations(BaseSpatialOperations, DatabaseOperations):
         """
         version = self.spatialite_version()
         return (version, *get_version_tuple(version))
-
-    def spatial_aggregate_name(self, agg_name):
-        """
-        Return the spatial aggregate SQL template and function for the
-        given Aggregate instance.
-        """
-        agg_name = "unionagg" if agg_name.lower() == "union" else agg_name.lower()
-        return getattr(self, agg_name)
 
     # Routines for getting the OGC-compliant models.
     def geometry_columns(self):

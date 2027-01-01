@@ -62,10 +62,12 @@ class OracleOperations(BaseSpatialOperations, DatabaseOperations):
 
     Adapter = OracleSpatialAdapter
 
-    extent = "SDO_AGGR_MBR"
-    unionagg = "SDO_AGGR_UNION"
-
     from_text = "SDO_GEOMETRY"
+
+    aggregate_names = {
+        "Extent": "SDO_AGGR_MBR",
+        "Union": "SDO_AGGR_UNION",
+    }
 
     function_names = {
         "Area": "SDO_GEOM.SDO_AREA",
@@ -208,13 +210,6 @@ class OracleOperations(BaseSpatialOperations, DatabaseOperations):
         if value is None:
             return "NULL", ()
         return super().get_geom_placeholder_sql(f, value, compiler)
-
-    def spatial_aggregate_name(self, agg_name):
-        """
-        Return the spatial aggregate SQL name.
-        """
-        agg_name = "unionagg" if agg_name.lower() == "union" else agg_name.lower()
-        return getattr(self, agg_name)
 
     # Routines for getting the OGC-compliant models.
     def geometry_columns(self):
