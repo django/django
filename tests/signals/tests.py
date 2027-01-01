@@ -733,6 +733,38 @@ class AsyncReceiversTests(SimpleTestCase):
         self.assertEqual(async_handler.param, 0)
 
 
+class AsyncReceiverCancellationTests(SimpleTestCase):
+    def setUp(self):
+        async def cancelling_receiver(**kwargs):
+            # Cancelling the current task is not realistic, so imagine that
+            # CancelledError followed from the closing of some shared resource.
+            asyncio.current_task().cancel()
+            await asyncio.sleep(0)
+
+        self.signal = dispatch.Signal()
+        self.signal.connect(cancelling_receiver, weak=False)
+
+    def test_send_async_receiver_cancellation(self):
+        with self.assertRaises(asyncio.CancelledError):
+            self.signal.send(sender=self.__class__)
+
+    def test_send_robust_async_receiver_cancellation(self):
+        with self.assertRaises(asyncio.CancelledError):
+            self.signal.send_robust(sender=self.__class__)
+
+    async def test_asend_async_receiver_cancellation(self):
+        # Run dispatch in a separate task so the receiver doesn't cancel the
+        # test task.
+        task = asyncio.create_task(self.signal.asend(sender=self.__class__))
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+    async def test_asend_robust_async_receiver_cancellation(self):
+        task = asyncio.create_task(self.signal.asend_robust(sender=self.__class__))
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
+
 class TestReceiversContextVarsSharing(SimpleTestCase):
     def setUp(self):
         self.ctx_var = contextvars.ContextVar("test_var", default=0)
