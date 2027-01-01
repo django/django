@@ -265,7 +265,6 @@ class Now(Func):
 
 class TruncBase(TimezoneMixin, Transform):
     kind = None
-    tzinfo = None
 
     def __init__(
         self,
