@@ -307,6 +307,45 @@ class ModelChoiceFieldTests(TestCase):
             [x.pk for x in form.cleaned_data["categories"]], [category1.pk]
         )
 
+    def test_disabled_modelmultiplechoicefield_initial_queryset(self):
+        initial = Category.objects.filter(pk__in=[self.c1.pk, self.c3.pk])
+
+        class CategoriesForm(forms.Form):
+            categories = forms.ModelMultipleChoiceField(
+                Category.objects.all(), required=False, disabled=True, initial=initial
+            )
+
+        form = CategoriesForm(data={})
+        self.assertEqual(form.errors, {})
+        self.assertIs(form.is_valid(), True)
+        self.assertEqual(
+            [x.pk for x in form.cleaned_data["categories"]], [self.c1.pk, self.c3.pk]
+        )
+
+        class ArticleForm(forms.ModelForm):
+            categories = forms.ModelMultipleChoiceField(
+                Category.objects.all(), required=False, disabled=True
+            )
+
+            class Meta:
+                model = Article
+                fields = ["categories"]
+
+        article = Article.objects.create(
+            pub_date=datetime.date(1988, 1, 4),
+            writer=Writer.objects.create(name="Test writer"),
+        )
+        form = ArticleForm(data={}, instance=article, initial={"categories": initial})
+        self.assertEqual(form.errors, {})
+        self.assertIs(form.is_valid(), True)
+        self.assertEqual(
+            [x.pk for x in form.cleaned_data["categories"]], [self.c1.pk, self.c3.pk]
+        )
+        form.save()
+        self.assertEqual(
+            [x.pk for x in article.categories.all()], [self.c1.pk, self.c3.pk]
+        )
+
     def test_disabled_modelmultiplechoicefield_has_changed(self):
         field = forms.ModelMultipleChoiceField(Author.objects.all(), disabled=True)
         self.assertIs(field.has_changed("x", "y"), False)
