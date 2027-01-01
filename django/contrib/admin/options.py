@@ -1386,9 +1386,10 @@ class ModelAdmin(BaseModelAdmin):
                                 (
                                     forms.TypedChoiceField,
                                     forms.TypedMultipleChoiceField,
+                                    forms.DecimalField,
                                 ),
                             ):
-                                # Workaround for issue #34156.
+                                # Workaround for issues #34156 and #37562.
                                 value = formfield.clean(bit)
                             else:
                                 value = formfield.to_python(bit)

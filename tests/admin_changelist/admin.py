@@ -73,7 +73,7 @@ site.register(GrandChild, GrandChildAdmin)
 
 
 class MixedFieldsAdmin(admin.ModelAdmin):
-    search_fields = ["name", "choice_field__exact"]
+    search_fields = ["name", "choice_field__exact", "decimal_field__exact"]
 
 
 site.register(MixedFieldsModel, MixedFieldsAdmin)

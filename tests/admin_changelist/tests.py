@@ -1,4 +1,5 @@
 import datetime
+from decimal import Decimal
 from unittest import mock
 
 from playwright_tests import AdminPlaywrightTestCase
@@ -1041,6 +1042,55 @@ class ChangeListTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertCountEqual(response.context["cl"].queryset, [john])
+
+    def test_exact_lookup_for_decimal_field(self):
+        """
+        Non-finite or invalid decimal search terms are skipped instead of
+        raising ValidationError during changelist filtering.
+        """
+        nan_item = MixedFieldsModel.objects.create(name="nan", decimal_field=None)
+        priced_item = MixedFieldsModel.objects.create(
+            name="widget nan", decimal_field=Decimal("1.50")
+        )
+        m = admin.ModelAdmin(MixedFieldsModel, custom_site)
+        m.search_fields = ["name", "decimal_field__exact"]
+
+        for search_term, expected_result in [
+            ("NaN", [nan_item, priced_item]),
+            ("nan", [nan_item, priced_item]),
+            ("Infinity", []),
+            ("-inf", []),
+            ("sNaN", []),
+            ("widget nan", [priced_item]),
+            ("1.50", [priced_item]),
+            ("1.5", [priced_item]),
+            ("abc", []),
+        ]:
+            request = self.factory.get("/", data={SEARCH_VAR: search_term})
+            request.user = self.superuser
+            with self.subTest(search_term=search_term):
+                cl = m.get_changelist_instance(request)
+                self.assertCountEqual(cl.queryset, expected_result)
+
+    def test_exact_lookup_for_decimal_field_changelist_view(self):
+        """
+        The changelist view doesn't crash on non-finite decimal search terms.
+        """
+        self.client.force_login(self.superuser)
+        nan_item = MixedFieldsModel.objects.create(name="nan", decimal_field=None)
+        MixedFieldsModel.objects.create(name="widget", decimal_field=Decimal("1.50"))
+        url = reverse("admin:admin_changelist_mixedfieldsmodel_changelist")
+
+        for search_term, expected_result in [
+            ("NaN", [nan_item]),
+            ("Infinity", []),
+            ("-inf", []),
+            ("sNaN", []),
+        ]:
+            with self.subTest(search_term=search_term):
+                response = self.client.get(url, {SEARCH_VAR: search_term})
+                self.assertEqual(response.status_code, 200)
+                self.assertCountEqual(response.context["cl"].queryset, expected_result)
 
     def test_exact_lookup_for_boolean_field(self):
         """
