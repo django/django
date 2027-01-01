@@ -116,6 +116,10 @@ class LogEntryTests(TestCase):
         with translation.override("de"):
             form = UserForm({"username": "ada", "first_name": "Ada"})
             message = construct_change_message(form, None, add=False)
+        self.assertEqual(
+            message[0]["changed"],
+            {"fields": ["Login ID", "first name"], "capitalized_fields": [1]},
+        )
         logentry = LogEntry(change_message=json.dumps(message))
         self.assertEqual(
             logentry.get_change_message(), "Changed Login ID and First name."
