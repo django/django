@@ -3068,8 +3068,8 @@ Django's built-in :tfilter:`escape` filter. The default value for
 ``urlizetrunc``
 ---------------
 
-Converts URLs and email addresses into clickable links just like urlize_, but
-truncates URLs longer than the given character limit.
+Converts URLs and email addresses into clickable links just like
+:tfilter:`urlize`, but truncates URLs longer than the given character limit.
 
 **Argument:** Number of characters that link text should be truncated to,
 including the ellipsis that's added if truncation is necessary.
@@ -3098,7 +3098,7 @@ If ``value`` is ``"Check out www.djangoproject.com"``, the output would be:
     Set the transitional setting :setting:`URLIZE_ASSUME_HTTPS` to ``True`` to
     opt into using HTTPS during the Django 6.x release cycle.
 
-As with urlize_, this filter should only be applied to plain text.
+As with :tfilter:`urlize`, this filter should only be applied to plain text.
 
 .. templatefilter:: wordcount
 

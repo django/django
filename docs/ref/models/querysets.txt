@@ -59,11 +59,11 @@ You can evaluate a ``QuerySet`` in the following ways:
   is involved when `pickling QuerySets`_. The important thing for the
   purposes of this section is that the results are read from the database.
 
-* **repr().** A ``QuerySet`` is evaluated when you call ``repr()`` on it.
+* :func:`repr`. A ``QuerySet`` is evaluated when you call ``repr()`` on it.
   This is for convenience in the Python interactive interpreter, so you can
   immediately see your results when using the API interactively.
 
-* **len().** A ``QuerySet`` is evaluated when you call ``len()`` on it.
+* :func:`len`. A ``QuerySet`` is evaluated when you call ``len()`` on it.
   This, as you might expect, returns the length of the result list.
 
   Note: If you only need to determine the number of records in the set (and
@@ -71,12 +71,12 @@ You can evaluate a ``QuerySet`` in the following ways:
   at the database level using SQL's ``SELECT COUNT(*)``. Django provides a
   :meth:`~QuerySet.count` method for precisely this reason.
 
-* **list().** Force evaluation of a ``QuerySet`` by calling ``list()`` on
+* :class:`list`. Force evaluation of a ``QuerySet`` by calling ``list()`` on
   it. For example::
 
       entry_list = list(Entry.objects.all())
 
-* **bool().** Testing a ``QuerySet`` in a boolean context, such as using
+* :class:`bool`. Testing a ``QuerySet`` in a boolean context, such as using
   ``bool()``, ``or``, ``and`` or an ``if`` statement, will cause the query
   to be executed. If there is at least one result, the ``QuerySet`` is
   ``True``, otherwise ``False``. For example::

@@ -612,8 +612,8 @@ Consider again this URLconf entry::
         # ...
     ]
 
-According to this design, the URL for the archive corresponding to year *nnnn*
-is ``/articles/<nnnn>/``.
+According to this design, the URL for the archive corresponding to year
+``nnnn`` is ``/articles/<nnnn>/``.
 
 You can obtain these in template code by using:
 

@@ -1906,8 +1906,8 @@ driver specified.
 
 There's no standard for describing raster data in a dictionary or JSON flavor.
 The definition of the dictionary input to the :class:`GDALRaster` class is
-therefore specific to Django. It's inspired by the `geojson`__ format, but the
-``geojson`` standard is currently limited to vector formats.
+therefore specific to Django. It's inspired by the `GeoJSON`__ format, but the
+GeoJSON standard is currently limited to vector formats.
 
 Examples of using the different keys when creating rasters can be found in the
 documentation of the corresponding attributes and methods of the

@@ -472,3 +472,32 @@ def version_github_linkcode_resolve(domain, info):
 
 
 linkcode_resolve = version_github_linkcode_resolve
+
+
+def patch_spell_checker():
+    """
+    Ignore our "source" and "pypi" roles, which otherwise required ignoring odd
+    tokens like `statici` from :pypi:`django-statici18n`.
+    """
+    from docutils import nodes
+    from sphinxcontrib.spelling.builder import SpellingBuilder
+
+    original = SpellingBuilder._find_misspellings
+    ignored_classes = {"extlink-source", "extlink-pypi"}
+
+    def find_misspellings(self, docname, doctree):
+        # Exclude these extlinks roles without changing the shared doctree.
+        doctree = doctree.deepcopy()
+        for node in list(doctree.findall(nodes.reference)):
+            if ignored_classes.intersection(node.get("classes", ())):
+                # Using an element means replace_self() can preserve classes.
+                node.replace_self(nodes.inline("", " "))
+
+        yield from original(self, docname, doctree)
+
+    SpellingBuilder._find_misspellings = find_misspellings
+
+
+def setup(app):
+    if "spelling" in sys.argv:
+        patch_spell_checker()
