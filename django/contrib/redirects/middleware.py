@@ -44,6 +44,8 @@ class RedirectFallbackMiddleware(MiddlewareMixin):
             except Redirect.DoesNotExist:
                 pass
         if r is not None:
+            # Close the original request to release resources.
+            response.close(request_finished=False)
             if r.new_path == "":
                 return self.response_gone_class()
             return self.response_redirect_class(r.new_path)

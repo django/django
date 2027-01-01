@@ -340,7 +340,7 @@ class HttpResponseBase:
     # The WSGI server must call this method upon completion of the request.
     # See
     # http://blog.dscpl.com.au/2012/10/obligations-for-calling-close-on.html
-    def close(self):
+    def close(self, request_finished=True):
         for closer in self._resource_closers:
             try:
                 closer()
@@ -349,7 +349,8 @@ class HttpResponseBase:
         # Free resources that were still referenced.
         self._resource_closers.clear()
         self.closed = True
-        signals.request_finished.send(sender=self._handler_class)
+        if request_finished:
+            signals.request_finished.send(sender=self._handler_class)
 
     def write(self, content):
         raise OSError("This %s instance is not writable" % self.__class__.__name__)

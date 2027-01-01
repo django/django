@@ -4,7 +4,7 @@ from django.contrib.redirects.models import Redirect
 from django.contrib.sites.models import Site
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponse, HttpResponseForbidden, HttpResponseRedirect
-from django.test import TestCase, modify_settings, override_settings
+from django.test import RequestFactory, TestCase, modify_settings, override_settings
 
 
 @modify_settings(
@@ -66,6 +66,25 @@ class RedirectTests(TestCase):
         """RedirectFallbackMiddleware short-circuits on non-404 requests."""
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
+
+    def test_redirect_closes_original_response(self):
+        Redirect.objects.create(
+            site=self.site, old_path="/initial", new_path="/new_target"
+        )
+        response = HttpResponse(status=404)
+        new_response = RedirectFallbackMiddleware(lambda request: response)(
+            RequestFactory().get("/initial")
+        )
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
+    def test_no_redirect_does_not_close_original_response(self):
+        response = HttpResponse(status=404)
+        new_response = RedirectFallbackMiddleware(lambda request: response)(
+            RequestFactory().get("/test")
+        )
+        self.assertIs(new_response, response)
+        self.assertIs(response.closed, False)
 
     def test_response_gone(self):
         """When the redirect target is '', return a 410"""

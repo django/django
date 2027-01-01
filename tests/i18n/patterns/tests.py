@@ -270,6 +270,15 @@ class URLRedirectTests(URLTestCaseBase):
         response = self.client.get(response.headers["location"])
         self.assertEqual(response.status_code, 200)
 
+    def test_en_redirect_closes_original_response(self):
+        request = RequestFactory().get(
+            "/account/register/", headers={"accept-language": "en"}
+        )
+        response = HttpResponse(status=404)
+        new_response = LocaleMiddleware(lambda request: response)(request)
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
     def test_en_redirect_wrong_url(self):
         response = self.client.get(
             "/profiel/registreren/", headers={"accept-language": "en"}

@@ -91,6 +91,16 @@ class CommonMiddlewareTest(SimpleTestCase):
         self.assertEqual(r.url, "/slash/")
 
     @override_settings(APPEND_SLASH=True)
+    def test_append_slash_redirect_closes_original_response(self):
+        request = self.rf.get("/slash")
+        response = HttpResponseNotFound()
+        new_response = CommonMiddleware(get_response_empty).process_response(
+            request, response
+        )
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
+    @override_settings(APPEND_SLASH=True)
     def test_append_slash_redirect_querystring(self):
         """
         APPEND_SLASH should preserve querystrings when redirecting.
@@ -642,6 +652,29 @@ class ConditionalGetMiddlewareTest(SimpleTestCase):
         resp = ConditionalGetMiddleware(self.get_response)(self.req)
         self.assertEqual(resp.status_code, 304)
 
+    def test_if_none_match_and_same_etag_closes_original_response(self):
+        self.req.META["HTTP_IF_NONE_MATCH"] = '"spam"'
+        response = HttpResponse(headers={"ETag": '"spam"'})
+        new_response = ConditionalGetMiddleware(lambda request: response)(self.req)
+        self.assertEqual(new_response.status_code, 304)
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
+    def test_if_match_and_different_etag_closes_original_response(self):
+        self.req.META["HTTP_IF_MATCH"] = '"spam"'
+        response = HttpResponse(headers={"ETag": '"eggs"'})
+        new_response = ConditionalGetMiddleware(lambda request: response)(self.req)
+        self.assertEqual(new_response.status_code, 412)
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
+    def test_if_none_match_and_different_etag_does_not_close_response(self):
+        self.req.META["HTTP_IF_NONE_MATCH"] = '"spam"'
+        response = HttpResponse(headers={"ETag": '"eggs"'})
+        new_response = ConditionalGetMiddleware(lambda request: response)(self.req)
+        self.assertIs(new_response, response)
+        self.assertIs(response.closed, False)
+
     def test_if_none_match_and_different_etag(self):
         self.req.META["HTTP_IF_NONE_MATCH"] = "spam"
         self.resp_headers["ETag"] = "eggs"
@@ -694,6 +727,16 @@ class ConditionalGetMiddlewareTest(SimpleTestCase):
         self.resp_headers["Last-Modified"] = "Sat, 12 Feb 2011 17:35:44 GMT"
         resp = ConditionalGetMiddleware(self.get_response)(self.req)
         self.assertEqual(resp.status_code, 304)
+
+    def test_if_modified_since_and_last_modified_closes_original_response(self):
+        self.req.META["HTTP_IF_MODIFIED_SINCE"] = "Sat, 12 Feb 2011 17:38:44 GMT"
+        response = HttpResponse(
+            headers={"Last-Modified": "Sat, 12 Feb 2011 17:35:44 GMT"}
+        )
+        new_response = ConditionalGetMiddleware(lambda request: response)(self.req)
+        self.assertEqual(new_response.status_code, 304)
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
 
     def test_if_modified_since_and_last_modified_in_the_future(self):
         self.req.META["HTTP_IF_MODIFIED_SINCE"] = "Sat, 12 Feb 2011 17:38:44 GMT"

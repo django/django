@@ -1,8 +1,10 @@
 from django.conf import settings
 from django.contrib.auth.models import User
+from django.contrib.flatpages.middleware import FlatpageFallbackMiddleware
 from django.contrib.flatpages.models import FlatPage
 from django.contrib.sites.models import Site
-from django.test import TestCase, modify_settings, override_settings
+from django.http import HttpResponseNotFound
+from django.test import RequestFactory, TestCase, modify_settings, override_settings
 
 from .settings import FLATPAGES_TEMPLATES
 
@@ -93,6 +95,24 @@ class FlatpageMiddlewareTests(TestDataMixin, TestCase):
         "A flatpage can be served by the fallback middleware"
         response = self.client.get("/flatpage/")
         self.assertContains(response, "<p>Isn't it flat!</p>")
+
+    def test_fallback_flatpage_closes_original_response(self):
+        response = HttpResponseNotFound()
+        new_response = FlatpageFallbackMiddleware(lambda request: response)(
+            RequestFactory().get("/flatpage/")
+        )
+        self.assertIsNot(new_response, response)
+        self.assertIs(response.closed, True)
+
+    def test_fallback_non_existent_flatpage_does_not_close_original_response_on_error(
+        self,
+    ):
+        response = HttpResponseNotFound()
+        new_response = FlatpageFallbackMiddleware(lambda request: response)(
+            RequestFactory().get("/no_such_flatpage/")
+        )
+        self.assertIs(new_response, response)
+        self.assertIs(response.closed, False)
 
     def test_fallback_non_existent_flatpage(self):
         """
