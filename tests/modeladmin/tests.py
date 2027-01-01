@@ -16,7 +16,7 @@ from django.contrib.admin.widgets import (
     AutocompleteSelect,
     AutocompleteSelectMultiple,
 )
-from django.contrib.auth.models import Permission, User
+from django.contrib.auth.models import Group, Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.db.models.utils import get_blank_choice_label
@@ -1095,6 +1095,32 @@ class ModelAdminTests(TestCase):
         mock_request.user.refresh_from_db()
         _, _, perms_needed, _ = ma.get_deleted_objects([self.band], mock_request)
         self.assertNotIn(Band._meta.verbose_name, perms_needed)
+
+    def test_get_deleted_objects_ignores_auto_created_through_model(self):
+        mock_request = MockRequest()
+        user = User.objects.create_user(username="staff", is_staff=True)
+        user.user_permissions.add(
+            Permission.objects.get(
+                content_type=ContentType.objects.get_for_model(Group),
+                codename="delete_group",
+            )
+        )
+        mock_request.user = user
+        group = Group.objects.create(name="editors")
+        group.permissions.add(Permission.objects.first())
+        user.groups.add(group)
+        self.site.register(Group, ModelAdmin)
+        ma = self.site.get_model_admin(Group)
+        _, model_count, perms_needed, _ = ma.get_deleted_objects([group], mock_request)
+        self.assertEqual(
+            model_count,
+            {
+                "groups": 1,
+                "group-permission relationships": 1,
+                "user-group relationships": 1,
+            },
+        )
+        self.assertEqual(perms_needed, set())
 
     def test_modeladmin_repr(self):
         ma = ModelAdmin(Band, self.site)
