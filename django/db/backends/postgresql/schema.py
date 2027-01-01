@@ -1,5 +1,5 @@
 from django.db.backends.base.schema import BaseDatabaseSchemaEditor
-from django.db.backends.ddl_references import IndexColumns
+from django.db.backends.ddl_references import IndexColumns, Statement
 from django.db.backends.postgresql.psycopg_any import sql
 from django.db.backends.utils import strip_quotes
 
@@ -21,6 +21,14 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
     sql_create_index_concurrently = (
         "CREATE INDEX CONCURRENTLY %(name)s ON %(table)s%(using)s "
         "(%(columns)s)%(include)s%(extra)s%(condition)s"
+    )
+    sql_create_unique_index_concurrently = (
+        "CREATE UNIQUE INDEX CONCURRENTLY %(name)s ON %(table)s "
+        "(%(columns)s)%(include)s%(nulls_distinct)s%(condition)s"
+    )
+    sql_create_unique_constraint_using_index = (
+        "ALTER TABLE %(table)s ADD CONSTRAINT %(name)s "
+        "UNIQUE USING INDEX %(name)s%(deferrable)s"
     )
     sql_delete_index = "DROP INDEX IF EXISTS %(name)s"
     sql_delete_index_concurrently = "DROP INDEX CONCURRENTLY IF EXISTS %(name)s"
@@ -378,3 +386,91 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
             )
             row = cursor.fetchone()
             return row[0] if row else None
+
+    def add_constraint(self, model, constraint, concurrently=False):
+        # For backward compatibility, only pass concurrently when requested.
+        kwargs = {"concurrently": True} if concurrently else {}
+        sql = constraint.create_sql(model, self, **kwargs)
+        if not sql:
+            return
+        if concurrently and sql.template == self.sql_create_unique:
+            # ALTER TABLE ... ADD CONSTRAINT can't build its index
+            # concurrently. Build the unique index concurrently first, then
+            # attach it to the constraint. These must be separate execute()
+            # calls: PostgreSQL runs a multi-statement string in an implicit
+            # transaction, and CREATE INDEX CONCURRENTLY can't run inside a
+            # transaction block.
+            self.execute(
+                Statement(self.sql_create_unique_index_concurrently, **sql.parts),
+                params=None,
+            )
+            sql = Statement(self.sql_create_unique_constraint_using_index, **sql.parts)
+        self.execute(sql, params=None)
+
+    def remove_constraint(self, model, constraint, concurrently=False):
+        kwargs = {"concurrently": True} if concurrently else {}
+        sql = constraint.remove_sql(model, self, **kwargs)
+        if sql:
+            self.execute(sql)
+
+    def _create_unique_sql(
+        self,
+        model,
+        fields,
+        name=None,
+        condition=None,
+        deferrable=None,
+        include=None,
+        opclasses=None,
+        expressions=None,
+        nulls_distinct=None,
+        concurrently=False,
+    ):
+        statement = super()._create_unique_sql(
+            model,
+            fields,
+            name=name,
+            condition=condition,
+            deferrable=deferrable,
+            include=include,
+            opclasses=opclasses,
+            expressions=expressions,
+            nulls_distinct=nulls_distinct,
+        )
+        if (
+            statement is not None
+            and concurrently
+            and statement.template == self.sql_create_unique_index
+        ):
+            statement.template = self.sql_create_unique_index_concurrently
+        return statement
+
+    def _delete_unique_sql(
+        self,
+        model,
+        name,
+        condition=None,
+        deferrable=None,
+        include=None,
+        opclasses=None,
+        expressions=None,
+        nulls_distinct=None,
+        concurrently=False,
+    ):
+        statement = super()._delete_unique_sql(
+            model,
+            name,
+            condition=condition,
+            deferrable=deferrable,
+            include=include,
+            opclasses=opclasses,
+            expressions=expressions,
+            nulls_distinct=nulls_distinct,
+        )
+        if (
+            statement is not None
+            and concurrently
+            and statement.template == self.sql_delete_index
+        ):
+            statement.template = self.sql_delete_index_concurrently
+        return statement
