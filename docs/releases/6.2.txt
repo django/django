@@ -31,6 +31,37 @@ and only officially support the latest release of each series.
 What's new in Django 6.2
 ========================
 
+Asynchronous transactions
+-------------------------
+
+:func:`~django.db.transaction.atomic` can now be used in asynchronous code, as
+an asynchronous context manager and as a decorator on coroutine functions.
+This allows the ORM's :ref:`asynchronous query APIs <async-queries>` to be
+used inside a transaction. As in synchronous code, the outermost ``atomic``
+block opens a transaction, and nested blocks create savepoints::
+
+    from django.db import IntegrityError, transaction
+
+
+    async def create_author(name, book_titles):
+        async with transaction.atomic():
+            # The outermost block opens a transaction.
+            author = await Author.objects.acreate(name=name)
+
+            for title in book_titles:
+                try:
+                    async with transaction.atomic():
+                        # A nested block creates a savepoint.
+                        await author.books.acreate(title=title)
+                except IntegrityError:
+                    # The savepoint is rolled back and the transaction
+                    # continues.
+                    continue
+
+Each transaction uses its own database connection, which keeps it separate
+from queries made concurrently by other tasks. See :ref:`async-transactions`
+for details and guidance.
+
 Support for the HTTP ``QUERY`` method
 -------------------------------------
 
