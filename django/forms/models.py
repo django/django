@@ -784,6 +784,12 @@ class BaseModelFormSet(BaseFormSet, AltersData):
             # artificial ordering here to make sure that all formsets
             # constructed from this queryset have the same form order.
             if not qs.totally_ordered:
+                if qs.query.is_sliced:
+                    raise TypeError(
+                        "A sliced queryset used in a model formset must be totally "
+                        "ordered. Add a unique field, such as 'pk', to order_by() "
+                        "before slicing."
+                    )
                 current_ordering = qs.query.order_by or qs.model._meta.ordering or []
                 qs = qs.order_by(*current_ordering, "pk")
 
