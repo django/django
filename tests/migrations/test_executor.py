@@ -153,8 +153,13 @@ class ExecutorTests(MigrationTestBase):
         Applying a non-atomic migration works as expected.
         """
         executor = MigrationExecutor(connection)
-        with self.assertRaisesMessage(RuntimeError, "Abort migration"):
+        with self.assertRaisesMessage(RuntimeError, "Abort migration") as cm:
             executor.migrate([("migrations", "0001_initial")])
+        self.assertIn(
+            "Error applying migration 'migrations.0001_initial' at operation "
+            "'Raw Python operation'",
+            str(cm.exception.__notes__),
+        )
         self.assertTableExists("migrations_publisher")
         migrations_apps = executor.loader.project_state(
             ("migrations", "0001_initial")
@@ -173,8 +178,13 @@ class ExecutorTests(MigrationTestBase):
         migration.
         """
         executor = MigrationExecutor(connection)
-        with self.assertRaisesMessage(RuntimeError, "Abort migration"):
+        with self.assertRaisesMessage(RuntimeError, "Abort migration") as cm:
             executor.migrate([("migrations", "0001_initial")])
+        self.assertIn(
+            "Error applying migration 'migrations.0001_initial' at operation "
+            "'Raw Python operation'",
+            str(cm.exception.__notes__),
+        )
         migrations_apps = executor.loader.project_state(
             ("migrations", "0001_initial")
         ).apps
@@ -185,8 +195,13 @@ class ExecutorTests(MigrationTestBase):
         # Rebuild the graph to reflect the new DB state.
         executor.loader.build_graph()
         # Migrating backwards is also atomic.
-        with self.assertRaisesMessage(RuntimeError, "Abort migration"):
+        with self.assertRaisesMessage(RuntimeError, "Abort migration") as cm:
             executor.migrate([("migrations", None)])
+        self.assertIn(
+            "Error reversing migration 'migrations.0001_initial' at operation "
+            "'Raw Python operation'",
+            str(cm.exception.__notes__),
+        )
         self.assertFalse(Editor.objects.exists())
 
     @override_settings(
@@ -365,8 +380,13 @@ class ExecutorTests(MigrationTestBase):
         )
         # Applying the migration should raise a database level error
         # because we haven't given the --fake-initial option
-        with self.assertRaises(DatabaseError):
+        with self.assertRaises(DatabaseError) as cm:
             executor.migrate([("migrations", "0001_initial")])
+        self.assertIn(
+            "Error applying migration 'migrations.0001_initial' at operation "
+            "'Create model Author'",
+            str(cm.exception.__notes__),
+        )
         # Reset the faked state
         state = {"faked": None}
         # Allow faking of initial CreateModel operations
@@ -873,6 +893,24 @@ class FakeMigration:
 
 class ExecutorUnitTests(SimpleTestCase):
     """(More) isolated unit tests for executor methods."""
+
+    def test_migration_state_forwards_error_is_propagated(self):
+        migration_key = ("test_app", "0001_initial")
+        migration = migrations.Migration("0001_initial", "test_app")
+        migration.operations = [migrations.DeleteModel("MissingModel")]
+        graph = MigrationGraph()
+        graph.add_node(migration_key, migration)
+        executor = MigrationExecutor(None)
+        executor.loader = FakeLoader(graph, {migration_key: migration})
+        executor.loader.unmigrated_apps = set()
+
+        with self.assertRaises(KeyError) as cm:
+            executor._create_project_state(with_applied_migrations=True)
+        self.assertIn(
+            "Error applying migration 'test_app.0001_initial' at operation "
+            "'Delete model MissingModel'",
+            cm.exception.__notes__,
+        )
 
     def test_minimize_rollbacks(self):
         """

@@ -6322,6 +6322,70 @@ class OperationTests(OperationTestBase):
         self.assertEqual(definition[1], [])
         self.assertEqual(sorted(definition[2]), ["atomic", "code", "reverse_code"])
 
+    def test_apply_error_message_includes_migration_and_operation(self):
+        """
+        If an operation raises during apply(), the original exception is
+        re-raised with the migration and operation name prepended to its
+        message.
+        """
+
+        def boom(apps, schema_editor):
+            raise ValueError("database forward boom")
+
+        migration = Migration("0001_initial", "test_app")
+        migration.operations = [migrations.RunPython(boom)]
+        with self.assertRaises(ValueError) as cm:
+            with connection.schema_editor() as editor:
+                migration.apply(ProjectState(), editor)
+        self.assertIn(
+            "Error applying migration 'test_app.0001_initial' at operation "
+            "'Raw Python operation'",
+            cm.exception.__notes__,
+        )
+
+    def test_unapply_phase1_error_message_includes_migration_and_operation(self):
+        """
+        If state_forwards() raises during the unapply() state-reconstruction
+        phase, the original exception is re-raised with the migration and
+        operation name prepended to its message.
+        """
+        migration = Migration("0001_initial", "test_app")
+        migration.operations = [migrations.DeleteModel("MissingModel")]
+
+        with self.assertRaises(KeyError) as cm:
+            with connection.schema_editor() as editor:
+                migration.unapply(ProjectState(), editor)
+        self.assertIn(
+            "Error reversing migration 'test_app.0001_initial' at operation "
+            "'Delete model MissingModel'",
+            cm.exception.__notes__,
+        )
+
+    def test_unapply_phase2_error_message_includes_migration_and_operation(self):
+        """
+        If database_backwards() raises during unapply(), the original exception
+        is re-raised with the migration and operation name prepended to its
+        message.
+        """
+
+        def noop(apps, schema_editor):
+            pass
+
+        def boom(apps, schema_editor):
+            raise ValueError("database backward boom")
+
+        migration = Migration("0001_initial", "test_app")
+        migration.operations = [migrations.RunPython(noop, reverse_code=boom)]
+
+        with self.assertRaises(ValueError) as cm:
+            with connection.schema_editor() as editor:
+                migration.unapply(ProjectState(), editor)
+        self.assertIn(
+            "Error reversing migration 'test_app.0001_initial' at operation "
+            "'Raw Python operation'",
+            cm.exception.__notes__,
+        )
+
     def test_run_python_related_assignment(self):
         """
         #24282 - Model changes to a FK reverse side update the model
