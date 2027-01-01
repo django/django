@@ -1488,6 +1488,9 @@ class Model(AltersData, metaclass=ModelBase):
         perform a unique check on a model that is missing fields involved
         in that check. Fields that did not validate should also be excluded,
         but they need to be passed in via the exclude argument.
+
+        Each unique check is a (model_class, fields, constraint) tuple, where
+        constraint is the UniqueConstraint the check comes from, or None.
         """
         if exclude is None:
             exclude = set()
@@ -1511,13 +1514,15 @@ class Model(AltersData, metaclass=ModelBase):
             for check in unique_together:
                 if not any(name in exclude for name in check):
                     # Add the check if the field isn't excluded.
-                    unique_checks.append((model_class, tuple(check)))
+                    unique_checks.append((model_class, tuple(check), None))
 
         if include_meta_constraints:
             for model_class, model_constraints in constraints:
                 for constraint in model_constraints:
                     if not any(name in exclude for name in constraint.fields):
-                        unique_checks.append((model_class, constraint.fields))
+                        unique_checks.append(
+                            (model_class, constraint.fields, constraint)
+                        )
 
         # These are checks for the unique_for_<date/year/month>.
         date_checks = []
@@ -1537,10 +1542,10 @@ class Model(AltersData, metaclass=ModelBase):
                 if isinstance(f, CompositePrimaryKey):
                     names = tuple(field.name for field in f.fields)
                     if exclude.isdisjoint(names):
-                        unique_checks.append((model_class, names))
+                        unique_checks.append((model_class, names, None))
                     continue
                 if f.unique:
-                    unique_checks.append((model_class, (name,)))
+                    unique_checks.append((model_class, (name,), None))
                 if f.unique_for_date and f.unique_for_date not in exclude:
                     date_checks.append((model_class, "date", name, f.unique_for_date))
                 if f.unique_for_year and f.unique_for_year not in exclude:
@@ -1552,7 +1557,7 @@ class Model(AltersData, metaclass=ModelBase):
     def _perform_unique_checks(self, unique_checks):
         errors = {}
 
-        for model_class, unique_check in unique_checks:
+        for model_class, unique_check, _constraint in unique_checks:
             # Try to look up an existing object with the same values as this
             # object's values for all the unique field.
 
