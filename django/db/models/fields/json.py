@@ -206,6 +206,9 @@ class HasKeyLookup(PostgresOperatorLookup):
             if isinstance(key, KeyTransform):
                 *_, rhs_key_transforms = key.preprocess_lhs(compiler, connection)
             else:
+                if connection.vendor == "oracle" and isinstance(key, str):
+                    # Escape literal keys as in KeyTransform.preprocess_lhs().
+                    key = key.replace("%", "%%")
                 rhs_key_transforms = [key]
             *rhs_key_transforms, final_key = rhs_key_transforms
             rhs_json_path = connection.ops.compile_json_path(

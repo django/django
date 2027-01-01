@@ -657,6 +657,23 @@ class TestQuerying(TestCase):
             [self.objs[3], self.objs[4], self.objs[6]],
         )
 
+    def test_has_key_percent_sign(self):
+        obj = NullableJSONModel.objects.create(value={"%s": {"100%%": 1}, "100%%": 2})
+        NullableJSONModel.objects.create(value={"100%": 3})
+        tests = [
+            Q(value__has_key="%s"),
+            Q(value__has_keys=["100%%"]),
+            Q(value__has_any_keys=["100%%", "missing"]),
+            Q(**{"value__%s__has_key": "100%%"}),
+            Q(value__has_key=F("value__%s__100%%")),
+        ]
+        for condition in tests:
+            with self.subTest(condition=condition):
+                self.assertSequenceEqual(
+                    NullableJSONModel.objects.filter(condition),
+                    [obj],
+                )
+
     def test_has_key_number(self):
         obj = NullableJSONModel.objects.create(
             value={
