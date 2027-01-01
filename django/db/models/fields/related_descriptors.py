@@ -542,10 +542,12 @@ class ReverseOneToOneDescriptor:
             self.related.set_cached_value(instance, rel_obj)
 
         if rel_obj is None:
-            raise self.RelatedObjectDoesNotExist(
-                "%s has no %s."
-                % (instance.__class__.__name__, self.related.accessor_name)
-            )
+            if not self.related.has_default():
+                raise self.RelatedObjectDoesNotExist(
+                    "%s has no %s."
+                    % (instance.__class__.__name__, self.related.accessor_name)
+                )
+            return self.related.get_default()
         else:
             return rel_obj
 

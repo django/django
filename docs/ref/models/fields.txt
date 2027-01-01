@@ -2331,7 +2331,8 @@ your resulting ``User`` model will have the following attributes:
     True
 
 A ``RelatedObjectDoesNotExist`` exception is raised when accessing the reverse
-relationship if an entry in the related table doesn't exist. This is a subclass
+relationship if an entry in the related table doesn't exist, unless
+:attr:`~OneToOneField.related_default` is set. This is a subclass
 of the target model's :exc:`Model.DoesNotExist
 <django.db.models.Model.DoesNotExist>` exception and can be accessed as an
 attribute of the reverse accessor. For example, if a user doesn't have a
@@ -2345,7 +2346,7 @@ supervisor designated by ``MySpecialUser``::
 .. _onetoone-arguments:
 
 Additionally, ``OneToOneField`` accepts all of the extra arguments
-accepted by :class:`ForeignKey`, plus one extra argument:
+accepted by :class:`ForeignKey`, plus the following:
 
 .. attribute:: OneToOneField.parent_link
 
@@ -2354,6 +2355,26 @@ accepted by :class:`ForeignKey`, plus one extra argument:
     link back to the parent class, rather than the extra
     ``OneToOneField`` which would normally be implicitly created by
     subclassing.
+
+.. attribute:: OneToOneField.related_default
+
+    .. versionadded:: 6.2
+
+    Determines the behavior of a reverse lookup in the event that the
+    related instance does not exist.
+
+    By default, accessing a missing reverse relation raises a
+    ``RelatedObjectDoesNotExist`` exception.
+    If a value is provided, such as ``None``, that value will be returned.
+    The value can also be a callable in which case the result of
+    that callable will be returned.
+
+    .. note::
+
+        Because ``hasattr()`` relies on ``RelatedObjectDoesNotExist`` (a
+        subclass of ``AttributeError``) being raised when no related instance
+        exists, ``hasattr(instance, "<related_name>")`` will return ``True``
+        when ``related_default`` is set, even if no related object exists.
 
 See :doc:`One-to-one relationships </topics/db/examples/one_to_one>` for usage
 examples of ``OneToOneField``.

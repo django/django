@@ -1367,14 +1367,24 @@ class OneToOneField(ForeignKey):
 
     description = _("One-to-one relationship")
 
-    def __init__(self, to, on_delete, to_field=None, **kwargs):
+    def __init__(
+        self,
+        to,
+        on_delete,
+        to_field=None,
+        related_default=NOT_PROVIDED,
+        **kwargs,
+    ):
         kwargs["unique"] = True
         super().__init__(to, on_delete, to_field=to_field, **kwargs)
+        self.remote_field.related_default = related_default
 
     def deconstruct(self):
         name, path, args, kwargs = super().deconstruct()
         if "unique" in kwargs:
             del kwargs["unique"]
+        if self.remote_field.has_default():
+            kwargs["related_default"] = self.remote_field.related_default
         return name, path, args, kwargs
 
     def formfield(self, **kwargs):
