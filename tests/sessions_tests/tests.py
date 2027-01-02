@@ -1,7 +1,9 @@
 import base64
+import errno
 import os
 import shutil
 import string
+import sys
 import tempfile
 import unittest
 from datetime import timedelta
@@ -918,6 +920,113 @@ class FileSessionTests(SessionTestsMixin, SimpleTestCase):
 
     def mkdtemp(self):
         return tempfile.mkdtemp()
+
+    def test_save_short_write(self):
+        self.session["cat"] = "old"
+        self.session.save()
+        session_key = self.session.session_key
+        real_write = os.write
+        calls = 0
+
+        def short_write_once(fd, data):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_write(fd, data[:5])
+            if calls == 2:
+                return real_write(fd, data)
+            raise AssertionError("os.write() exceeded the two-call bound")
+
+        self.session["cat"] = "new"
+        with mock.patch(
+            "django.contrib.sessions.backends.file.os.write",
+            side_effect=short_write_once,
+        ):
+            self.session.save()
+
+        fresh_session = self.backend(session_key)
+        self.assertEqual(fresh_session.load(), {"cat": "new"})
+        self.assertEqual(calls, 2)
+
+    def test_save_short_write_followed_by_error(self):
+        self.session["cat"] = "old"
+        self.session.save()
+        session_key = self.session.session_key
+        real_write = os.write
+        calls = 0
+
+        def short_write_then_error(fd, data):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return real_write(fd, data[:5])
+            if calls == 2:
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            raise AssertionError("os.write() exceeded the two-call bound")
+
+        self.session["cat"] = "new"
+        with mock.patch(
+            "django.contrib.sessions.backends.file.os.write",
+            side_effect=short_write_then_error,
+        ):
+            self.session.save()
+
+        fresh_session = self.backend(session_key)
+        self.assertEqual(fresh_session.load(), {"cat": "old"})
+        self.assertEqual(calls, 2)
+
+    def test_save_zero_write(self):
+        self.session["cat"] = "old"
+        self.session.save()
+        session_key = self.session.session_key
+        destination = Path(self.session._key_to_file())
+        original_data = destination.read_bytes()
+        self.session["cat"] = "new"
+        real_close = os.close
+        write_fd = None
+        writes = 0
+        closed_write_fds = []
+        write_error = None
+
+        def zero_write(fd, data):
+            nonlocal write_fd, writes
+            write_fd = fd
+            writes += 1
+            if writes > 1:
+                raise AssertionError("zero os.write() result must stop writes")
+            return 0
+
+        def observe_close(fd):
+            nonlocal write_error
+            if fd == write_fd and writes:
+                write_error = sys.exception()
+                closed_write_fds.append(fd)
+            real_close(fd)
+
+        with (
+            mock.patch(
+                "django.contrib.sessions.backends.file.os.write",
+                side_effect=zero_write,
+            ),
+            mock.patch(
+                "django.contrib.sessions.backends.file.os.close",
+                side_effect=observe_close,
+            ),
+            mock.patch("django.contrib.sessions.backends.file.shutil.move") as move,
+        ):
+            self.session.save()
+
+        self.assertEqual(writes, 1)
+        self.assertIsInstance(write_error, OSError)
+        self.assertEqual(write_error.errno, errno.EIO)
+        self.assertEqual(write_error.strerror, "Failed to write session data.")
+        self.assertEqual(closed_write_fds, [write_fd])
+        with self.assertRaises(OSError):
+            os.fstat(write_fd)
+        move.assert_not_called()
+        self.assertEqual(list(destination.parent.glob(f"{destination.name}_out_*")), [])
+        self.assertEqual(destination.read_bytes(), original_data)
+        self.assertEqual(self.backend(session_key).load(), {"cat": "old"})
 
     @override_settings(
         SESSION_FILE_PATH="/if/this/directory/exists/you/have/a/weird/computer",

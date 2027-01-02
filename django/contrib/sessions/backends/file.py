@@ -1,4 +1,5 @@
 import datetime
+import errno
 import logging
 import os
 import shutil
@@ -163,7 +164,13 @@ class SessionStore(SessionBase):
             renamed = False
             try:
                 try:
-                    os.write(output_file_fd, self.encode(session_data).encode())
+                    session_data = self.encode(session_data).encode()
+                    offset = 0
+                    while offset < len(session_data):
+                        bytes_written = os.write(output_file_fd, session_data[offset:])
+                        if bytes_written == 0:
+                            raise OSError(errno.EIO, "Failed to write session data.")
+                        offset += bytes_written
                 finally:
                     os.close(output_file_fd)
 
