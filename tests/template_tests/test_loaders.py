@@ -1,8 +1,10 @@
+import hashlib
 import os.path
 import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
+from unittest import mock
 
 from django.template import TemplateDoesNotExist
 from django.template.engine import Engine
@@ -100,6 +102,14 @@ class CachedLoaderTests(SimpleTestCase):
             self.engine.template_loaders[0].cache_key("-template.html", []),
             "-template.html",
         )
+
+    def test_generate_hash_not_used_for_security(self):
+        loader = self.engine.template_loaders[0]
+        with mock.patch(
+            "django.template.loaders.cached.hashlib.sha1", wraps=hashlib.sha1
+        ) as mocked_sha1:
+            loader.generate_hash(["a.html", "b.html"])
+        mocked_sha1.assert_called_once_with(b"a.html|b.html", usedforsecurity=False)
 
     def test_template_name_lazy_string(self):
         """
