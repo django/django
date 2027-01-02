@@ -121,6 +121,28 @@ class MultiColumnFKTests(TestCase):
             attrgetter("person_id"),
         )
 
+    def test_reverse_query_exclude_multicolumn(self):
+        # Valid membership (same country as person).
+        Membership.objects.create(
+            membership_country_id=self.usa.id,
+            person_id=self.bob.id,
+            group_id=self.cia.id,
+        )
+        # Invalid membership (different country from person).
+        Membership.objects.create(
+            membership_country_id=self.soviet_union.id,
+            person_id=self.george.id,
+            group_id=self.kgb.id,
+        )
+        self.assertSequenceEqual(
+            Person.objects.exclude(membership__group=self.kgb),
+            [self.bob, self.george, self.jane, self.jim, self.mark, self.sam],
+        )
+        self.assertSequenceEqual(
+            Person.objects.exclude(membership__group=self.cia),
+            [self.george, self.jane, self.jim, self.mark, self.sam],
+        )
+
     def test_reverse_query_filters_correctly(self):
         timemark = datetime.datetime.now(tz=datetime.UTC).replace(tzinfo=None)
         timedelta = datetime.timedelta(days=1)
