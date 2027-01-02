@@ -2160,6 +2160,26 @@ class Query(BaseExpression):
             lookup_class = select_field.get_lookup("exact")
             lookup = lookup_class(col, ResolvedOuterRef(trimmed_prefix))
             query.where.add(lookup, AND)
+            if len(query.select) > 1:
+                for _, paths in names_with_path:
+                    for path in paths:
+                        if path.m2m:
+                            break
+                    else:
+                        continue
+                    break
+                join_field = path.join_field.field
+                if LOOKUP_SEP in trimmed_prefix:
+                    prefix = trimmed_prefix.rsplit(LOOKUP_SEP, 1)[0] + LOOKUP_SEP
+                else:
+                    prefix = ""
+                for extra_col, outer_field in zip(
+                    query.select[1:], join_field.foreign_related_fields[1:]
+                ):
+                    extra_lookup = extra_col.target.get_lookup("exact")(
+                        extra_col, ResolvedOuterRef(prefix + outer_field.name)
+                    )
+                    query.where.add(extra_lookup, AND)
 
         condition, needed_inner = self.build_filter(Exists(query))
 
