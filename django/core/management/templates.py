@@ -107,11 +107,12 @@ class TemplateCommand(BaseCommand):
             top_dir = os.path.abspath(os.path.expanduser(target))
             if app_or_project == "app":
                 self.validate_name(os.path.basename(top_dir), "directory")
-            if not os.path.exists(top_dir):
-                try:
-                    os.makedirs(top_dir)
-                except OSError as e:
-                    raise CommandError(e)
+            try:
+                os.makedirs(top_dir, exist_ok=True)
+            except FileExistsError:
+                raise CommandError("'%s' is not a directory." % top_dir)
+            except OSError as e:
+                raise CommandError(e)
 
         # Find formatters, which are external executables, before input
         # from the templates can sneak into the path.
