@@ -250,10 +250,17 @@ def _sqlite_time_extract(lookup_type, dt):
     return getattr(dt, lookup_type)
 
 
+def _sqlite_is_time(param):
+    return isinstance(param, str) and ":" in param and " " not in param
+
+
 def _sqlite_prepare_dtdelta_param(conn, param):
     if conn in ["+", "-"]:
         if isinstance(param, int):
             return timedelta(0, 0, param)
+        elif _sqlite_is_time(param):
+            # Python doesn't support time arithmetic, so use an arbitrary date.
+            return typecast_timestamp(f"1900-01-01 {param}")
         else:
             return typecast_timestamp(param)
     return param
@@ -263,7 +270,7 @@ def _sqlite_format_dtdelta(connector, lhs, rhs):
     """
     LHS and RHS can be either:
     - An integer number of microseconds
-    - A string representing a datetime
+    - A string representing a date, datetime, or time
     - A scalar value, e.g. float
     """
     if connector is None or lhs is None or rhs is None:
@@ -284,6 +291,8 @@ def _sqlite_format_dtdelta(connector, lhs, rhs):
         out = real_lhs * real_rhs
     else:
         out = real_lhs / real_rhs
+    if _sqlite_is_time(lhs) or _sqlite_is_time(rhs):
+        out = out.split()[-1]  # Remove the arbitrary date.
     return out
 
 
