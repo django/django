@@ -292,7 +292,9 @@ Management Commands
 Migrations
 ~~~~~~~~~~
 
-* ...
+* Auto-generated migration filenames now use :func:`django.utils.timezone.now`
+  so that their timestamps use the same time zone as the migration file header
+  comment.
 
 Models
 ~~~~~~
