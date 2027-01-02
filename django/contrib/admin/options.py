@@ -448,7 +448,7 @@ class BaseModelAdmin(metaclass=forms.MediaDefiningClass):
             return self.fields
         # _get_form_for_get_fields() is implemented in subclasses.
         form = self._get_form_for_get_fields(request, obj)
-        return [*form.base_fields, *self.get_readonly_fields(request, obj)]
+        return [*form().fields, *self.get_readonly_fields(request, obj)]
 
     def get_fieldsets(self, request, obj=None):
         """
@@ -900,6 +900,15 @@ class ModelAdmin(BaseModelAdmin):
         try:
             return modelform_factory(self.model, **defaults)
         except FieldError as e:
+            # Fields added by a custom form's __init__ aren't known to the
+            # model form factory. They will be added when the form is used.
+            if fields is not None:
+                dynamic_fields = (
+                    self.form().fields.keys() - self.form.base_fields.keys()
+                )
+                if dynamic_fields.intersection(fields):
+                    defaults["fields"] = [f for f in fields if f not in dynamic_fields]
+                    return modelform_factory(self.model, **defaults)
             raise FieldError(
                 "%s. Check fields/fieldsets/exclude attributes of class %s."
                 % (e, self.__class__.__name__)
