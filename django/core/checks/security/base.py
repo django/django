@@ -52,11 +52,11 @@ W002 = Warning(
 )
 
 W004 = Warning(
-    "You have not set a value for the SECURE_HSTS_SECONDS setting. "
-    "If your entire site is served only over SSL, you may want to consider "
-    "setting a value and enabling HTTP Strict Transport Security. "
-    "Be sure to read the documentation first; enabling HSTS carelessly "
-    "can cause serious, irreversible problems.",
+    "You have not set the SECURE_HSTS_SECONDS setting to a positive integer "
+    "number of seconds. If your entire site is served only over SSL, you may "
+    "want to consider setting a value and enabling HTTP Strict Transport "
+    "Security. Be sure to read the documentation first; enabling HSTS "
+    "carelessly can cause serious, irreversible problems.",
     id="security.W004",
 )
 
@@ -198,9 +198,15 @@ def check_xframe_options_middleware(app_configs, **kwargs):
     return [] if passed_check else [W002]
 
 
+def _is_positive_hsts_seconds(seconds):
+    return isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0
+
+
 @register(Tags.security, deploy=True)
 def check_sts(app_configs, **kwargs):
-    passed_check = not _security_middleware() or settings.SECURE_HSTS_SECONDS
+    passed_check = not _security_middleware() or _is_positive_hsts_seconds(
+        settings.SECURE_HSTS_SECONDS
+    )
     return [] if passed_check else [W004]
 
 
