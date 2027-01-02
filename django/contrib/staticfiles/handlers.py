@@ -17,10 +17,6 @@ class StaticFilesHandlerMixin:
     Common methods used by WSGI and ASGI handlers.
     """
 
-    # May be used to differentiate between handler types (e.g. in a
-    # request_finished signal)
-    handles_files = True
-
     def load_middleware(self):
         # Middleware are already loaded for self.application; no need to reload
         # them for self.

@@ -83,7 +83,6 @@ class LoginView(RedirectURLMixin, FormView):
     authentication_form = None
     template_name = "registration/login.html"
     redirect_authenticated_user = False
-    extra_context = None
 
     def dispatch(self, request, *args, **kwargs):
         if self.redirect_authenticated_user and self.request.user.is_authenticated:
@@ -138,7 +137,6 @@ class LogoutView(RedirectURLMixin, TemplateView):
 
     http_method_names = ["post", "options"]
     template_name = "registration/logged_out.html"
-    extra_context = None
 
     def post(self, request, *args, **kwargs):
         """Logout may be done via POST."""

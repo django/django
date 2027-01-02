@@ -14,9 +14,6 @@ class SessionStore(SessionBase):
     Implement database session store.
     """
 
-    def __init__(self, session_key=None):
-        super().__init__(session_key)
-
     @classmethod
     def get_model_class(cls):
         # Avoids a circular import and allows importing SessionStore when
