@@ -521,12 +521,12 @@ The following checks are run if you use the :option:`check --deploy` option:
   (:class:`django.middleware.csrf.CsrfViewMiddleware` is not in your
   :setting:`MIDDLEWARE`). Enabling the middleware is the safest
   approach to ensure you don't leave any holes.
-* **security.W004**: You have not set a value for the
-  :setting:`SECURE_HSTS_SECONDS` setting. If your entire site is served only
-  over SSL, you may want to consider setting a value and enabling :ref:`HTTP
-  Strict Transport Security <http-strict-transport-security>`. Be sure to read
-  the documentation first; enabling HSTS carelessly can cause serious,
-  irreversible problems.
+* **security.W004**: You have not set the :setting:`SECURE_HSTS_SECONDS`
+  setting to a positive integer number of seconds. If your entire site is
+  served only over SSL, you may want to consider setting a value and enabling
+  :ref:`HTTP Strict Transport Security <http-strict-transport-security>`. Be
+  sure to read the documentation first; enabling HSTS carelessly can cause
+  serious, irreversible problems.
 * **security.W005**: You have not set the
   :setting:`SECURE_HSTS_INCLUDE_SUBDOMAINS` setting to ``True``. Without this,
   your site is potentially vulnerable to attack via an insecure connection to a

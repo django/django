@@ -234,6 +234,16 @@ class CheckStrictTransportSecurityTest(SimpleTestCase):
     def test_with_sts(self):
         self.assertEqual(base.check_sts(None), [])
 
+    @override_settings(MIDDLEWARE=["django.middleware.security.SecurityMiddleware"])
+    def test_invalid_sts_seconds(self):
+        """Warn if SECURE_HSTS_SECONDS is not a positive integer."""
+        for seconds in (-1, True, 0.5):
+            with (
+                self.subTest(seconds=seconds),
+                self.settings(SECURE_HSTS_SECONDS=seconds),
+            ):
+                self.assertEqual(base.check_sts(None), [base.W004])
+
 
 class CheckStrictTransportSecuritySubdomainsTest(SimpleTestCase):
     @override_settings(
