@@ -16,16 +16,24 @@ from django.contrib.admin.widgets import (
     AutocompleteSelect,
     AutocompleteSelectMultiple,
 )
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.auth.models import Permission, User
 from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.db.models.utils import get_blank_choice_label
 from django.forms.widgets import Select
-from django.test import RequestFactory, SimpleTestCase, TestCase
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.test.utils import ignore_warnings, isolate_apps
 from django.utils.deprecation import RemovedInDjango2028Warning
 
-from .models import Band, Concert, Song
+from .models import (
+    Band,
+    ChildUser,
+    Concert,
+    MinimalPasswordUser,
+    ParentUser,
+    Song,
+)
 
 
 class MockRequest:
@@ -326,6 +334,77 @@ class ModelAdminTests(TestCase):
             model_admin.lookup_allowed("main_band__name", "?", request_with_superuser),
             True,
         )
+
+    def test_lookup_allowed_disallows_user_password(self):
+        ma = ModelAdmin(User, self.site)
+        for lookup in (
+            "password",
+            "password__exact",
+            "password__startswith",
+            "password__isnull",
+        ):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "pbkdf2", request), False)
+        self.assertIs(ma.lookup_allowed("username__startswith", "a", request), True)
+
+    @isolate_apps("modeladmin")
+    def test_lookup_allowed_disallows_other_abstract_base_user_password(self):
+        class OtherUser(AbstractBaseUser):
+            password_updated = models.DateTimeField(null=True)
+
+        ma = ModelAdmin(OtherUser, self.site)
+        for lookup in ("password", "password__startswith"):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "pbkdf2", request), False)
+        self.assertIs(
+            ma.lookup_allowed("password_updated__isnull", False, request),
+            True,
+        )
+
+    @override_settings(AUTH_USER_MODEL="modeladmin.MinimalPasswordUser")
+    def test_lookup_allowed_disallows_custom_user_not_abstract_base_user(self):
+        ma = ModelAdmin(MinimalPasswordUser, self.site)
+        for lookup in ("password", "password__startswith"):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "pbkdf2", request), False)
+
+    @override_settings(AUTH_USER_MODEL="modeladmin.ChildUser")
+    def test_lookup_allowed_disallows_inherited_user_password(self):
+        parent_ma = ModelAdmin(ParentUser, self.site)
+        child_ma = ModelAdmin(ChildUser, self.site)
+        for ma, lookup in (
+            (parent_ma, "password"),
+            (parent_ma, "password__startswith"),
+            (child_ma, "password"),
+            (child_ma, "password__startswith"),
+            (child_ma, "parentuser_ptr__password__startswith"),
+            (child_ma, "pk__password__startswith"),
+        ):
+            with self.subTest(model=ma.model.__name__, lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "pbkdf2", request), False)
+
+    @isolate_apps("modeladmin")
+    def test_lookup_allowed_allows_password_on_non_user_model(self):
+        class PasswordModel(models.Model):
+            password = models.CharField(max_length=128)
+
+        ma = ModelAdmin(PasswordModel, self.site)
+        for lookup in ("password", "password__startswith"):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "secret", request), True)
+
+    @isolate_apps("modeladmin")
+    def test_lookup_allowed_disallows_related_user_password(self):
+        class UserProfile(models.Model):
+            user = models.ForeignKey(User, models.CASCADE)
+
+        class UserProfileAdmin(ModelAdmin):
+            list_filter = ["user__password"]
+
+        ma = UserProfileAdmin(UserProfile, self.site)
+        for lookup in ("user__password", "user__password__startswith"):
+            with self.subTest(lookup=lookup):
+                self.assertIs(ma.lookup_allowed(lookup, "pbkdf2", request), False)
 
     def test_field_arguments(self):
         # If fields is specified, fieldsets_add and fieldsets_change should

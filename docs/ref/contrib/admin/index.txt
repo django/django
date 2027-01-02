@@ -1957,14 +1957,20 @@ default templates used by the :class:`ModelAdmin` views:
     ``DisallowedModelAdminLookup`` (subclass of
     :exc:`~django.core.exceptions.SuspiciousOperation`) is raised.
 
-    By default, ``lookup_allowed()`` allows access to a model's local fields,
-    field paths used in :attr:`~ModelAdmin.list_filter` (but not paths from
+    By default, ``lookup_allowed()`` allows access to a model's local fields
+    (except the ``password`` field of user models), field paths used in
+    :attr:`~ModelAdmin.list_filter` (but not paths from
     :meth:`~ModelAdmin.get_list_filter`), and lookups required for
     :attr:`~django.db.models.ForeignKey.limit_choices_to` to function
     correctly in :attr:`~django.contrib.admin.ModelAdmin.raw_id_fields`.
 
     Override this method to customize the lookups permitted for your
     :class:`~django.contrib.admin.ModelAdmin` subclass.
+
+    .. versionchanged:: 6.2
+
+        Lookups on the ``password`` field of user models are now disallowed
+        regardless of whether the model is registered with ``UserAdmin``.
 
 .. method:: ModelAdmin.has_view_permission(request, obj=None)
 
