@@ -75,6 +75,24 @@ class ModelAdminTests(TestCase):
         )
         self.assertIsNone(ma.get_exclude(request, self.band))
 
+    def test_dynamic_form_field(self):
+        class BandForm(forms.ModelForm):
+            class Meta:
+                model = Band
+                fields = "__all__"
+
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.fields["extra_field"] = forms.CharField(required=False)
+
+        class BandAdmin(ModelAdmin):
+            form = BandForm
+
+        ma = BandAdmin(Band, self.site)
+        self.assertIn("extra_field", ma.get_fields(request))
+        self.assertIn("extra_field", ma.get_fields(request, self.band))
+        self.assertIn("extra_field", ma.get_form(request)().fields)
+
     def test_default_fieldsets(self):
         # fieldsets_add and fieldsets_change should return a special data
         # structure that is used in the templates. They should generate the
