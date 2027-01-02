@@ -483,7 +483,7 @@ Introducing the Django Admin
 Creating an admin user
 ----------------------
 
-First we'll need to create a user who can login to the admin site. Run the
+First we'll need to create a user who can log in to the admin site. Run the
 following command:
 
 .. console::
@@ -612,7 +612,7 @@ The bottom part of the page gives you a couple of options:
 * Delete -- Displays a delete confirmation page.
 
 If the value of "Date published" doesn't match the time when you created the
-question in :doc:`Tutorial 1</intro/tutorial01>`, it probably
+question, it probably
 means you forgot to set the correct value for the :setting:`TIME_ZONE` setting.
 Change it, reload the page and check that the correct value appears.
 
