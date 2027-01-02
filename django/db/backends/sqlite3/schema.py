@@ -230,6 +230,7 @@ class DatabaseSchemaEditor(BaseDatabaseSchemaEditor):
         body_copy = copy.deepcopy(body)
         meta_contents = {
             "app_label": model._meta.app_label,
+            "auto_created": model._meta.auto_created,
             "db_table": "new__%s" % strip_quotes(model._meta.db_table),
             "unique_together": unique_together,
             "indexes": indexes,

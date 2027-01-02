@@ -297,7 +297,15 @@ Migrations
 Models
 ~~~~~~
 
-* ...
+* Auto-created through tables for ``ManyToManyField`` no longer have a
+  redundant single-column index on the first foreign key column, as it is
+  covered by the leftmost prefix of the table's unique constraint. On
+  PostgreSQL, SQLite, and Oracle, existing tables keep this index, because the
+  migrations framework does not detect the change. To remove the index from an
+  existing table, add a :class:`~django.db.migrations.operations.RunSQL`
+  operation that drops it. You can find the index name with :cli:`dbshell`. On
+  PostgreSQL, keep the index with the ``_like`` suffix, if there is one, as it
+  is used for pattern lookups.
 
 Requests and Responses
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -445,6 +453,10 @@ backends.
 
 * The ``DatabaseFeatures.only_supports_unbounded_with_preceding_and_following``
   attribute is removed.
+
+* Set the new ``DatabaseFeatures.supports_unique_constraint_prefix_lookups``
+  attribute to ``False`` if the database can't use the index of a multi-column
+  unique constraint for lookups on the constraint's first column only.
 
 :mod:`django.contrib.admin`
 ---------------------------

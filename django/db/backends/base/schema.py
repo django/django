@@ -1780,7 +1780,18 @@ class BaseDatabaseSchemaEditor:
         return (old_path, old_args, old_kwargs) != (new_path, new_args, new_kwargs)
 
     def _field_should_be_indexed(self, model, field):
-        return field.db_index and not field.unique
+        return (
+            field.db_index
+            and not field.unique
+            and not self._is_covered_by_m2m_unique_constraint(model, field)
+        )
+
+    def _is_covered_by_m2m_unique_constraint(self, model, field):
+        return (
+            self.connection.features.supports_unique_constraint_prefix_lookups
+            and model._meta.auto_created
+            and any(field.name == fields[0] for fields in model._meta.unique_together)
+        )
 
     def _field_became_primary_key(self, old_field, new_field):
         return not old_field.primary_key and new_field.primary_key

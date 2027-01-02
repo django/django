@@ -343,8 +343,8 @@ model should use the same names for the ``ForeignKey``\s as Django did. Also if
 it needs any extra fields, they should be added in operations after
 :class:`.SeparateDatabaseAndState`.
 
-For example, if we had a ``Book`` model with a ``ManyToManyField`` linking to
-``Author``, we could add a through model ``AuthorBook`` with a new field
+For example, if we had an ``Author`` model with a ``ManyToManyField`` linking
+to ``Book``, we could add a through model ``AuthorBook`` with a new field
 ``is_primary``, like so::
 
     from django.db import migrations, models
@@ -362,8 +362,8 @@ For example, if we had a ``Book`` model with a ``ManyToManyField`` linking to
                     # Old table name from checking with sqlmigrate, new table
                     # name from AuthorBook._meta.db_table.
                     migrations.RunSQL(
-                        sql="ALTER TABLE core_book_authors RENAME TO core_authorbook",
-                        reverse_sql="ALTER TABLE core_authorbook RENAME TO core_book_authors",
+                        sql="ALTER TABLE core_author_books RENAME TO core_authorbook",
+                        reverse_sql="ALTER TABLE core_authorbook RENAME TO core_author_books",
                     ),
                 ],
                 state_operations=[
@@ -382,6 +382,8 @@ For example, if we had a ``Book`` model with a ``ManyToManyField`` linking to
                             (
                                 "author",
                                 models.ForeignKey(
+                                    # Covered by the unique constraint.
+                                    db_index=False,
                                     on_delete=django.db.models.deletion.DO_NOTHING,
                                     to="core.Author",
                                 ),
@@ -404,10 +406,10 @@ For example, if we had a ``Book`` model with a ``ManyToManyField`` linking to
                         },
                     ),
                     migrations.AlterField(
-                        model_name="book",
-                        name="authors",
+                        model_name="author",
+                        name="books",
                         field=models.ManyToManyField(
-                            to="core.Author",
+                            to="core.Book",
                             through="core.AuthorBook",
                         ),
                     ),

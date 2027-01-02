@@ -33,6 +33,10 @@ class BaseDatabaseFeatures:
     # considered distinct in unique constraints?
     supports_nulls_distinct_unique_constraints = False
 
+    # Can the index of a multi-column unique constraint be used for lookups on
+    # the constraint's first column only?
+    supports_unique_constraint_prefix_lookups = True
+
     # Does the backend support initially deferrable unique constraints?
     supports_deferrable_unique_constraints = False
 
