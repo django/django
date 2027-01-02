@@ -521,6 +521,34 @@ TEST_DATA = [
         Decimal("1.0"),
         None,
     ),
+    (StepValueValidator(2), 9007199254740993, ValidationError),
+    (StepValueValidator(2), int("9" * 400), ValidationError),
+    (StepValueValidator(3), int("9" * 400), None),
+    (
+        StepValueValidator(Decimal("0.01")),
+        Decimal("100000000.01"),
+        None,
+    ),
+    (
+        StepValueValidator(Decimal("1e-10")),
+        Decimal("1.00000000005"),
+        ValidationError,
+    ),
+    (
+        StepValueValidator(Decimal("0.1")),
+        Decimal("1e400"),
+        None,
+    ),
+    (
+        StepValueValidator(Decimal("1.5")),
+        Decimal("13500000000000000000000000001"),
+        ValidationError,
+    ),
+    (
+        StepValueValidator(Decimal("0.1")),
+        Decimal("1e1000000"),
+        ValidationError,
+    ),
     (URLValidator(EXTENDED_SCHEMES), "file://localhost/path", None),
     (URLValidator(EXTENDED_SCHEMES), "git://example.com/", None),
     (
