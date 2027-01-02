@@ -93,7 +93,9 @@ class Loader(BaseLoader):
         return "-".join(s for s in (str(template_name), skip_prefix) if s)
 
     def generate_hash(self, values):
-        return hashlib.sha1("|".join(values).encode()).hexdigest()
+        return hashlib.sha1(
+            "|".join(values).encode(), usedforsecurity=False
+        ).hexdigest()
 
     def reset(self):
         "Empty the template cache."
