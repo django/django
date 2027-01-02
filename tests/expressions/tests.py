@@ -2330,6 +2330,36 @@ class FTimeDeltaTests(TestCase):
         ).filter(difference=datetime.timedelta())
         self.assertTrue(queryset.exists())
 
+    def test_time_and_duration(self):
+        obj = Time.objects.create(time=datetime.time(12, 30))
+        delta = datetime.timedelta(hours=1, microseconds=5)
+        tests = [
+            (F("time") + delta, datetime.time(13, 30, 0, 5)),
+            (Value(delta) + F("time"), datetime.time(13, 30, 0, 5)),
+            (F("time") - delta, datetime.time(11, 29, 59, 999995)),
+        ]
+        for expression, expected in tests:
+            with self.subTest(expression=expression):
+                result = Time.objects.annotate(result=expression).get().result
+                self.assertEqual(result, expected)
+        Time.objects.update(time=F("time") + delta)
+        obj.refresh_from_db()
+        self.assertEqual(obj.time, datetime.time(13, 30, 0, 5))
+
+    @unittest.skipIf(
+        connection.vendor == "mysql",
+        "MySQL and MariaDB don't wrap times around at midnight.",
+    )
+    def test_time_and_duration_wraps_at_midnight(self):
+        Time.objects.create(time=datetime.time(23, 30))
+        delta = datetime.timedelta(days=1, hours=23, minutes=45)
+        obj = Time.objects.annotate(
+            added=F("time") + delta,
+            subtracted=F("time") - delta,
+        ).get()
+        self.assertEqual(obj.added, datetime.time(23, 15))
+        self.assertEqual(obj.subtracted, datetime.time(23, 45))
+
     @skipUnlessDBFeature("supports_temporal_subtraction")
     def test_datetime_subtraction(self):
         under_estimate = [
