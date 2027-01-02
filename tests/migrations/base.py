@@ -34,6 +34,22 @@ class MigrationTestBase(TransactionTestCase):
             recorder = MigrationRecorder(connections[db])
             recorder.migration_qs.filter(app="migrations").delete()
 
+    def add_table_cleanup(self, *table_names):
+        """Drop only newly created tables, in the given dependency order."""
+        initial_tables = set(connection.introspection.table_names())
+
+        def cleanup():
+            new_tables = set(connection.introspection.table_names()) - initial_tables
+            with connection.schema_editor() as editor:
+                for table in table_names:
+                    if table in new_tables:
+                        editor.execute(
+                            editor.sql_delete_table
+                            % {"table": editor.quote_name(table)}
+                        )
+
+        self.addCleanup(cleanup)
+
     def get_table_description(self, table, using="default"):
         with connections[using].cursor() as cursor:
             return connections[using].introspection.get_table_description(cursor, table)
