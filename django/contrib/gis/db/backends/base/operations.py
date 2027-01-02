@@ -83,12 +83,12 @@ class BaseSpatialOperations:
 
     # Default conversion functions for aggregates; will be overridden if
     # implemented for the spatial backend.
-    def convert_extent(self, box, srid):
+    def convert_extent(self, box):
         raise NotImplementedError(
             "Aggregate extent not implemented for this spatial backend."
         )
 
-    def convert_extent3d(self, box, srid):
+    def convert_extent3d(self, box3d):
         raise NotImplementedError(
             "Aggregate 3D extent not implemented for this spatial backend."
         )
