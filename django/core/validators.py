@@ -2,6 +2,7 @@ import ipaddress
 import math
 import re
 import warnings
+from decimal import Decimal, DecimalException, localcontext
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -541,6 +542,21 @@ class StepValueValidator(BaseValidator):
 
     def compare(self, a, b):
         offset = 0 if self.offset is None else self.offset
+
+        if isinstance(a, int) and isinstance(b, int) and isinstance(offset, int):
+            return (a - offset) % b != 0
+
+        if all(isinstance(v, (int, Decimal)) for v in (a, b, offset)):
+            try:
+                # 1000 digits provides sufficient precision without allowing
+                # unbounded calculations.
+                with localcontext(prec=1000):
+                    a, b, offset = Decimal(a), Decimal(b), Decimal(offset)
+                    distance = (a - offset).remainder_near(b)
+                    return abs(distance) > abs(b) * Decimal("1e-9")
+            except DecimalException:
+                return True
+
         return not math.isclose(math.remainder(a - offset, b), 0, abs_tol=1e-9)
 
 
