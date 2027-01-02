@@ -3202,6 +3202,9 @@ class StartApp(AdminScriptTestCase):
             self.assertIn("class NewAppConfig(AppConfig)", content)
             self.assertInAfterFormatting("name = 'new_app'", content)
 
+        url_path= os.path.join(app_path, "urls.py")
+        self.assertIs(os.path.exists(app_path), True)
+        
     def test_creates_directory_when_custom_app_destination_missing(self):
         args = [
             "startapp",
