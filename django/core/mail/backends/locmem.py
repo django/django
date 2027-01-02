@@ -25,10 +25,10 @@ class EmailBackend(BaseEmailBackend):
         if not hasattr(mail, "outbox"):
             mail.outbox = []
 
-    def send_messages(self, messages):
+    def send_messages(self, email_messages):
         """Redirect messages to the dummy outbox"""
         msg_count = 0
-        for message in messages:
+        for message in email_messages:
             message.message()  # Trigger header validation.
             msg_copy = copy.deepcopy(message)
             msg_copy.sent_using = self.alias

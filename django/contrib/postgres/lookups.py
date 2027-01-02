@@ -55,11 +55,11 @@ class Unaccent(Transform):
 class SearchLookup(SearchVectorExact):
     lookup_name = "search"
 
-    def process_lhs(self, qn, connection):
+    def process_lhs(self, compiler, connection):
         if not isinstance(self.lhs.output_field, SearchVectorField):
             config = getattr(self.rhs, "config", None)
             self.lhs = SearchVector(self.lhs, config=config)
-        lhs, lhs_params = super().process_lhs(qn, connection)
+        lhs, lhs_params = super().process_lhs(compiler, connection)
         return lhs, lhs_params
 
 

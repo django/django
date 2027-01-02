@@ -415,8 +415,8 @@ class IExact(BuiltinLookup):
     lookup_name = "iexact"
     prepare_rhs = False
 
-    def process_rhs(self, qn, connection):
-        rhs, params = super().process_rhs(qn, connection)
+    def process_rhs(self, compiler, connection):
+        rhs, params = super().process_rhs(compiler, connection)
         if params:
             params = (connection.ops.prep_for_iexact_query(params[0]), *params[1:])
         return rhs, params
@@ -614,8 +614,8 @@ class PatternLookup(BuiltinLookup):
             # Otherwise, use the LIKE in DatabaseWrapper.operators.
             return super().get_rhs_op(connection, rhs)
 
-    def process_rhs(self, qn, connection):
-        rhs, params = super().process_rhs(qn, connection)
+    def process_rhs(self, compiler, connection):
+        rhs, params = super().process_rhs(compiler, connection)
         # Assume the lookup is startswith. For simple lookups involving a
         # Python value like "thevalue", the (SQL, params) is something like:
         #     ("col LIKE %s", ['thevalue%'])
